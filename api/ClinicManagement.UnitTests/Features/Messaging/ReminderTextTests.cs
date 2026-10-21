@@ -5,7 +5,7 @@ namespace ClinicManagement.UnitTests.Features.Messaging;
 
 /// <summary>
 /// The one renderer of a patient reminder: what it says, in which alphabet, and that it never exceeds one SMS
-/// (100 characters, the owner's ceiling) — shrinking a name or an act, never the date or the doctor's own text.
+/// (157 characters at Tunisie SMS) — shrinking a name or an act, never the date or the doctor's own text.
 /// </summary>
 public class ReminderTextTests
 {
@@ -85,7 +85,7 @@ public class ReminderTextTests
     public void Too_Many_Acts_Shrink_To_The_First_Plus_A_Count()
     {
         var acts = new[] { "Traitement endodontique molaire", "Reconstitution corono-radiculaire", "Détartrage complet" };
-        var template = "{patient}, RDV le {date} pour {acte}.";
+        var template = "Bonjour {patient}, RDV le {date} chez {clinic} pour : {acte}. Merci de prevenir en cas d'empechement.";
 
         var rendered = ReminderText.Render(Input(template, acts: acts));
 
@@ -96,11 +96,12 @@ public class ReminderTextTests
     [Fact]
     public void Shortening_The_Name_Gives_The_Acts_Back_Their_Count_Instead_Of_Cutting_Them()
     {
-        // The settings screen's own sample, at 100: cutting the acts first read « pour Détartrage.. ».
+        // The settings screen's own sample under a 100 budget: cutting the acts first read « pour Détartrage.. ».
         var template = "Bonjour {patient}, RDV le {date} pour {acte}.\nMerci d'arriver 10 min avant.";
 
         var rendered = ReminderText.Render(Input(
-            template, first: "Mohamed", last: "Ben Abdallah", acts: ["Détartrage", "Obturation composite"]));
+            template, first: "Mohamed", last: "Ben Abdallah", acts: ["Détartrage", "Obturation composite"]),
+            maxLength: 100);
 
         Assert.Equal(
             "Bonjour Mohamed B., RDV le 21/10/2026 à 14:30 pour Détartrage +1.\nMerci d'arriver 10 min avant.",
@@ -120,14 +121,14 @@ public class ReminderTextTests
     [Fact]
     public void A_Long_Name_Shrinks_To_Its_Initial_Before_Anything_Else_Is_Cut()
     {
-        var template = "Bonjour {patient}, RDV le {date} chez {clinic}. Arrivez 10 min avant.";
+        var template = "Bonjour {patient}. Votre rendez-vous est le {date} chez {clinic}. Merci d'arriver 10 minutes en avance svp.";
 
         var rendered = ReminderText.Render(Input(
-            template, first: "Mohamed Amine", last: "Ben Abdallah El Kefi", clinic: "Cabinet du Lac"));
+            template, first: "Mohamed Amine", last: "Ben Abdallah El Kefi", clinic: "Cabinet Dentaire du Lac 2"));
 
         Assert.Contains("Mohamed Amine B.", rendered.Text);
         Assert.Contains("21/10/2026 à 14:30", rendered.Text);
-        Assert.Contains("Arrivez 10 min avant.", rendered.Text);
+        Assert.Contains("Merci d'arriver 10 minutes en avance svp.", rendered.Text);
         Assert.True(rendered.Text.Length <= ReminderText.SmsMaxLength, rendered.Text);
     }
 
@@ -168,9 +169,9 @@ public class ReminderTextTests
     [Fact]
     public void A_Template_Accepted_At_Save_Never_Loses_The_Date_Or_The_Doctors_Text()
     {
-        const string doctorsText = "Apportez vos radios.";
-        var template = "{patient}, RDV le {date} chez {clinic}. " + doctorsText;
-        const string clinic = "Cabinet Ennasr";
+        const string doctorsText = "Pensez a apporter vos radios.";
+        var template = "{patient}, RDV le {date} chez {clinic} pour {acte}. " + doctorsText;
+        const string clinic = "Cabinet Dentaire Ennasr";
         Assert.Null(ReminderTemplateRules.CheckTemplate(template, clinic));
 
         var rendered = ReminderText.Render(Input(

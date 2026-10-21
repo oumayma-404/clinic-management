@@ -169,7 +169,7 @@ public class MessagingAllowanceEntry : AggregateRoot<Guid>
             messagesPerMonth,
             effectiveMonth,
             recordedAtUtc,
-            note: $"Forfait de rappels WhatsApp à l'ouverture du cabinet : {messagesPerMonth} par mois.",
+            note: $"Forfait de rappels à l'ouverture du cabinet : {messagesPerMonth} par mois.",
             recordedBy: recordedBy);
 
     /// <summary>

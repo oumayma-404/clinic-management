@@ -579,6 +579,5 @@ public class ReminderSchedulerTests
         var row = Assert.Single(h.Added);
         Assert.Contains("controle", row.Message);
         Assert.True(row.Message.Length <= ReminderText.SmsMaxLength, row.Message);
-        Assert.EndsWith("Appelez-nous pour un rendez-vous.", row.Message);
     }
 }

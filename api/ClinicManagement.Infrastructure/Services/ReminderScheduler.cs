@@ -431,7 +431,7 @@ public class ReminderScheduler : IReminderScheduler
     private static string BuildRecallMessage(string patientName, string? reason, string clinicName)
     {
         var motif = string.IsNullOrWhiteSpace(reason) ? "un contrôle" : reason.Trim();
-        return $"{patientName}, pensez à programmer {motif} chez {clinicName}. Appelez-nous pour un rendez-vous.";
+        return $"Bonjour {patientName}, il est temps de programmer {motif} chez {clinicName}. Contactez-nous pour un rendez-vous.";
     }
 
     private static DateTime NormalizeUtc(DateTime dateTime) => dateTime.Kind switch

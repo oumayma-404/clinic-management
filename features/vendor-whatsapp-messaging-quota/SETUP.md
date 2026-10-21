@@ -69,7 +69,7 @@ META_APP_SECRET=...          # from step 1 — secret, never shared
 META_WEBHOOK_VERIFY_TOKEN=... # invent one: `openssl rand -hex 24`
 META_GRAPH_API_VERSION=v21.0
 
-MESSAGING_DEFAULT_MESSAGES_PER_MONTH=200   # what each NEW cabinet starts with
+MESSAGING_DEFAULT_MESSAGES_PER_MONTH=100   # what each NEW cabinet starts with
 MESSAGING_CONTACT_EMAIL=votre@email.tn     # shown to a cabinet that runs out
 MESSAGING_CONTACT_PHONE=+216 ...           # same
 ```
@@ -158,7 +158,7 @@ as `dotnet ClinicManagement.API.dll <command>`.
 ## Things that will confuse you if nobody says them
 
 - **A cabinet that runs out doesn't lose reminders.** They're held. Top the cabinet up and they go out.
-- **SMS is never counted.** Only WhatsApp reminders spend the allowance.
+- **An SMS counts one message too** (since `sms-rappels-tunisie-sms`): both channels are your account.
 - **« aucun forfait » ≠ « épuisé ».** The first means *we* never gave them an allowance (your fault, fix with
   `--per-month`); the second means they used theirs up.
 - **« non mesuré » ≠ « 0 envoyé ».** The first means we didn't count; the second means a genuinely quiet month.

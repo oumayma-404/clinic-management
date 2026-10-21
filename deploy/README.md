@@ -663,15 +663,16 @@ it.
 ### 2. Set the default allowance and the contact route
 
 ```
-MESSAGING_DEFAULT_MESSAGES_PER_MONTH=200      # → Messaging__DefaultMessagesPerMonth
+MESSAGING_DEFAULT_MESSAGES_PER_MONTH=100      # → Messaging__DefaultMessagesPerMonth
 MESSAGING_CONTACT_EMAIL=facturation@…         # → Messaging__ContactEmail
 MESSAGING_CONTACT_PHONE=+216 …                # → Messaging__ContactPhone
 ```
 
 The first is what every **new** cabinet is provisioned with — read at provisioning time, so changing it does not
 move any existing cabinet's figure, which is what `messaging-grant` is for. Anything unreadable, absent or out of
-range falls back to **200** rather than throwing, because that value is read *while a clinic is being created* and a
-typo must not abort it.
+range falls back to **100** rather than throwing, because that value is read *while a clinic is being created* and a
+typo must not abort it. ⚠️ 100 is the owner's figure since 2026-10-21 (it was 200): migration
+`LowerDefaultMessagingAllowance` moved every cabinet still on the provisioned default to 100 from the next month.
 
 The other two are how a practice that has run out reaches you, and they appear **verbatim** on the cabinet's own
 « Rappels » screen beside « forfait épuisé ». Leave them unset and the screen states the exhaustion with no route

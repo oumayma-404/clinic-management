@@ -383,6 +383,10 @@ documents, nullable-patient appointments, and the multi-tenant clinic/user/docto
   Verified end to end at Part 5 against a throwaway database rehearsing the whole batch: `verify-schema` went
   **6 DRIFT → 0**, the diff naming only the three indexes, two FKs and the `(18,3)` amount, and the three new
   checks moving « not applicable » → green over two real cabinets.
+- **`20261021150449_LowerDefaultMessagingAllowance`** — data only: the default forfait goes 200 → 100 a month
+  (owner, 2026-10-21). Appends a standing 100 **effective next month** (a lowering waits) for each cabinet whose
+  figure in force is still a system-provisioned one; a figure the vendor recorded is left alone. `Down()` cancels,
+  never deletes. Dry-run and applied on the dev database: 6 of 8 cabinets, `monthly-allowance-matches-ledger` green.
 
 ## Repositories (`Repositories/`)
 Concrete EF Core impls of Domain repo interfaces. Pattern: ctor-inject `ApplicationDbContext`; `GetById*` uses

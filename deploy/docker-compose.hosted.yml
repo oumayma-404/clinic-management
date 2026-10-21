@@ -280,9 +280,9 @@ services:
       # would put a clinic's own PC one config edit away from holding its own reminders.
       #
       # What every NEW cabinet is provisioned with. Read *while a clinic is being created*, so anything
-      # unreadable, absent or out of range falls back to 200 rather than throwing and aborting the creation.
+      # unreadable, absent or out of range falls back to 100 rather than throwing and aborting the creation.
       # Changing it moves no existing cabinet — that is `messaging-grant --per-month`'s job.
-      Messaging__DefaultMessagesPerMonth: ${MESSAGING_DEFAULT_MESSAGES_PER_MONTH:-200}
+      Messaging__DefaultMessagesPerMonth: ${MESSAGING_DEFAULT_MESSAGES_PER_MONTH:-100}
       # How a practice that has run out reaches the vendor. Rendered VERBATIM on the cabinet's own « Rappels »
       # screen beside « forfait épuisé », so unset means the screen states the exhaustion with no route out of
       # it — absent reads as absent, never as an invented address.

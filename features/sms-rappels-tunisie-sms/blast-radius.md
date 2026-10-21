@@ -27,3 +27,13 @@ Written before the first edit (`.claude/rules/regression-safety.md` § 1).
 | 21 | `web/components/reminder-settings.tsx` | channels sheet | `/rappels` | must change — SMS gateway fields hidden when vendor-managed |
 | 22 | `ReminderLogDto.SendingChannels` (QA F1) | additive wire field | built in `GetClinicReminderLogQuery` only; read by `rappels-screen.tsx` | must change — both in this pass |
 | 23 | `ResolvedReminderSettings.CanSend` (QA F1) | shared predicate | `ReminderScheduler.IsSendable`, `NotificationJob.IsSendable`, the log query | must change — the two private copies now delegate |
+
+## 2026-10-21 — length back to 157, forfait 100 SMS / cabinet / month
+
+| # | Touching | What it is | Other consumers | Verdict |
+|---|----------|------------|-----------------|---------|
+| 24 | `ReminderText.SmsMaxLength` 100 → 157 | the length budget | `ReminderTemplateRules`, `TunisieSmsSender`, preview query, DTO → card (served) | must re-test — the card reads « … / 157 » |
+| 25 | recall sentence (`ReminderScheduler.BuildRecallMessage`) | fixed text | `ReminderSchedulerTests` | must change — back to the original wording |
+| 26 | `MessagingAllowancePolicy.DefaultMonthlyAllowance` 200 → 100 | fallback default | `LocalClinicProvisioning` (both doors), the rollout migration's SQL (fresh DB only, no clinics then) | unaffected — tests mock the policy |
+| 27 | `MESSAGING_DEFAULT_MESSAGES_PER_MONTH` | operator config | `docker-compose.hosted.yml`, `.env.hosted.example`, `deploy/README.md`, SETUP.md | must change — and the server's own `.env` if it pins 200 |
+| 28 | new data migration (existing cabinets → 100 from next month) | ledger append | `MessagingAllowanceJob` (folds next month's row), `verify-schema` `monthly-allowance-matches-ledger` | must re-test — the current month's snapshot is untouched, so no drift |

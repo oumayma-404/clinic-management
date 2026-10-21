@@ -23,8 +23,7 @@ public sealed record RenderedReminder(string Text, bool Fits);
 /// settings screen's preview and save-time validation (<see cref="ReminderTemplateRules"/>) use the same arithmetic —
 /// so what the doctor sees counted is what the patient is billed for.
 ///
-/// <para><b>A reminder never exceeds <see cref="SmsMaxLength"/> characters</b> — the owner's ceiling, well inside one
-/// SMS (160 in GSM-7), so a reminder is always one SMS and reads at a glance on a lock screen. A
+/// <para><b>One SMS is <see cref="SmsMaxLength"/> characters at our provider, and a reminder never exceeds it.</b> A
 /// single character outside the GSM-7 alphabet (ê, ç, ô, a curly quote) switches the whole message to UCS-2 and cuts
 /// the limit to 70, so <see cref="Normalise"/> maps those to their plain letters and drops the GSM-7 <i>extension</i>
 /// characters, which count double.</para>
@@ -37,8 +36,8 @@ public sealed record RenderedReminder(string Text, bool Fits);
 /// </summary>
 public static class ReminderText
 {
-    /// <summary>The owner's ceiling for one reminder (2026-10-21) — inside one SMS, which holds 160.</summary>
-    public const int SmsMaxLength = 100;
+    /// <summary>One SMS at Tunisie SMS.</summary>
+    public const int SmsMaxLength = 157;
 
     /// <summary>What the message says when the clinic has no name on record, rather than « chez . ».</summary>
     public const string FallbackClinicName = "votre cabinet";

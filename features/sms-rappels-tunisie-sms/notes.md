@@ -15,7 +15,7 @@ Blueprint: [`blueprint.md`](blueprint.md) · impact list: [`blast-radius.md`](bl
 ## The text is written at SEND time
 
 - `ReminderText` (Application/Features/Messaging) is **the one renderer**: variables `{patient}` `{date}` `{acte}`
-  `{clinic}`, the date format, the GSM-7 alphabet, the 100-character budget. The dispatcher, the scheduler's preview,
+  `{clinic}`, the date format, the GSM-7 alphabet, the 157-character budget. The dispatcher, the scheduler's preview,
   the editor's preview endpoint and the save-time rules all use it.
 - `NotificationJob` renders from the **live** appointment (its acts via `Appointment.BookedActNames()`), the patient,
   the clinic's name and the cabinet's **current** wording, then `RecordRenderedMessage` so the row says what was sent.
@@ -27,19 +27,19 @@ Blueprint: [`blueprint.md`](blueprint.md) · impact list: [`blast-radius.md`](bl
 
 ## One SMS, never two
 
-- **100 characters** (`ReminderText.SmsMaxLength`) — the owner's ceiling since 2026-10-21, lowered from 157 (one
-  Tunisie SMS). Well inside one SMS. ⚠️ At 100 the default wording plus a long clinic name can exceed the worst case,
-  so `ReminderTemplateRules` **always accepts the default wording** (the renderer shortens the name, then the clinic
-  name) — refusing it would leave a long-named cabinet unable to save « Message par défaut ». A blank clinic name
-  renders « votre cabinet » (`ReminderText.FallbackClinicName`).
+- **157 characters** (`ReminderText.SmsMaxLength`, the owner's figure for one SMS at Tunisie SMS). ⚠️ « 100 » on
+  2026-10-21 was the monthly SMS **count** per cabinet (§ Money), not a length — a 100-character ceiling shipped for an
+  hour and was reverted. `ReminderTemplateRules` always accepts the default wording, and a blank clinic name renders
+  « votre cabinet » (`ReminderText.FallbackClinicName`).
 - Characters outside GSM-7 are mapped (ê→e, ç→c, ô→o, « »→", …); the GSM-7 *extension* characters (`[ ] { } ~ ^ \ |
   €`), which cost two, are mapped too; anything unmappable (Arabic script, emoji) is dropped. One stray accent would
   otherwise switch the whole message to UCS-2 and a 70-character limit.
 - Line breaks are allowed and count one; CRLF → LF; at most one empty line.
 - **Save-time** (`ReminderTemplateRules`): known variables only, `{date}` required, and the worst case — the doctor's
   text + date + clinic name + 10 reserved for the name + 12 for the acts when `{acte}` is used — must fit.
-- **Send-time** shrink order: the acts (« A + B » → « A +1 » → cut), then the name (« Sami Ben Ali » → « Sami B. » →
-  « Sami » → cut), then the clinic name (only after a rename). The date and the doctor's own text are never cut. A
+- **Send-time** shrink order: shortened before anything is cut — the acts (« A + B » → « A +1 »), then the name
+  (« Sami Ben Ali » → « Sami B. » → « Sami ») — then the acts cut, the name cut, the clinic name (only after a rename).
+  A value ending in « . » absorbs the template's own full stop (never « Détartrage.. »). The date and the doctor's own text are never cut. A
   template saved before the rule is hard-cut as the last resort — never more than one SMS.
 - `TunisieSmsSender` refuses anything over the limit as a last line before money is spent.
 - WhatsApp gets the same text with its lines joined by « · » — Meta refuses a newline in a template parameter.
@@ -63,6 +63,14 @@ Blueprint: [`blueprint.md`](blueprint.md) · impact list: [`blast-radius.md`](bl
 
 ## Money: one SMS = one message of the forfait
 
+- **100 a month per cabinet** (owner, 2026-10-21) — `MessagingAllowancePolicy.DefaultMonthlyAllowance` and
+  `MESSAGING_DEFAULT_MESSAGES_PER_MONTH`, was 200. ⚠️ The env value is read at **provisioning**, so a server whose
+  `.env` pins 200 keeps giving new cabinets 200. Existing cabinets: migration `LowerDefaultMessagingAllowance` appends
+  a standing 100 **effective next month** (a lowering waits, `MessagingAllowancePlan`'s rule) for every cabinet whose
+  standing figure is still the one the system provisioned — a figure the vendor recorded is left alone. The current
+  month's snapshot is untouched, so `monthly-allowance-matches-ledger` stays green. The vendor still raises any cabinet
+  with `messaging-grant` or the console.
+
 - Reverses `vendor-whatsapp-messaging-quota` AC-4.6. `OutboxMessagingGate.IsMetered` covers SMS and WhatsApp; the
   template term stays WhatsApp-only and the gate's cache is keyed **(clinic, channel)** so a WhatsApp template under
   review never holds the same cabinet's SMS rows. The counter (`EnsureCountingRowAsync`) counts SMS.
@@ -72,7 +80,7 @@ Blueprint: [`blueprint.md`](blueprint.md) · impact list: [`blast-radius.md`](bl
 ## Screens
 
 - **`/settings` → « Rappels SMS »** (`reminder-sms-card.tsx`, admins): the switch, up to 2 send times from 48/24/12/6/3/2 h,
-  the message with variable buttons, a live server preview and « 74 / 100 caractères ».
+  the message with variable buttons, a live server preview and « 112 / 157 caractères ».
 - **`/rappels` is no longer parked**; its header links « Message et horaires » to the card.
 - The channels sheet (`reminder-settings.tsx`) no longer edits SMS on/off, the times or the wording, and has no SMS
   block at all where the vendor provides the gateway. ⚠️ It still **sends** those fields, from the settings as read

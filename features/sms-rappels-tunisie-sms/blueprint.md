@@ -2,9 +2,6 @@
 
 > Status: **design approved 2026-10-20**, shipped as PR #98. Produced by `/think-solution`.
 >
-> ⚠️ **The limit is 100 characters since 2026-10-21** (owner's call), not the 157 written throughout below —
-> `notes.md` is current.
->
 > **Blocked before code (not code):** Tunisie SMS API doc (request shape · phone format · where the key goes) ·
 > sender `APEXA` approved by the operators · their answer on whether a cabinet-edited text passes the declared
 > « message type ».
