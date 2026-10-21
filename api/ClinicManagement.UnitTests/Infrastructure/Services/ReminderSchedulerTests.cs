@@ -1,5 +1,6 @@
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
+using ClinicManagement.Application.Features.Messaging;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
@@ -565,7 +566,7 @@ public class ReminderSchedulerTests
 
         Assert.NotEmpty(h.Added);
         Assert.All(h.Added, n => Assert.Equal(appointment, n.AppointmentMomentUtc));
-        Assert.All(h.Added, n => Assert.True(n.Message.Length <= 157, n.Message));
+        Assert.All(h.Added, n => Assert.True(n.Message.Length <= ReminderText.SmsMaxLength, n.Message));
     }
 
     [Fact]
@@ -577,6 +578,7 @@ public class ReminderSchedulerTests
 
         var row = Assert.Single(h.Added);
         Assert.Contains("controle", row.Message);
-        Assert.True(row.Message.Length <= 157);
+        Assert.True(row.Message.Length <= ReminderText.SmsMaxLength, row.Message);
+        Assert.EndsWith("Appelez-nous pour un rendez-vous.", row.Message);
     }
 }

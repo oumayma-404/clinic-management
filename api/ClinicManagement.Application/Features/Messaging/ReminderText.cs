@@ -23,7 +23,8 @@ public sealed record RenderedReminder(string Text, bool Fits);
 /// settings screen's preview and save-time validation (<see cref="ReminderTemplateRules"/>) use the same arithmetic —
 /// so what the doctor sees counted is what the patient is billed for.
 ///
-/// <para><b>One SMS is <see cref="SmsMaxLength"/> characters at our provider, and a reminder never exceeds it.</b> A
+/// <para><b>A reminder never exceeds <see cref="SmsMaxLength"/> characters</b> — the owner's ceiling, well inside one
+/// SMS (160 in GSM-7), so a reminder is always one SMS and reads at a glance on a lock screen. A
 /// single character outside the GSM-7 alphabet (ê, ç, ô, a curly quote) switches the whole message to UCS-2 and cuts
 /// the limit to 70, so <see cref="Normalise"/> maps those to their plain letters and drops the GSM-7 <i>extension</i>
 /// characters, which count double.</para>
@@ -35,8 +36,11 @@ public sealed record RenderedReminder(string Text, bool Fits);
 /// </summary>
 public static class ReminderText
 {
-    /// <summary>One SMS at Tunisie SMS.</summary>
-    public const int SmsMaxLength = 157;
+    /// <summary>The owner's ceiling for one reminder (2026-10-21) — inside one SMS, which holds 160.</summary>
+    public const int SmsMaxLength = 100;
+
+    /// <summary>What the message says when the clinic has no name on record, rather than « chez . ».</summary>
+    public const string FallbackClinicName = "votre cabinet";
 
     public const string PatientVariable = "{patient}";
     public const string DateVariable = "{date}";
@@ -146,7 +150,7 @@ public static class ReminderText
     /// </summary>
     public static int WorstCaseLength(string? template, string clinicName)
     {
-        var shape = Shape.Of(EffectiveTemplate(template), NormaliseValue(clinicName), moment: null);
+        var shape = Shape.Of(EffectiveTemplate(template), ClinicValue(clinicName), moment: null);
         return shape.Length(ReservedPatientLength, ReservedActeLength, shape.Clinic.Length);
     }
 
@@ -154,7 +158,7 @@ public static class ReminderText
     public static RenderedReminder Render(ReminderTextInput input, int maxLength = SmsMaxLength)
     {
         var shape = Shape.Of(
-            EffectiveTemplate(input.Template), NormaliseValue(input.ClinicName), FormatMoment(input.AppointmentUtc));
+            EffectiveTemplate(input.Template), ClinicValue(input.ClinicName), FormatMoment(input.AppointmentUtc));
         var patientForms = PatientForms(NormaliseValue(input.FirstName), NormaliseValue(input.LastName));
         var acteForms = ActeForms(input.ActNames.Select(NormaliseValue).Where(a => a.Length > 0).Distinct().ToList());
 
@@ -240,6 +244,12 @@ public static class ReminderText
 
     private static string EffectiveTemplate(string? template) =>
         Normalise(string.IsNullOrWhiteSpace(template) ? DefaultTemplate : template);
+
+    private static string ClinicValue(string? clinicName)
+    {
+        var name = NormaliseValue(clinicName);
+        return name.Length > 0 ? name : FallbackClinicName;
+    }
 
     /// <summary>A value never carries a line break or a variable token, so a name cannot inject either.</summary>
     private static string NormaliseValue(string? value) =>

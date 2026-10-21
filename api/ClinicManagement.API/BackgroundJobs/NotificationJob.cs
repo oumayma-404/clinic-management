@@ -643,7 +643,7 @@ public class NotificationJob
     {
         if (!_clinicNames.TryGetValue(appointment.ClinicId, out var clinicName))
         {
-            clinicName = (await _clinics.GetByIdAsync(appointment.ClinicId))?.Name ?? "votre cabinet";
+            clinicName = (await _clinics.GetByIdAsync(appointment.ClinicId))?.Name ?? ReminderText.FallbackClinicName;
             _clinicNames[appointment.ClinicId] = clinicName;
         }
 

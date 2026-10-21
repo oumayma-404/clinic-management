@@ -15,7 +15,7 @@ Blueprint: [`blueprint.md`](blueprint.md) · impact list: [`blast-radius.md`](bl
 ## The text is written at SEND time
 
 - `ReminderText` (Application/Features/Messaging) is **the one renderer**: variables `{patient}` `{date}` `{acte}`
-  `{clinic}`, the date format, the GSM-7 alphabet, the 157-character budget. The dispatcher, the scheduler's preview,
+  `{clinic}`, the date format, the GSM-7 alphabet, the 100-character budget. The dispatcher, the scheduler's preview,
   the editor's preview endpoint and the save-time rules all use it.
 - `NotificationJob` renders from the **live** appointment (its acts via `Appointment.BookedActNames()`), the patient,
   the clinic's name and the cabinet's **current** wording, then `RecordRenderedMessage` so the row says what was sent.
@@ -27,7 +27,11 @@ Blueprint: [`blueprint.md`](blueprint.md) · impact list: [`blast-radius.md`](bl
 
 ## One SMS, never two
 
-- **157 characters** (`ReminderText.SmsMaxLength`, the owner's figure for one SMS at Tunisie SMS).
+- **100 characters** (`ReminderText.SmsMaxLength`) — the owner's ceiling since 2026-10-21, lowered from 157 (one
+  Tunisie SMS). Well inside one SMS. ⚠️ At 100 the default wording plus a long clinic name can exceed the worst case,
+  so `ReminderTemplateRules` **always accepts the default wording** (the renderer shortens the name, then the clinic
+  name) — refusing it would leave a long-named cabinet unable to save « Message par défaut ». A blank clinic name
+  renders « votre cabinet » (`ReminderText.FallbackClinicName`).
 - Characters outside GSM-7 are mapped (ê→e, ç→c, ô→o, « »→", …); the GSM-7 *extension* characters (`[ ] { } ~ ^ \ |
   €`), which cost two, are mapped too; anything unmappable (Arabic script, emoji) is dropped. One stray accent would
   otherwise switch the whole message to UCS-2 and a 70-character limit.
@@ -37,7 +41,7 @@ Blueprint: [`blueprint.md`](blueprint.md) · impact list: [`blast-radius.md`](bl
 - **Send-time** shrink order: the acts (« A + B » → « A +1 » → cut), then the name (« Sami Ben Ali » → « Sami B. » →
   « Sami » → cut), then the clinic name (only after a rename). The date and the doctor's own text are never cut. A
   template saved before the rule is hard-cut as the last resort — never more than one SMS.
-- `TunisieSmsSender` refuses anything over 157 as a last line before money is spent.
+- `TunisieSmsSender` refuses anything over the limit as a last line before money is spent.
 - WhatsApp gets the same text with its lines joined by « · » — Meta refuses a newline in a template parameter.
 
 ## Who receives it
@@ -68,7 +72,7 @@ Blueprint: [`blueprint.md`](blueprint.md) · impact list: [`blast-radius.md`](bl
 ## Screens
 
 - **`/settings` → « Rappels SMS »** (`reminder-sms-card.tsx`, admins): the switch, up to 2 send times from 48/24/12/6/3/2 h,
-  the message with variable buttons, a live server preview and « 112 / 157 caractères ».
+  the message with variable buttons, a live server preview and « 74 / 100 caractères ».
 - **`/rappels` is no longer parked**; its header links « Message et horaires » to the card.
 - The channels sheet (`reminder-settings.tsx`) no longer edits SMS on/off, the times or the wording, and has no SMS
   block at all where the vendor provides the gateway. ⚠️ It still **sends** those fields, from the settings as read

@@ -165,7 +165,7 @@ public class UpdateClinicReminderSettingsCommandHandlerTests
 
         Assert.True(result.IsSuccess, result.Error);
         Assert.True(result.Value!.SmsVendorManaged);
-        Assert.Equal(157, result.Value.SmsMaxLength);
+        Assert.Equal(ReminderText.SmsMaxLength, result.Value.SmsMaxLength);
     }
 
     [Fact]

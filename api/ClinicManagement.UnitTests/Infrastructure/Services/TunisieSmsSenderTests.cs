@@ -1,5 +1,6 @@
 using System.Net;
 using ClinicManagement.Application.Common.Models;
+using ClinicManagement.Application.Features.Messaging;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Infrastructure.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -170,7 +171,7 @@ public class TunisieSmsSenderTests
     {
         var (sender, gateway) = Build(() => Ok(Xml(200)));
 
-        var result = await sender.SendAsync("+21620123456", new string('x', 158), Configured);
+        var result = await sender.SendAsync("+21620123456", new string('x', ReminderText.SmsMaxLength + 1), Configured);
 
         Assert.Equal(ReminderSendOutcome.RecipientUnreachable, result.Outcome);
         Assert.Equal(0, gateway.Calls);

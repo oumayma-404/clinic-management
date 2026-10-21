@@ -50,9 +50,9 @@ const DEFAULT_LEAD_TIMES = [24]
 /**
  * « Rappels SMS » — whether the cabinet sends its patients an SMS before each appointment, when, and in which words.
  *
- * <p>The text is counted by the server, with the same renderer that sends it, so « 112 / 157 » is what the patient
- * is billed for: one SMS is 157 characters and the save refuses a wording that could exceed it once a long name and
- * the acts are filled in. Switching SMS on here is the opt-in; consent per patient lives on the patient's file.</p>
+ * <p>The text is counted by the server, with the same renderer that sends it, so « 74 / 100 » is what the patient
+ * receives: the limit is served (`smsMaxLength`, 100 since 2026-10-21) and the save refuses a wording that could
+ * exceed it once a long name and the acts are filled in. Switching SMS on here is the opt-in; consent per patient lives on the patient's file.</p>
  *
  * <p>⚠️ The PUT replaces every field it is given, so a save starts from `updateRequestFrom(settings)` and overrides
  * only the three fields this card owns — the channels sheet on « Rappels » does the mirror image.</p>
@@ -163,7 +163,7 @@ export function ReminderSmsCard({ chipClassName }: ReminderSmsCardProps) {
     }
   }
 
-  const max = settings?.smsMaxLength ?? 157
+  const max = settings?.smsMaxLength ?? 0
   const maxLeadTimes = settings?.maxLeadTimes ?? 2
   const overLimit = preview !== null && preview.usedLength > preview.maxLength
   const refusal = preview?.refusal ?? null

@@ -278,7 +278,7 @@ how it was built, `notes.md` is what shipped.
 **Reaching people, and the devices they use**
 
 - [`sms-rappels-tunisie-sms`](features/sms-rappels-tunisie-sms/notes.md) — Rappels SMS par Tunisie SMS : le cabinet
-  active, le texte s'écrit à l'envoi, jamais plus de 157 caractères, mobiles tunisiens seulement, un SMS = un message
+  active, le texte s'écrit à l'envoi, jamais plus de 100 caractères, mobiles tunisiens seulement, un SMS = un message
   du forfait · Tunisie SMS répond 200 et dit « crédit insuffisant » dans le corps
 
 - [`adoption-qa-l-residual-blockers`](features/adoption-qa-l-residual-blockers/notes.md) — A reminder queue that cannot starve, and never announces the wrong day (L3) · Backup is automatic, verified, and restorable (L4) · A cheque has an identity, and it travels with the money (L8, slice A) · Data comes back in as CSV, and the dry run is the product (L5, import half) · Data leaves the product as CSV (L5, export half) · La caisse says *how* the money came in, and a cheque has somewhere to be chased (L8 slice B) · A reimbursement estimate now knows what is left (L10) · An arrêt de travail is printed on the caisse's own form (L11) · Money and clinical work know who earned them (L9)

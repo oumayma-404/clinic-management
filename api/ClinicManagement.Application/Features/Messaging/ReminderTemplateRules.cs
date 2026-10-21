@@ -22,11 +22,14 @@ public static class ReminderTemplateRules
 
     /// <summary>
     /// Null when <paramref name="template"/> may be saved for a clinic named <paramref name="clinicName"/>. A blank
-    /// template is always accepted: it means « the default wording », which fits by construction.
+    /// template — or the default wording itself — is always accepted: the default is what sends when nothing is
+    /// written, and the renderer shortens the name and then the clinic's name to fit it. Refusing it would leave a
+    /// cabinet with a long name unable to save « Message par défaut ».
     /// </summary>
     public static Refusal? CheckTemplate(string? template, string clinicName)
     {
-        if (string.IsNullOrWhiteSpace(template))
+        if (string.IsNullOrWhiteSpace(template)
+            || ReminderText.Normalise(template) == ReminderText.Normalise(ReminderText.DefaultTemplate))
         {
             return null;
         }
