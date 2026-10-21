@@ -94,6 +94,30 @@ public class ReminderTextTests
     }
 
     [Fact]
+    public void Shortening_The_Name_Gives_The_Acts_Back_Their_Count_Instead_Of_Cutting_Them()
+    {
+        // The settings screen's own sample, at 100: cutting the acts first read « pour Détartrage.. ».
+        var template = "Bonjour {patient}, RDV le {date} pour {acte}.\nMerci d'arriver 10 min avant.";
+
+        var rendered = ReminderText.Render(Input(
+            template, first: "Mohamed", last: "Ben Abdallah", acts: ["Détartrage", "Obturation composite"]));
+
+        Assert.Equal(
+            "Bonjour Mohamed B., RDV le 21/10/2026 à 14:30 pour Détartrage +1.\nMerci d'arriver 10 min avant.",
+            rendered.Text);
+        Assert.True(rendered.Fits);
+    }
+
+    [Fact]
+    public void A_Name_Ending_In_A_Full_Stop_Takes_The_Templates_Own()
+    {
+        var rendered = ReminderText.Render(
+            Input("RDV le {date}, {patient}.", first: "Mohamed Amine", last: "Ben Abdallah"), maxLength: 50);
+
+        Assert.Equal("RDV le 21/10/2026 à 14:30, Mohamed Amine B.", rendered.Text);
+    }
+
+    [Fact]
     public void A_Long_Name_Shrinks_To_Its_Initial_Before_Anything_Else_Is_Cut()
     {
         var template = "Bonjour {patient}, RDV le {date} chez {clinic}. Arrivez 10 min avant.";

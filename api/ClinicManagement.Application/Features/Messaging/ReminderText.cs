@@ -29,8 +29,9 @@ public sealed record RenderedReminder(string Text, bool Fits);
 /// the limit to 70, so <see cref="Normalise"/> maps those to their plain letters and drops the GSM-7 <i>extension</i>
 /// characters, which count double.</para>
 ///
-/// <para><b>Shrink order when the values do not fit</b>: the acts (« Détartrage + Obturation » → « Détartrage +1 » →
-/// cut), then the patient's name (« Sami Ben Ali » → « Sami B. » → « Sami » → cut), then the clinic's name. The date
+/// <para><b>Shrink order when the values do not fit</b>: shortened before anything is cut — the acts
+/// (« Détartrage + Obturation » → « Détartrage +1 »), then the patient's name (« Sami Ben Ali » → « Sami B. » →
+/// « Sami ») — then the acts cut, the name cut, and the clinic's name. The date
 /// and the doctor's own text are never cut — <see cref="ReminderTemplateRules"/> refuses, at save, a template whose
 /// worst case does not fit.</para>
 /// </summary>
@@ -162,38 +163,37 @@ public static class ReminderText
         var patientForms = PatientForms(NormaliseValue(input.FirstName), NormaliseValue(input.LastName));
         var acteForms = ActeForms(input.ActNames.Select(NormaliseValue).Where(a => a.Length > 0).Distinct().ToList());
 
-        var patient = patientForms[0];
         var clinic = shape.Clinic;
         bool Fits(string p, string a, string c) => shape.Compose(p, a, c).Length <= maxLength;
         RenderedReminder Rendered(string p, string a, string c) => new(shape.Compose(p, a, c), true);
 
-        // 1. The acts, structurally: every name, then the first one « +N ».
-        foreach (var form in acteForms)
+        // 1. Shortened, never cut: the acts first (every name, then the first one « +N »), then the patient's name.
+        //    Every pairing is tried, so « Sami B. » gives the acts back their « +1 » instead of a cut « Détartrage. ».
+        foreach (var name in patientForms)
         {
-            if (Fits(patient, form, clinic))
+            foreach (var form in acteForms)
             {
-                return Rendered(patient, form, clinic);
+                if (Fits(name, form, clinic))
+                {
+                    return Rendered(name, form, clinic);
+                }
             }
         }
 
-        // 2. The acts, cut — not below their reserved room.
-        var acte = Cut(acteForms[^1], Math.Max(
-            ReservedActeLength, Room(shape.Acte, shape.Length(patient.Length, 0, clinic.Length), maxLength)));
-        if (Fits(patient, acte, clinic))
+        // 2. The acts, cut — not below their reserved room — beside the longest name that then fits.
+        var acte = acteForms[^1];
+        foreach (var name in patientForms)
         {
-            return Rendered(patient, acte, clinic);
-        }
-
-        // 3. The patient's name, structurally, then cut — not below its reserved room.
-        foreach (var form in patientForms.Skip(1))
-        {
-            if (Fits(form, acte, clinic))
+            acte = Cut(acteForms[^1], Math.Max(
+                ReservedActeLength, Room(shape.Acte, shape.Length(name.Length, 0, clinic.Length), maxLength)));
+            if (Fits(name, acte, clinic))
             {
-                return Rendered(form, acte, clinic);
+                return Rendered(name, acte, clinic);
             }
         }
 
-        patient = Cut(patientForms[^1], Math.Max(
+        // 3. The patient's name, cut — not below its reserved room.
+        var patient = Cut(patientForms[^1], Math.Max(
             ReservedPatientLength, Room(shape.Patient, shape.Length(0, acte.Length, clinic.Length), maxLength)));
         if (Fits(patient, acte, clinic))
         {
@@ -353,12 +353,14 @@ public static class ReminderText
         /// </summary>
         public string Compose(string patient, string acte, string clinic)
         {
-            var text = Template
-                .Replace(PatientVariable, patient)
-                .Replace(ActeVariable, acte)
-                .Replace(ClinicVariable, clinic);
+            var text = Substitute(Substitute(Substitute(Template, PatientVariable, patient), ActeVariable, acte),
+                ClinicVariable, clinic);
             return Tidy(text);
         }
+
+        /// <summary>A value ending in « . » (« Sami B. », a cut name) absorbs the template's own full stop: never « B.. ».</summary>
+        private static string Substitute(string text, string token, string value) =>
+            (value.EndsWith('.') ? text.Replace(token + ".", value) : text).Replace(token, value);
 
         private static int Occurrences(string text, string token)
         {
