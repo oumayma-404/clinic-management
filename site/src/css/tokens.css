@@ -135,6 +135,11 @@
   --violet: #7c3aed;  --violet-lit: #c4aeff;
   --amber:  #b45309;  --amber-lit:  #fbc76a;
   --green:  #047857;  --green-lit:  #6ee7b7;
+  /* WhatsApp's own green, so the button is recognised before it is read. The ink on it is DARK, like
+     --on-accent: white on #25D366 is 2.0:1. */
+  --whatsapp:    #25D366;
+  --whatsapp-hi: #4BE083;
+  --on-whatsapp: #04311A;
 
   /* ── The paper world (« Le quotidien », the paper half) ────────────────
      Card stock, pencil and a folder's tab, warm on purpose: it is the one

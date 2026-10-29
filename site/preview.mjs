@@ -49,7 +49,7 @@ body = body.replace(/<script src="[^"]*"[^>]*><\/script>/g, '')
 
 // The other pages are not built yet, so every internal link would leave the
 // preview for a 404. Anchors inside this page still work.
-body = body.replace(/href="(?!#|mailto:|https?:)[^"]*"/g, (m) => {
+body = body.replace(/href="(?!#|mailto:|tel:|https?:)[^"]*"/g, (m) => {
   const hash = m.match(/#([^"]*)"/)
   return hash ? `href="#${hash[1]}"` : 'href="#" data-todo'
 })

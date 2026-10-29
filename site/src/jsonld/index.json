@@ -7,6 +7,7 @@
       "name": "APEXA",
       "url": "https://apexa.tn/",
       "email": "info@apexa.tn",
+      "telephone": "{{TEL1}}",
       "logo": {
         "@type": "ImageObject",
         "url": "https://apexa.tn/icon-512.png",
@@ -21,6 +22,7 @@
         "@type": "ContactPoint",
         "contactType": "sales",
         "email": "info@apexa.tn",
+        "telephone": "{{TEL1}}",
         "availableLanguage": ["fr", "ar"],
         "areaServed": "TN"
       },

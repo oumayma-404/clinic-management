@@ -137,6 +137,8 @@ function sources (dir, ext, acc = []) {
 
 // A link TO the hors-ligne page is that page's name, not a claim about the product.
 const LINK_TO_OFFLINE = /<a\b[^>]*href="[^"]*logiciel-dentaire-hors-ligne\.html[^"]*"[^>]*>[\s\S]*?<\/a>/g
+// The contact section, and any link to our own WhatsApp, name a way to reach US — not the reminders.
+const CONTACT_CHANNEL = /<section\b[^>]*\bid="contact"[\s\S]*?<\/section>|<a\b[^>]*href="\{\{WA\}\}"[^>]*>[\s\S]*?<\/a>/g
 
 function readable (rel) {
   const raw = readFileSync(join(SRC, rel), 'utf8')
@@ -152,6 +154,7 @@ function readable (rel) {
   const body = raw.replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ')
     .replace(LINK_TO_OFFLINE, ' ')
+    .replace(CONTACT_CHANNEL, ' ')
     .replace(/<[^>]+>/g, ' ')
   return [meta.title, meta.desc, body].filter(Boolean).join('\n')
 }
