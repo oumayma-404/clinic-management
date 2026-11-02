@@ -37,6 +37,10 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="{{ROOT}}assets/site.css">
 
+<!-- Mesure d'audience : Umami, sans cookie. ⚠️ `data-domains` : rien n'est compté hors d'apexa.tn, ni un
+     aperçu local ni la copie github.io. -->
+<script defer src="https://cloud.umami.is/script.js" data-website-id="6329eae5-648b-4e2e-ba49-e11602158e03" data-domains="apexa.tn,www.apexa.tn"></script>
+
 <!-- Données structurées : src/jsonld/<page>.json, vide si le fichier n'existe pas. -->
 {{JSONLD}}
 </head>
@@ -87,6 +91,14 @@
   </a>
 </div>
 
+<!-- Un clic sur « Télécharger » est compté, reconnu à son lien : une page qui y renvoie est comptée sans
+     rien y ajouter. Sans preventDefault, le téléchargement part comme avant. -->
+<script>
+document.addEventListener('click', function (e) {
+  var a = e.target.closest && e.target.closest('a[href*="/api/meta/client-download"]')
+  if (a && window.umami) window.umami.track(/\/android$/.test(a.getAttribute('href')) ? 'telecharger-android' : 'telecharger-windows')
+}, true)
+</script>
 <script src="{{ROOT}}assets/site.js" defer></script>
 </body>
 </html>
