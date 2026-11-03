@@ -1,0 +1,103 @@
+<!--{
+  "path": "tutoriels.html",
+  "root": "",
+  "home": "index.html",
+  "nav": "tutoriels",
+  "bodyClass": "",
+  "barClass": "on-light",
+  "title": "Tutoriels : premiers pas avec APEXA | APEXA",
+  "desc": "Huit vidéos d’une minute pour bien démarrer avec APEXA : créer votre compte, préparer le cabinet, votre premier patient, le rendez-vous, la séance, le devis et les documents."
+}-->
+
+<!--
+  Les vidéos « Premiers pas » (features/premiers-pas/blueprint.md), hébergées sur YouTube en playlist non répertoriée.
+  ⚠️ Aucune requête vers YouTube avant un clic : l'affiche est notre image, le lecteur youtube-nocookie ne se charge
+  qu'au clic (site.js § Tutoriels). data-yt = l'identifiant YouTube de chaque vidéo ; playlist PLfNGTvmMGoHg.
+  ⚠️ PAGE EN IMAGES : une ligne par vidéo, pas plus. Les affiches sont des images des vidéos elles-mêmes.
+-->
+
+<section class="vp">
+  <div class="wrap">
+
+    <header class="vp-head">
+      <p class="eyebrow rise">Tutoriels</p>
+      <h1 class="vp-h1 rise d1">Premiers pas avec APEXA.</h1>
+      <p class="vp-lede rise d2">Huit vidéos d’une minute, de l’inscription à la première ordonnance.</p>
+    </header>
+
+    <div class="tuto rise d3" data-tuto>
+      <div class="tuto-player">
+        <div class="tuto-stage">
+          <img src="assets/img/tuto-1.webp" width="1280" height="720" alt="" fetchpriority="high">
+          <button class="tuto-play" type="button" aria-label="Lire la vidéo : Créer votre compte"><span class="tuto-disc"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.8-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg></span></button>
+        </div>
+        <div class="tuto-now">
+          <span class="tuto-n" data-now="n">1</span>
+          <div class="tuto-now-txt">
+            <h2 data-now="title">Créer votre compte</h2>
+            <p data-now="line">Votre cabinet, votre compte et vos horaires, en trois étapes.</p>
+          </div>
+          <span class="tuto-dur" data-now="dur">0:51</span>
+        </div>
+      </div>
+
+      <ol class="tuto-list" aria-label="Les huit vidéos">
+        <li>
+          <button class="tuto-item" type="button" aria-current="true" data-yt="vXwtPbCL_UY" data-n="1" data-title="Créer votre compte" data-line="Votre cabinet, votre compte et vos horaires, en trois étapes." data-dur="0:51">
+            <span class="tuto-thumb"><img src="assets/img/tuto-1.webp" width="1280" height="720" alt="" loading="lazy" decoding="async"><span class="tuto-time">0:51</span></span>
+            <span class="tuto-meta"><span class="tuto-step">Vidéo 1</span><b>Créer votre compte</b><span class="tuto-line">Votre cabinet, votre compte et vos horaires, en trois étapes.</span></span>
+          </button>
+        </li>
+        <li>
+          <button class="tuto-item" type="button" aria-current="false" data-yt="wQ-WNx39U50" data-n="2" data-title="Première connexion" data-line="Le mot de passe, puis le code du téléphone avec Google Authenticator." data-dur="0:53">
+            <span class="tuto-thumb"><img src="assets/img/tuto-2.webp" width="1280" height="720" alt="" loading="lazy" decoding="async"><span class="tuto-time">0:53</span></span>
+            <span class="tuto-meta"><span class="tuto-step">Vidéo 2</span><b>Première connexion</b><span class="tuto-line">Le mot de passe, puis le code du téléphone avec Google Authenticator.</span></span>
+          </button>
+        </li>
+        <li>
+          <button class="tuto-item" type="button" aria-current="false" data-yt="UZokOPtfJBc" data-n="3" data-title="Préparer le cabinet" data-line="Vos tarifs, votre papier à en-tête, votre cachet et le compte de votre secrétaire." data-dur="1:22">
+            <span class="tuto-thumb"><img src="assets/img/tuto-3.webp" width="1280" height="720" alt="" loading="lazy" decoding="async"><span class="tuto-time">1:22</span></span>
+            <span class="tuto-meta"><span class="tuto-step">Vidéo 3</span><b>Préparer le cabinet</b><span class="tuto-line">Vos tarifs, votre papier à en-tête, votre cachet et le compte de votre secrétaire.</span></span>
+          </button>
+        </li>
+        <li>
+          <button class="tuto-item" type="button" aria-current="false" data-yt="u8KUh00l3QA" data-n="4" data-title="Votre premier patient" data-line="Sa fiche, ses allergies et son odontogramme." data-dur="0:45">
+            <span class="tuto-thumb"><img src="assets/img/tuto-4.webp" width="1280" height="720" alt="" loading="lazy" decoding="async"><span class="tuto-time">0:45</span></span>
+            <span class="tuto-meta"><span class="tuto-step">Vidéo 4</span><b>Votre premier patient</b><span class="tuto-line">Sa fiche, ses allergies et son odontogramme.</span></span>
+          </button>
+        </li>
+        <li>
+          <button class="tuto-item" type="button" aria-current="false" data-yt="FZzPvkufkKU" data-n="5" data-title="Votre premier rendez-vous" data-line="Le patient, le jour et les actes : la durée se calcule seule." data-dur="0:39">
+            <span class="tuto-thumb"><img src="assets/img/tuto-5.webp" width="1280" height="720" alt="" loading="lazy" decoding="async"><span class="tuto-time">0:39</span></span>
+            <span class="tuto-meta"><span class="tuto-step">Vidéo 5</span><b>Votre premier rendez-vous</b><span class="tuto-line">Le patient, le jour et les actes : la durée se calcule seule.</span></span>
+          </button>
+        </li>
+        <li>
+          <button class="tuto-item" type="button" aria-current="false" data-yt="ixdLZxswDU8" data-n="6" data-title="La séance" data-line="La fiche de soins et l’ordonnance, depuis le rendez-vous." data-dur="0:58">
+            <span class="tuto-thumb"><img src="assets/img/tuto-6.webp" width="1280" height="720" alt="" loading="lazy" decoding="async"><span class="tuto-time">0:58</span></span>
+            <span class="tuto-meta"><span class="tuto-step">Vidéo 6</span><b>La séance</b><span class="tuto-line">La fiche de soins et l’ordonnance, depuis le rendez-vous.</span></span>
+          </button>
+        </li>
+        <li>
+          <button class="tuto-item" type="button" aria-current="false" data-yt="zVTUW-ZP17g" data-n="7" data-title="Le plan de traitement" data-line="Un devis en plusieurs séances, et chaque séance planifiée." data-dur="0:59">
+            <span class="tuto-thumb"><img src="assets/img/tuto-7.webp" width="1280" height="720" alt="" loading="lazy" decoding="async"><span class="tuto-time">0:59</span></span>
+            <span class="tuto-meta"><span class="tuto-step">Vidéo 7</span><b>Le plan de traitement</b><span class="tuto-line">Un devis en plusieurs séances, et chaque séance planifiée.</span></span>
+          </button>
+        </li>
+        <li>
+          <button class="tuto-item" type="button" aria-current="false" data-yt="XOXCFck4GgA" data-n="8" data-title="Les documents" data-line="Certificats et ordonnances sur votre papier à en-tête." data-dur="0:33">
+            <span class="tuto-thumb"><img src="assets/img/tuto-8.webp" width="1280" height="720" alt="" loading="lazy" decoding="async"><span class="tuto-time">0:33</span></span>
+            <span class="tuto-meta"><span class="tuto-step">Vidéo 8</span><b>Les documents</b><span class="tuto-line">Certificats et ordonnances sur votre papier à en-tête.</span></span>
+          </button>
+        </li>
+      </ol>
+    </div>
+
+    <div class="vp-end rise">
+      <h2>Une question après les vidéos&nbsp;?</h2>
+      <a class="btn btn-primary" href="index.html#contact">Écrivez-nous</a>
+      <p class="vp-more">Voir aussi&nbsp;: <a href="dossier-patient-dentaire.html">le dossier patient</a> · <a href="agenda-rendez-vous-cabinet-dentaire.html">l’agenda</a> · <a href="odontogramme.html">l’odontogramme</a></p>
+    </div>
+
+  </div>
+</section>
