@@ -29,10 +29,10 @@ const OUT = join(HERE, 'dist')
 const BASE = 'https://apexa.tn/'
 
 /* Les numéros d'APEXA, une seule fois : le bouton WhatsApp, la section Contact, le pied de page et
-   les données structurées en sortent tous ({{TEL1}}, {{TEL2}}, {{WA}}… dans la boucle des pages). */
+   les données structurées en sortent tous ({{TEL1}}, {{WA}}… dans la boucle des pages).
+   Un numéro pour appeler, un autre pour WhatsApp. */
 const TEL1 = '+21653218664', TEL1_SHOWN = '+216 53 218 664'
-const TEL2 = '+21628476124', TEL2_SHOWN = '+216 28 476 124'
-const WA_TEL = TEL2, WA_SHOWN = TEL2_SHOWN
+const WA_TEL = '+21651230456', WA_SHOWN = '+216 51 230 456'
 const WA_TEXT = 'Bonjour, je voudrais en savoir plus sur APEXA.'
 const WA = `https://wa.me/${WA_TEL.replace(/\D/g, '')}?text=${encodeURIComponent(WA_TEXT)}`
 
@@ -203,7 +203,7 @@ for (const file of pages) {
     HOME: meta.home ?? '',
     BODYCLASS: meta.bodyClass ?? '', BARCLASS: meta.barClass ?? '',
     // After JSONLD, so the number inside the structured data resolves in this same pass.
-    TEL1, TEL1_SHOWN, TEL2, TEL2_SHOWN, WA, WA_SHOWN,
+    TEL1, TEL1_SHOWN, WA, WA_SHOWN,
   })) html = html.replaceAll(`{{${k}}}`, v)
 
   // Mark the current nav item. Done here, not in the partial, so the partial

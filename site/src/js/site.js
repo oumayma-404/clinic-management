@@ -638,7 +638,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ── The WhatsApp button ─────────────────────────────────────────────────
    Without JS it is a plain link to WhatsApp. With JS it opens a small card —
-   WhatsApp, the two numbers, the e-mail — because a visitor may prefer to call. */
+   WhatsApp, the phone number, the e-mail — because a visitor may prefer to call. */
 (() => {
   const box = document.querySelector('#wa');
   const fab = document.querySelector('#wa-fab');
