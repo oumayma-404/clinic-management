@@ -93,6 +93,8 @@
 document.addEventListener('click', function (e) {
   var a = e.target.closest && e.target.closest('a[href*="/api/meta/client-download"]')
   if (a && window.umami) window.umami.track(/\/android$/.test(a.getAttribute('href')) ? 'telecharger-android' : 'telecharger-windows')
+  var d = e.target.closest && e.target.closest('a[href^="https://demo.apexa.tn"]')
+  if (d && window.umami) window.umami.track('essayer-demo')
 }, true)
 </script>
 <script src="{{ROOT}}assets/site.js" defer></script>

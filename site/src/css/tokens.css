@@ -228,6 +228,12 @@
   --glow-ring:   0 0 12px color-mix(in oklab, var(--accent-lit) 45%, transparent);
   --glow-accent: 0 6px 20px -6px rgb(47 198 224 / 0.5);
   --shadow-shot: 0 2px 8px rgb(9 9 11 / 0.10), 0 30px 70px -30px rgb(9 9 11 / 0.45);
+  /* The public demo's « en direct » dot (demo-cabinet story 8): one green, used nowhere else. */
+  --live:         #34D399;
+  --glow-live:    0 0 0 0 rgb(52 211 153 / 0.6);
+  --glow-live-out: 0 0 0 0.5rem rgb(52 211 153 / 0);
+  --glass:        rgb(255 255 255 / 0.08);
+  --glass-hi:     rgb(255 255 255 / 0.14);
 }
 
 /* ── Surfaces ───────────────────────────────────────────────────────────────
