@@ -211,7 +211,8 @@ public class ClinicsController : ApiControllerBase
     {
         var command = new UpdateDoctorsCommand
         {
-            Doctors = request.Doctors
+            Doctors = request.Doctors,
+            RetiredDoctorIds = request.RetiredDoctorIds
         };
         
         var result = await _mediator.Send(command);

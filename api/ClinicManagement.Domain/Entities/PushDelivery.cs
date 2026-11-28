@@ -119,6 +119,25 @@ public class PushDelivery : AggregateRoot<Guid>
         UpdatedAt = nowUtc;
     }
 
+    /// <summary>
+    /// Withdrawn before it was sent — superseded by a newer push for the same visit, or the visit no longer calls for
+    /// one (cabinet-de-groupe C2). Terminal like <see cref="MarkAsFailed"/>, but no attempt was made. Returns false
+    /// when the row had already left the queue (sent or failed): history is never rewritten.
+    /// </summary>
+    public bool Withdraw(string reason, DateTime nowUtc)
+    {
+        if (Status is not (PushDeliveryStatus.Pending or PushDeliveryStatus.Blocked))
+        {
+            return false;
+        }
+
+        Status = PushDeliveryStatus.Failed;
+        BlockedReason = null;
+        FailureReason = reason;
+        UpdatedAt = nowUtc;
+        return true;
+    }
+
     /// <summary>Terminal failure — nothing will be retried.</summary>
     public void MarkAsFailed(string? reason, DateTime nowUtc)
     {

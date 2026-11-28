@@ -21,8 +21,13 @@ public interface ICreditNoteRepository
     Task<IReadOnlyDictionary<Guid, decimal>> GetTotalsForInvoicesAsync(
         IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken = default);
 
-    /// <summary>Sum of avoir amounts refunded in [from, to] for a clinic — netted into the caisse/recettes.</summary>
-    Task<decimal> GetRefundedBetweenAsync(Guid clinicId, DateTime from, DateTime to, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Sum of avoir amounts refunded in [from, to] for a clinic — netted into the caisse/recettes. With
+    /// <paramref name="doctorId"/>, only avoirs on notes attributed to that practitioner: the filter the invoice list and
+    /// « Encaissé » use, so a refund on an unattributed note is left out exactly as its payments are.
+    /// </summary>
+    Task<decimal> GetRefundedBetweenAsync(
+        Guid clinicId, DateTime from, DateTime to, Guid? doctorId = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Every avoir issued against an invoice, newest first.

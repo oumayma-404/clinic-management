@@ -24,6 +24,8 @@ import { ApiError } from "@/lib/api/client"
 import type { InvoiceDto, PatientDto, ProcedureTypeDto } from "@/lib/api/types"
 import { formatAmount, formatDT, parseAmountInput, quoteFr } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { useDoctors } from "@/lib/hooks/use-doctors"
+import { PractitionerSelect, isGroupPractice } from "@/components/practitioner-select"
 
 interface LineRow {
   designation: string
@@ -121,6 +123,17 @@ export function InvoiceFormModal({
   const [patientId, setPatientId] = useState("")
   const [patientPickerOpen, setPatientPickerOpen] = useState(false)
   const [lines, setLines] = useState<LineRow[]>([emptyLine()])
+  /**
+   * Cabinet de groupe A6 — who a note typed at the desk is credited to. Null = untouched: the signed-in dentist,
+   * else nobody named (the server then uses the visit's dentist or the caller's record). Only at 2+ dentists, and
+   * only when no visit is attached — the visit names its own dentist.
+   */
+  const [doctorChoice, setDoctorChoice] = useState<string | null>(null)
+  const { doctors, allDoctors, currentUserDoctor } = useDoctors()
+  const offersDoctor = isGroupPractice(doctors) && !appointmentId && !dentalRecordId
+  const noteDoctorId =
+    doctorChoice
+    ?? (currentUserDoctor?.id && doctors.some((d) => d.id === currentUserDoctor.id) ? currentUserDoctor.id : "")
   const [pickerOpenIndex, setPickerOpenIndex] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -202,6 +215,7 @@ export function InvoiceFormModal({
       )
     } else {
       setPatientId(presetPatientId ?? "")
+      setDoctorChoice(null)
       setLines(
         presetLines && presetLines.length > 0
           ? presetLines.map((l) => ({
@@ -318,6 +332,7 @@ export function InvoiceFormModal({
         }
       } else {
         const payload: CreateInvoiceRequest = { patientId, lines: parsedLines }
+        if (offersDoctor && noteDoctorId) payload.doctorId = noteDoctorId
         // Persist the source dental-record link on the new draft (spec AC-2).
         if (dentalRecordId) payload.dentalRecordId = dentalRecordId
         if (appointmentId) payload.appointmentId = appointmentId
@@ -444,6 +459,17 @@ export function InvoiceFormModal({
               </Popover>
             )}
           </div>
+
+          {!isEditing && offersDoctor && (
+            <PractitionerSelect
+              id="invoice-doctor"
+              label="Praticien"
+              value={noteDoctorId}
+              onChange={setDoctorChoice}
+              allDoctors={allDoctors}
+              disabled={loading}
+            />
+          )}
 
           <div className="space-y-2">
             <Label>Actes</Label>

@@ -128,6 +128,19 @@ public class PushDeliveryRepository : IPushDeliveryRepository
         return Task.CompletedTask;
     }
 
+    public async Task<int> WithdrawPendingForAppointmentAsync(
+        Guid appointmentId, NotificationCategory category, string reason, DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var waiting = await _context.PushDeliveries
+            .Where(p => (p.Status == PushDeliveryStatus.Pending || p.Status == PushDeliveryStatus.Blocked)
+                        && p.AppointmentId == appointmentId
+                        && p.Category == category)
+            .ToListAsync(cancellationToken);
+
+        return waiting.Count(row => row.Withdraw(reason, nowUtc));
+    }
+
     public async Task<int> PurgeTerminalOlderThanAsync(
         DateTime olderThanUtc, CancellationToken cancellationToken = default) =>
         await _context.PushDeliveries

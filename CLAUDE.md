@@ -273,6 +273,10 @@ how it was built, `notes.md` is what shipped.
 
 **Who may do what, and whose data it is**
 
+- [`cabinet-de-groupe`](features/cabinet-de-groupe/notes.md) — Every patient RDV names its dentist (filled in for a
+  one-dentist cabinet, refused without one in a group) · the visit prompt reaches the dentist and whoever booked · the
+  agenda shows whose RDV is whose and remembers each person's dentist filter · one practitioner record per dentist
+
 - [`adoption-qa-i-access-control-and-audit`](features/adoption-qa-i-access-control-and-audit/notes.md) — Who may do what, and who did it · The patient AI summary is gone, and the claim that used to be here was false on both halves (I4)
 - [`gestionnaire-role`](features/gestionnaire-role/notes.md) — « Gestionnaire » : tout l'admin sauf le tableau de bord, Factures / Caisse / Chèques, le journal et le mode discret, et jamais un compte admin
 - [`secretary-wider-access`](features/secretary-wider-access/notes.md) — La secrétaire fait les devis, supprime dans le dossier patient, gère les patients et les catalogues (2026-11-28) · les corrections d'argent restent fermées

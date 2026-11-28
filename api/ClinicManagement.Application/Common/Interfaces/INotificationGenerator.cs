@@ -8,10 +8,14 @@ namespace ClinicManagement.Application.Common.Interfaces;
 /// </summary>
 public interface INotificationGenerator
 {
+    // ⚠️ The four RDV notices take the RDV's `doctorId` (cabinet-de-groupe round 2, C3): at 2+ active practitioners
+    // the text says « avec Dr X » and a dentist is reached only for their own RDV and unassigned ones
+    // (`StaffNotificationRules.ColleaguesOf`). Required, not optional, so no caller can forget to say whose RDV it is.
+
     /// <summary>A new appointment was booked. Excludes the creating user from their own feed.</summary>
     Task AppointmentCreatedAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default);
+        Guid? doctorId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Schedule the ~24h-before reminder for an appointment. No-op when the appointment is less than the
@@ -19,12 +23,12 @@ public interface INotificationGenerator
     /// </summary>
     Task ScheduleAppointmentReminderAsync(
         Guid clinicId, Guid appointmentId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default);
+        Guid? doctorId, CancellationToken cancellationToken = default);
 
     /// <summary>An appointment was cancelled. Also suppresses any pending reminder for it. Actor-excluded.</summary>
     Task AppointmentCancelledAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default);
+        Guid? doctorId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// An appointment was rescheduled. Also moves its reminder to reflect the new time (creates one if
@@ -32,7 +36,15 @@ public interface INotificationGenerator
     /// </summary>
     Task AppointmentRescheduledAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName,
-        DateTime oldDateTimeUtc, DateTime newDateTimeUtc, CancellationToken cancellationToken = default);
+        DateTime oldDateTimeUtc, DateTime newDateTimeUtc, Guid? doctorId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The RDV changed dentist with its date unchanged. No notice of its own: the pending ~24 h reminder is restated
+    /// to name the new dentist, and its push follows the new audience.
+    /// </summary>
+    Task AppointmentDentistChangedAsync(
+        Guid clinicId, Guid appointmentId, string patientName, DateTime appointmentDateTimeUtc,
+        Guid? doctorId, CancellationToken cancellationToken = default);
 
     /// <summary>A stock item crossed from not-low to low. Visible to all staff (no actor exclusion).</summary>
     Task LowStockAsync(
@@ -240,12 +252,15 @@ public interface INotificationGenerator
     /// Ensures a "post-visit review" notification for an appointment matches its current state — created if
     /// missing, otherwise moved. It becomes visible at the appointment's end (<paramref name="appointmentEndUtc"/> =
     /// start + duration; deferred visibility). The target user is resolved from <paramref name="doctorId"/>
-    /// (→ Doctor → linked User): if a linked user exists, only they see it; otherwise all clinic staff do.
+    /// (→ Doctor → linked User): if a linked user exists, only they — and <paramref name="bookedByUserId"/>, the
+    /// person who booked the RDV — see it; otherwise all clinic staff do (<c>cabinet-de-groupe</c> D6). A null
+    /// <paramref name="bookedByUserId"/> keeps the booker already recorded on the row, so an update that does not
+    /// know who booked changes nothing about it.
     /// Idempotent — safe to call on create, reschedule, duration/doctor change and reactivation.
     /// </summary>
     Task EnsurePostVisitReviewAsync(
         Guid clinicId, Guid appointmentId, Guid? doctorId, string patientName, DateTime appointmentEndUtc,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, string? bookedByUserId = null);
 
     /// <summary>Removes the post-visit review notification for an appointment, if one exists (cancel / fulfilled).</summary>
     Task CancelPostVisitReviewAsync(

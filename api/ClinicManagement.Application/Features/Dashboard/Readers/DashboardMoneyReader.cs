@@ -38,12 +38,10 @@ public class DashboardMoneyReader : IDashboardMoneyReader
     }
 
     /// <param name="doctorId">
-    /// L9 — narrow « Encaissé » and « Facturé » to one practitioner. ⚠️ <b>Dépenses and Net are deliberately NOT
-    /// narrowed</b>, and the DTO says so (<c>DashboardMoneyDto.ClinicWideOutgoings</c>): an expense has no
-    /// practitioner — rent and salaries belong to the practice — so « Net » under a practitioner filter would be
-    /// one dentist's income minus the whole clinic's costs, a figure that means nothing and looks like a loss.
-    /// Reporting the two money-out lines as clinic-wide, and labelling them, is the honest shape. Créances are
-    /// likewise left whole: a debt is owed to the practice.
+    /// L9 — narrow « Encaissé », « Facturé » and « Remboursements » (through the refunded note) to one practitioner.
+    /// ⚠️ <b>Dépenses are deliberately NOT narrowed</b>, and the DTO says so (<c>DashboardMoneyDto.ClinicWideOutgoings</c>):
+    /// an expense has no practitioner — rent and salaries belong to the practice. Créances are likewise left whole: a
+    /// debt is owed to the practice.
     /// </param>
     public async Task<(DashboardMoneyDto Money, DashboardReceivablesDto Receivables)> ReadAsync(
         Guid clinicId, DashboardPeriod period, DateTime nowUtc, Guid? doctorId, CancellationToken cancellationToken)
@@ -58,10 +56,12 @@ public class DashboardMoneyReader : IDashboardMoneyReader
         var previousCollected = await CollectedAsync(
             clinicId, period.PreviousFrom, period.PreviousToInclusive, billedPlanIds, doctorId, cancellationToken);
 
+        // Narrowed like « Encaissé », through the refunded note's practitioner (cabinet-de-groupe C6): « Net » under
+        // « Dr B » used to subtract every dentist's avoirs from Dr B's takings.
         var refunds = await _creditNoteRepository.GetRefundedBetweenAsync(
-            clinicId, period.From, period.ToInclusive, cancellationToken);
+            clinicId, period.From, period.ToInclusive, doctorId, cancellationToken);
         var previousRefunds = await _creditNoteRepository.GetRefundedBetweenAsync(
-            clinicId, period.PreviousFrom, period.PreviousToInclusive, cancellationToken);
+            clinicId, period.PreviousFrom, period.PreviousToInclusive, doctorId, cancellationToken);
 
         var invoiced = await _invoiceRepository.GetInvoicedBetweenAsync(
             clinicId, period.From, period.ToInclusive, doctorId, cancellationToken);

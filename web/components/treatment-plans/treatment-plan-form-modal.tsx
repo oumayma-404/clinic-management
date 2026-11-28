@@ -44,6 +44,8 @@ import { addMonths, format, parseISO } from "date-fns"
 import { ToothMultiSelect } from "@/components/tooth-multiselect"
 import { conditionStyle } from "@/components/odontogram-conditions"
 import { cn } from "@/lib/utils"
+import { useDoctors } from "@/lib/hooks/use-doctors"
+import { PractitionerSelect, isGroupPractice } from "@/components/practitioner-select"
 import { actRemovalPlan, type ActRemovalPlan } from "@/components/treatment-plans/plan-next-action"
 import { REFUND_DECLINED, usePlanRefundConfirm } from "@/components/treatment-plans/plan-refund-confirm"
 import { Consequences } from "@/components/treatment-plans/plan-consequences"
@@ -168,6 +170,16 @@ export function TreatmentPlanFormModal({
   const [isNewPatient, setIsNewPatient] = useState(false)
   const newPatient = useInlineNewPatient()
   const [duplicatePatientPrompt, setDuplicatePatientPrompt] = useState<string | null>(null)
+  /**
+   * Cabinet de groupe A6 — who the new devis is credited to. Null = untouched: the signed-in dentist, else nobody
+   * named (the server then falls back to the caller's own record). Only offered and sent at 2+ dentists.
+   */
+  const [planDoctorChoice, setPlanDoctorChoice] = useState<string | null>(null)
+  const { doctors, allDoctors, currentUserDoctor } = useDoctors()
+  const groupPractice = isGroupPractice(doctors)
+  const planDoctorId =
+    planDoctorChoice
+    ?? (currentUserDoctor?.id && doctors.some((d) => d.id === currentUserDoctor.id) ? currentUserDoctor.id : "")
   const [title, setTitle] = useState("")
   const [notes, setNotes] = useState("")
   const [lines, setLines] = useState<LineRow[]>([emptyLine()])
@@ -403,6 +415,7 @@ export function TreatmentPlanFormModal({
     } else {
       setPatientId(presetPatientId ?? "")
       setIsNewPatient(false)
+      setPlanDoctorChoice(null)
       newPatient.reset()
       setDuplicatePatientPrompt(null)
       openedRef.current = null
@@ -901,6 +914,7 @@ export function TreatmentPlanFormModal({
           notes: notes.trim() || null,
           items: parsedLines.value,
           installments: parsedInstallments.value,
+          doctorId: groupPractice && planDoctorId ? planDoctorId : undefined,
         }
         const created = await treatmentPlansApi.create(payload)
         // Names the number: the evidence the devis is already live.
@@ -1071,6 +1085,17 @@ export function TreatmentPlanFormModal({
                 disabled={loading}
               />
             </div>
+            {/* Cabinet de groupe A6 — a devis typed at the desk is credited to the dentist named here. */}
+            {!isEditing && groupPractice && (
+              <PractitionerSelect
+                id="plan-doctor"
+                label="Praticien"
+                value={planDoctorId}
+                onChange={setPlanDoctorChoice}
+                allDoctors={allDoctors}
+                disabled={loading}
+              />
+            )}
           </div>
 
           <div className="space-y-1.5">

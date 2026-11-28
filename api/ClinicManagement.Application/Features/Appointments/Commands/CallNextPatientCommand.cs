@@ -64,6 +64,7 @@ public class CallNextPatientCommandHandler : IRequestHandler<CallNextPatientComm
     private readonly IStaffChatPushQueue _push;
     private readonly ILogger<CallNextPatientCommandHandler> _logger;
     private readonly IAppointmentGoogleSyncDispatcher? _googleSync;
+    private readonly INotificationGenerator? _notifications;
 
     public CallNextPatientCommandHandler(
         IAppointmentRepository appointments,
@@ -77,8 +78,10 @@ public class CallNextPatientCommandHandler : IRequestHandler<CallNextPatientComm
         IRealtimeNotifier realtime,
         IStaffChatPushQueue push,
         ILogger<CallNextPatientCommandHandler> logger,
-        IAppointmentGoogleSyncDispatcher? googleSync = null)
+        IAppointmentGoogleSyncDispatcher? googleSync = null,
+        INotificationGenerator? notifications = null)
     {
+        _notifications = notifications;
         _appointments = appointments;
         _doctors = doctors;
         _users = users;
@@ -98,6 +101,7 @@ public class CallNextPatientCommandHandler : IRequestHandler<CallNextPatientComm
         WaitingRoomChangeDto change;
         Appointment? called;
         Doctor dentist;
+        List<Appointment> touched;
         try
         {
             var clinic = await _clinicResolver.GetClinicIdAsync(cancellationToken);
@@ -147,7 +151,7 @@ public class CallNextPatientCommandHandler : IRequestHandler<CallNextPatientComm
             }
 
             change = new WaitingRoomChangeDto { Changed = true };
-            var touched = new List<Appointment>();
+            touched = new List<Appointment>();
 
             if (called is not null)
             {
@@ -195,6 +199,8 @@ public class CallNextPatientCommandHandler : IRequestHandler<CallNextPatientComm
         }
 
         WaitingRoomSideEffects.SyncCalendar(_googleSync, change, dentist.ClinicId);
+        // An unassigned patient called by this dentist becomes his (C7): his prompt follows (C2).
+        await WaitingRoomSideEffects.FollowDentistChangesAsync(change, touched, _notifications, _logger, cancellationToken);
         if (called is not null)
         {
             await RingReceptionAsync(dentist, called, cancellationToken);

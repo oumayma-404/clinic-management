@@ -65,6 +65,8 @@ export type DocumentPreviewTarget =
       kind: string
       patientId: string
       doctorId?: string | null
+      /** The visit the fiche documents — its dentist is who the save names when the picker names nobody. */
+      appointmentId?: string | null
       /** The séance's date, ISO — the document's date. */
       interventionDate: string
       lines: PrescriptionLine[]
@@ -138,6 +140,7 @@ export function DocumentPreviewDialog({
           const blob = await medicalDocumentsApi.previewFicheOrdonnance({
             patientId: target.patientId,
             doctorId: target.doctorId ?? undefined,
+            appointmentId: target.appointmentId ?? undefined,
             interventionDate: target.interventionDate,
             kind: target.kind,
             // Every line, both kinds — the server splits them, so an aperçu cannot sort a line differently

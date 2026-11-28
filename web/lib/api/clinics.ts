@@ -17,6 +17,12 @@ export interface DoctorDto {
   hasCachet?: boolean;
   /** False once retired from the roster (I3): off every picker, still named on history. */
   isActive?: boolean;
+  /** When the practitioner joined the roster — the agenda tints dentists in this order (cabinet-de-groupe D7). */
+  createdAt?: string | null;
+  /** The colour the agenda paints this dentist's RDV at 2+ dentists — chosen, else automatic (`DoctorAgendaColor`). */
+  agendaColorHex?: string | null;
+  /** True while nobody has picked a colour for this dentist. */
+  agendaColorIsAutomatic?: boolean;
 }
 
 export interface UserStatusDto {
@@ -235,9 +241,12 @@ export const clinicsApi = {
   showMoney: async (confirmationToken: string): Promise<ClinicMoneyMaskDto> =>
     apiPost<ClinicMoneyMaskDto>('/clinics/money/show', { confirmationToken }),
 
-  updateDoctors: async (doctors: DoctorDto[]): Promise<DoctorDto[]> => {
-    // Send doctors array directly, backend expects UpdateDoctorsRequest with Doctors property
-    const result = await apiPut<Result<DoctorDto[]>>('/clinics/doctors', { doctors: doctors });
+  /**
+   * The roster save. `retiredDoctorIds` = the ids the screen loaded and the user removed — the only ones the server
+   * retires, so a colleague invited from another tab meanwhile is never retired by not being on this list.
+   */
+  updateDoctors: async (doctors: DoctorDto[], retiredDoctorIds: string[]): Promise<DoctorDto[]> => {
+    const result = await apiPut<Result<DoctorDto[]>>('/clinics/doctors', { doctors, retiredDoctorIds });
     if (!result.isSuccess || !result.value) {
       throw new Error(result.error || 'Failed to update doctors');
     }

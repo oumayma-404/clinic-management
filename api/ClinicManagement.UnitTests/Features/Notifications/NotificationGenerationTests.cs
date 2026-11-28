@@ -52,7 +52,7 @@ public class NotificationGenerationTests
         var h = new GeneratorHarness();
         await h.Generator().AppointmentCreatedAsync(
             ClinicId, appointmentId: Guid.NewGuid(), actorUserId: "local|actor",
-            patientName: "Jean Dupont", appointmentDateTimeUtc: DateTime.UtcNow.AddDays(2));
+            patientName: "Jean Dupont", appointmentDateTimeUtc: DateTime.UtcNow.AddDays(2), doctorId: null);
 
         var n = Assert.Single(h.Added);
         Assert.Equal(NotificationCategory.AppointmentCreated, n.Category);
@@ -69,7 +69,7 @@ public class NotificationGenerationTests
         var h = new GeneratorHarness();
         var apptTime = DateTime.UtcNow.AddHours(48);
 
-        await h.Generator().ScheduleAppointmentReminderAsync(ClinicId, Guid.NewGuid(), "Jean Dupont", apptTime);
+        await h.Generator().ScheduleAppointmentReminderAsync(ClinicId, Guid.NewGuid(), "Jean Dupont", apptTime, null);
 
         var n = Assert.Single(h.Added);
         Assert.Equal(NotificationCategory.Reminder, n.Category);
@@ -87,7 +87,7 @@ public class NotificationGenerationTests
     {
         var h = new GeneratorHarness();
 
-        await h.Generator().ScheduleAppointmentReminderAsync(ClinicId, Guid.NewGuid(), "Jean Dupont", DateTime.UtcNow.AddHours(3));
+        await h.Generator().ScheduleAppointmentReminderAsync(ClinicId, Guid.NewGuid(), "Jean Dupont", DateTime.UtcNow.AddHours(3), null);
 
         Assert.Empty(h.Added);
     }
@@ -105,7 +105,7 @@ public class NotificationGenerationTests
             .ReturnsAsync(reminder);
 
         await h.Generator().AppointmentCancelledAsync(
-            ClinicId, appointmentId, "local|actor", "Jean Dupont", DateTime.UtcNow.AddDays(2));
+            ClinicId, appointmentId, "local|actor", "Jean Dupont", DateTime.UtcNow.AddDays(2), null);
 
         Assert.Contains(h.Added, n => n.Category == NotificationCategory.AppointmentCancelled);
         h.Repo.Verify(r => r.RemoveAsync(reminder, It.IsAny<CancellationToken>()), Times.Once);
@@ -126,7 +126,7 @@ public class NotificationGenerationTests
             .ReturnsAsync(reminder);
 
         await h.Generator().AppointmentRescheduledAsync(
-            ClinicId, appointmentId, "local|actor", "Jean Dupont", oldTime, newTime);
+            ClinicId, appointmentId, "local|actor", "Jean Dupont", oldTime, newTime, null);
 
         Assert.Contains(h.Added, n => n.Category == NotificationCategory.AppointmentRescheduled);
         Assert.Equal(newTime.AddHours(-24), reminder.EffectiveFeedTime, TimeSpan.FromSeconds(1));
@@ -262,7 +262,7 @@ public class NotificationGenerationTests
 
         // Must not throw.
         await h.Generator().AppointmentCreatedAsync(
-            ClinicId, Guid.NewGuid(), "local|actor", "Jean Dupont", DateTime.UtcNow.AddDays(2));
+            ClinicId, Guid.NewGuid(), "local|actor", "Jean Dupont", DateTime.UtcNow.AddDays(2), null);
     }
 
     // ---- UpdateStockItemCommandHandler: the not-low → low crossing decision -----
@@ -350,7 +350,8 @@ public class NotificationGenerationTests
         new(Guid.NewGuid(), clinicId, patientId: Guid.NewGuid(), doctorId: null,
             appointmentDateTime: when, duration: TimeSpan.FromMinutes(30));
 
-    private static (UpdateAppointmentCommandHandler handler, Mock<INotificationGenerator> gen) UpdateHandler(Appointment appointment)
+    private static (UpdateAppointmentCommandHandler handler, Mock<INotificationGenerator> gen) UpdateHandler(
+        Appointment appointment, Mock<IDoctorRepository>? doctors = null)
     {
         var repo = new Mock<IAppointmentRepository>();
         repo.Setup(r => r.GetByIdAsync(appointment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(appointment);
@@ -364,7 +365,7 @@ public class NotificationGenerationTests
         var gen = new Mock<INotificationGenerator>();
 
         var handler = new UpdateAppointmentCommandHandler(
-            repo.Object, new Mock<IProcedureTypeRepository>().Object, new Mock<IDoctorRepository>().Object,
+            repo.Object, new Mock<IProcedureTypeRepository>().Object, (doctors ?? new Mock<IDoctorRepository>()).Object,
             new Mock<IDoctorLeaveRepository>().Object,
             new Mock<IClinicRepository>().Object,
             new Mock<ITreatmentPlanRepository>().Object, clinicResolver.Object,
@@ -384,11 +385,11 @@ public class NotificationGenerationTests
         var result = await handler.Handle(new UpdateAppointmentCommand { Id = appointment.Id, Status = "Cancelled" }, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        gen.Verify(g => g.AppointmentCancelledAsync(appointment.ClinicId, appointment.Id, "local|actor", It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
-        gen.Verify(g => g.AppointmentRescheduledAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        gen.Verify(g => g.AppointmentCancelledAsync(appointment.ClinicId, appointment.Id, "local|actor", It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
+        gen.Verify(g => g.AppointmentRescheduledAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
         // [AC-4] Cancelling removes the pending post-visit review (and never keeps it in sync).
         gen.Verify(g => g.CancelPostVisitReviewAsync(appointment.ClinicId, appointment.Id, It.IsAny<CancellationToken>()), Times.Once);
-        gen.Verify(g => g.EnsurePostVisitReviewAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        gen.Verify(g => g.EnsurePostVisitReviewAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
     }
 
     // [US-3] Changing the date fires a rescheduled notification.
@@ -402,11 +403,11 @@ public class NotificationGenerationTests
         var result = await handler.Handle(new UpdateAppointmentCommand { Id = appointment.Id, AppointmentDateTime = newDate }, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        gen.Verify(g => g.AppointmentRescheduledAsync(appointment.ClinicId, appointment.Id, "local|actor", It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        gen.Verify(g => g.AppointmentRescheduledAsync(appointment.ClinicId, appointment.Id, "local|actor", It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
         // [AC-4] Rescheduling keeps the post-visit review in sync — moved to the new end (start + 30-min duration).
         gen.Verify(g => g.EnsurePostVisitReviewAsync(
             appointment.ClinicId, appointment.Id, It.IsAny<Guid?>(), It.IsAny<string>(),
-            It.Is<DateTime>(d => d == newDate + TimeSpan.FromMinutes(30)), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<DateTime>(d => d == newDate + TimeSpan.FromMinutes(30)), It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Once);
     }
 
     // [US-3 / R-3] Reactivating a cancelled appointment (status → Scheduled, same date) must never emit a
@@ -422,8 +423,71 @@ public class NotificationGenerationTests
 
         await handler.Handle(new UpdateAppointmentCommand { Id = appointment.Id, Status = "Scheduled" }, CancellationToken.None);
 
-        gen.Verify(g => g.AppointmentRescheduledAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
-        gen.Verify(g => g.AppointmentCancelledAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        gen.Verify(g => g.AppointmentRescheduledAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+        gen.Verify(g => g.AppointmentCancelledAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // [cabinet-de-groupe C3] Same date, another dentist: the reminder follows (restated, re-addressed) and nothing is
+    // announced as « reporté »; the prompt is re-ensured for the new dentist by the rule the board shares.
+    [Fact]
+    public async Task Update_With_A_New_Dentist_Moves_The_Reminder_And_The_Prompt()
+    {
+        var appointment = AppointmentWithPatient(ClinicId, DateTime.UtcNow.AddDays(2));
+        var lina = new Doctor(Guid.NewGuid(), ClinicId, "Lina", "Ben Ali", "GeneralDentist");
+        var doctors = new Mock<IDoctorRepository>();
+        doctors.Setup(d => d.GetByIdAsync(lina.Id, It.IsAny<CancellationToken>())).ReturnsAsync(lina);
+        var (handler, gen) = UpdateHandler(appointment, doctors);
+
+        var result = await handler.Handle(
+            new UpdateAppointmentCommand { Id = appointment.Id, DoctorId = lina.Id, AllowOutsideWorkingHours = true },
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        gen.Verify(g => g.AppointmentDentistChangedAsync(
+            appointment.ClinicId, appointment.Id, It.IsAny<string>(), It.IsAny<DateTime>(), lina.Id, It.IsAny<CancellationToken>()), Times.Once);
+        gen.Verify(g => g.AppointmentRescheduledAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+        gen.Verify(g => g.EnsurePostVisitReviewAsync(
+            appointment.ClinicId, appointment.Id, lina.Id, It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Once);
+    }
+
+    // [cabinet-de-groupe C3] A date move names the RDV's dentist on the notice, the reminder and the push.
+    [Fact]
+    public async Task Update_With_A_New_Date_Says_Whose_Rdv_It_Is()
+    {
+        var sami = new Doctor(Guid.NewGuid(), ClinicId, "Sami", "Trabelsi", "GeneralDentist");
+        var appointment = new Appointment(Guid.NewGuid(), ClinicId, Guid.NewGuid(), sami.Id, DateTime.UtcNow.AddDays(2), TimeSpan.FromMinutes(30));
+        var doctors = new Mock<IDoctorRepository>();
+        doctors.Setup(d => d.GetByIdAsync(sami.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sami);
+        var (handler, gen) = UpdateHandler(appointment, doctors);
+
+        await handler.Handle(new UpdateAppointmentCommand
+        {
+            Id = appointment.Id,
+            AppointmentDateTime = DateTime.SpecifyKind(DateTime.UtcNow.AddDays(5), DateTimeKind.Utc),
+            AllowOutsideWorkingHours = true,
+        }, CancellationToken.None);
+
+        gen.Verify(g => g.AppointmentRescheduledAsync(appointment.ClinicId, appointment.Id, "local|actor", It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), sami.Id, It.IsAny<CancellationToken>()), Times.Once);
+        gen.Verify(g => g.AppointmentDentistChangedAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // [cabinet-de-groupe C3] The generator names the dentist only in a cabinet de groupe.
+    [Fact]
+    public async Task The_Notice_Names_The_Dentist_Only_At_Two_Active_Practitioners()
+    {
+        var sami = new Doctor(Guid.NewGuid(), ClinicId, "Sami", "Trabelsi", "GeneralDentist");
+        var lina = new Doctor(Guid.NewGuid(), ClinicId, "Lina", "Ben Ali", "GeneralDentist");
+
+        var group = new GeneratorHarness();
+        group.Doctors.Setup(d => d.GetByClinicIdAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(new[] { sami, lina });
+        await group.Generator().AppointmentCreatedAsync(ClinicId, Guid.NewGuid(), "local|actor", "Jean Dupont", DateTime.UtcNow.AddDays(2), sami.Id);
+        Assert.Contains("Jean Dupont avec Dr Sami Trabelsi le ", Assert.Single(group.Added).Message);
+
+        lina.Retire();
+        var solo = new GeneratorHarness();
+        solo.Doctors.Setup(d => d.GetByClinicIdAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(new[] { sami, lina });
+        await solo.Generator().AppointmentCreatedAsync(ClinicId, Guid.NewGuid(), "local|actor", "Jean Dupont", DateTime.UtcNow.AddDays(2), sami.Id);
+        Assert.DoesNotContain("avec", Assert.Single(solo.Added).Message);
     }
 
     // ---- NotificationGenerator: post-visit review (EnsurePostVisitReviewAsync / CancelPostVisitReviewAsync) ----
@@ -596,7 +660,7 @@ public class NotificationGenerationTests
         Assert.True(result.IsSuccess);
         gen.Verify(g => g.EnsurePostVisitReviewAsync(
             ClinicId, It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(),
-            start + TimeSpan.FromMinutes(30), It.IsAny<CancellationToken>()), Times.Once);
+            start + TimeSpan.FromMinutes(30), It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Once);
     }
 
     // [AC-1] A patient-less "busy slot" appointment schedules NOTHING (no post-visit review).
@@ -613,7 +677,7 @@ public class NotificationGenerationTests
         Assert.True(result.IsSuccess);
         gen.Verify(g => g.EnsurePostVisitReviewAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(),
-            It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<DateTime>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
     }
 
     private static IServiceScopeFactory ScopeFactory()

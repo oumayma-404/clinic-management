@@ -79,6 +79,9 @@ import { buildDayPhrase } from "@/lib/dashboard/day-phrases"
 import { formatDT, todayLocalIso } from "@/lib/format"
 import type { DashboardPeriodKey, PeriodComparison } from "@/lib/api/types"
 import { useDoctors } from "@/lib/hooks/use-doctors"
+import { useDoctorsWorkingHours } from "@/lib/hooks/use-doctors-working-hours"
+import { useAppointmentHue } from "@/lib/agenda/appointment-hue"
+import type { AppointmentDto } from "@/lib/api/types"
 import { Label } from "@/components/ui/label"
 import { AppLoader } from "@/components/ui/app-loader"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -88,6 +91,11 @@ const PERIOD_PARAM = "period"
 /** Radix cannot hold an empty Select value, so « tous » is an explicit sentinel. */
 const ALL_DOCTORS = "all-doctors"
 const PERIODS: DashboardPeriodKey[] = ["Today", "Week", "Month"]
+
+/** A filtered day keeps the RDV naming nobody — they take every chair (the agenda's `includeUnassigned`). */
+function forDentist(appointments: AppointmentDto[], doctorId: string | undefined): AppointmentDto[] {
+  return doctorId ? appointments.filter((a) => !a.doctorId || a.doctorId === doctorId) : appointments
+}
 
 /** « Premiers pas » left out of « Personnaliser » whenever the card does not apply to this reader. */
 const GETTING_STARTED_OMITTED: readonly DashboardBlockKey[] = ["gettingStarted"]
@@ -255,9 +263,35 @@ function DashboardContent() {
     return () => window.clearInterval(id)
   }, [])
 
+  /*
+   * Cabinet de groupe (2+ active dentists, round 2 B4). The day board follows the « Praticien » filter — the same
+   * state as « L'argent »'s — and, unfiltered, has one chair per dentist, each open on their own hours. One dentist:
+   * none of this applies and the board is built exactly as before.
+   */
+  const hue = useAppointmentHue()
+  const groupPractice = doctors.length >= 2
+  const dayDoctorId = groupPractice && moneyDoctorId !== ALL_DOCTORS ? moneyDoctorId : undefined
+  const activeDentistIds = useMemo(
+    () => (groupPractice ? doctors.map((d) => d.id).filter((id): id is string => Boolean(id)) : []),
+    [groupPractice, doctors],
+  )
+  const dentistHours = useDoctorsWorkingHours(activeDentistIds)
+  const dayAppointments = useMemo(() => forDentist(appointments, dayDoctorId), [appointments, dayDoctorId])
+  const dayHours = (dayDoctorId ? dentistHours.get(dayDoctorId) : null) ?? clinic?.workingHours
+
   const summary = useMemo(
-    () => buildDaySummary(appointments, clinic?.workingHours, now ?? today),
-    [appointments, clinic?.workingHours, now, today],
+    () =>
+      buildDaySummary(dayAppointments, dayHours, now ?? today, {
+        hueOf: hue.hueOf,
+        doctorId: dayDoctorId,
+        dentists:
+          groupPractice && !dayDoctorId
+            ? doctors
+                .filter((d): d is typeof d & { id: string } => Boolean(d.id))
+                .map((d) => ({ id: d.id, name: d.name, workingHours: dentistHours.get(d.id) ?? null }))
+            : undefined,
+      }),
+    [dayAppointments, dayHours, now, today, hue, dayDoctorId, groupPractice, doctors, dentistHours],
   )
 
   /*
@@ -291,9 +325,9 @@ function DashboardContent() {
   const nextDayPreview = useMemo(
     () =>
       nextOpenDay
-        ? buildDayPreview(nextDayAppointments, clinic?.workingHours, nextOpenDay, now ?? today)
+        ? buildDayPreview(forDentist(nextDayAppointments, dayDoctorId), clinic?.workingHours, nextOpenDay, now ?? today)
         : null,
-    [nextDayAppointments, clinic?.workingHours, nextOpenDay, now, today],
+    [nextDayAppointments, dayDoctorId, clinic?.workingHours, nextOpenDay, now, today],
   )
 
   /*
@@ -509,6 +543,18 @@ function DashboardContent() {
 
   const dayReady = now !== null && !dayLoading
 
+  const customizer = (
+    <DashboardCustomizer
+      hidden={hidden}
+      onToggle={toggle}
+      onResetToDefaults={resetToDefaults}
+      onShowAll={showAll}
+      saving={saving}
+      disabled={prefsLoading}
+      omitKeys={omittedBlocks}
+    />
+  )
+
   return (
     <ClinicGuard>
       <AppShell contentClassName="space-y-8">
@@ -524,15 +570,34 @@ function DashboardContent() {
         */}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <DayGreeting phrase={phrase} dayLabel={dayLabel} loading={!dayReady} />
-          <DashboardCustomizer
-            hidden={hidden}
-            onToggle={toggle}
-            onResetToDefaults={resetToDefaults}
-            onShowAll={showAll}
-            saving={saving}
-            disabled={prefsLoading}
-            omitKeys={omittedBlocks}
-          />
+          {groupPractice ? (
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              {/* The day's filter, at the top of the day it narrows — the same state as « L'argent »'s. */}
+              <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+                <Label htmlFor="day-doctor" className="shrink-0 text-xs font-medium text-muted-foreground">
+                  Praticien
+                </Label>
+                <Select value={moneyDoctorId} onValueChange={setMoneyDoctorId}>
+                  <SelectTrigger id="day-doctor" className="h-9 min-w-0 flex-1 md:text-sm sm:w-56 sm:flex-none">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_DOCTORS}>Tout le cabinet</SelectItem>
+                    {allDoctors
+                      .filter((d) => d.id)
+                      .map((d) => (
+                        <SelectItem key={d.id} value={d.id as string}>
+                          {d.isActive === false ? `${d.name} (retiré)` : d.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {customizer}
+            </div>
+          ) : (
+            customizer
+          )}
         </div>
 
         {isAdmin && !prefsLoading && (
@@ -729,9 +794,9 @@ function DashboardContent() {
             refetching={refetching}
             control={
               /*
-               * L9 — the practitioner filter narrows this section only. « RDV honorés » and « Prothèses en retard »
-               * are the practice's operational state, and a filter at page level would look like it applied to them.
-               * In the header it is unmistakably this card's.
+               * L9 — the practitioner filter narrows this section and, at 2+ dentists, the day board (its twin
+               * select sits at the top of the day). « RDV honorés » and « Prothèses en retard » are the practice's
+               * operational state and do not follow it.
                */
               allDoctors.length > 1 ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -761,10 +826,10 @@ function DashboardContent() {
             <div className="space-y-3">
               {data?.money?.clinicWideOutgoings && (
                 <p role="note" className="rounded-md bg-warning-wash p-2.5 text-xs text-warning-ink">
-                  Filtré par praticien&nbsp;: «&nbsp;Encaissé&nbsp;» ne compte que les paiements de factures
-                  {data.money.collectedInvoicesOnly ? " (hors échéances de devis)" : ""}, et
-                  «&nbsp;Dépenses&nbsp;» et «&nbsp;Net&nbsp;» restent ceux de tout le cabinet — une dépense
-                  n&apos;appartient à aucun praticien.
+                  Filtré par praticien&nbsp;: «&nbsp;Encaissé&nbsp;» et «&nbsp;Remboursements&nbsp;» ne comptent
+                  que ses factures{data.money.collectedInvoicesOnly ? " (hors échéances de devis)" : ""}, et
+                  «&nbsp;Dépenses&nbsp;», déduites du «&nbsp;Net&nbsp;», restent celles de tout le cabinet — une
+                  dépense n&apos;appartient à aucun praticien.
                 </p>
               )}
               {/*

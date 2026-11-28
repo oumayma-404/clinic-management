@@ -146,7 +146,7 @@ function FacturesContent() {
     try {
       setRevenueLoading(true)
       setRevenueError(null)
-      const data = await invoicesApi.revenue({ from: fromIso, to: toIso })
+      const data = await invoicesApi.revenue({ from: fromIso, to: toIso, doctorId: doctorFilter })
       setRevenue(data)
     } catch (err) {
       setRevenue(null)
@@ -154,7 +154,7 @@ function FacturesContent() {
     } finally {
       setRevenueLoading(false)
     }
-  }, [fromIso, toIso])
+  }, [fromIso, toIso, doctorFilter])
 
   useEffect(() => {
     loadRevenue()
@@ -237,10 +237,13 @@ function FacturesContent() {
              * them visible anywhere on this page. Reported from use, twice — the second time as « il y a deux
              * sources de vérité, on croit à une fuite d'argent ».
              */
+            // Filtered by dentist, the server counts that dentist's notes only — a devis instalment names no dentist.
             hint={
-              planCollected > 0
-                ? `dont ${formatDT(planCollected)} sur des devis`
-                : "paiements de notes d'honoraires"
+              doctorFilter
+                ? "notes de ce praticien, hors échéances de devis"
+                : planCollected > 0
+                  ? `dont ${formatDT(planCollected)} sur des devis`
+                  : "paiements de notes d'honoraires"
             }
             value={<RevenueValue loading={revenueLoading} failed={!!revenueError} value={revenue?.totalCollected} />}
           />

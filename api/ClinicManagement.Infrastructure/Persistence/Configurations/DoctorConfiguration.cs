@@ -48,6 +48,9 @@ public class DoctorConfiguration : IEntityTypeConfiguration<Doctor>
         builder.Property(d => d.CachetStorageKey)
             .HasMaxLength(400);
 
+        builder.Property(d => d.AgendaColorHex)
+            .HasMaxLength(7);
+
         builder.Property(d => d.CachetContentType)
             .HasMaxLength(100);
 

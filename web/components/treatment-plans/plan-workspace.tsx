@@ -2891,6 +2891,8 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
         presetPatientName={plan.patientName ?? "Patient"}
         presetPlanId={plan.id}
         presetPlanActs={bookingQueue[0]}
+        // The treatment's own dentist books its next séance, not whoever is signed in (cabinet de groupe A5).
+        defaultDoctorId={plan.doctorId ?? undefined}
         onSuccess={finishCurrentBooking}
       />
 

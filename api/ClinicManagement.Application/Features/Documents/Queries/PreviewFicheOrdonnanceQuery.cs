@@ -4,6 +4,7 @@ using ClinicManagement.Application.Common;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.DTOs;
+using ClinicManagement.Application.Features.Patients;
 using ClinicManagement.Domain.Repositories;
 
 namespace ClinicManagement.Application.Features.Documents.Queries;
@@ -47,6 +48,12 @@ public class PreviewFicheOrdonnanceQuery : IRequest<Result<FicheOrdonnancePrevie
     /// </summary>
     public Guid? DoctorId { get; set; }
 
+    /// <summary>
+    /// The visit the fiche documents, when known — its dentist is the second candidate, exactly as on the save
+    /// (cabinet de groupe A3). Without it the aperçu named the caller while the save named the RDV's dentist.
+    /// </summary>
+    public Guid? AppointmentId { get; set; }
+
     /// <summary>The séance's date, which is the document's date.</summary>
     public DateTime InterventionDate { get; set; }
 
@@ -74,6 +81,7 @@ public class PreviewFicheOrdonnanceQueryHandler
     private readonly IUserRepository _userRepository;
     private readonly IPatientRepository _patientRepository;
     private readonly IDoctorRepository _doctorRepository;
+    private readonly IAppointmentRepository _appointmentRepository;
     private readonly IClinicRepository _clinicRepository;
     private readonly IClinicContext _clinicContext;
     private readonly IPdfGenerationService _pdfGenerationService;
@@ -83,6 +91,7 @@ public class PreviewFicheOrdonnanceQueryHandler
         IUserRepository userRepository,
         IPatientRepository patientRepository,
         IDoctorRepository doctorRepository,
+        IAppointmentRepository appointmentRepository,
         IClinicRepository clinicRepository,
         IClinicContext clinicContext,
         IPdfGenerationService pdfGenerationService,
@@ -91,6 +100,7 @@ public class PreviewFicheOrdonnanceQueryHandler
         _userRepository = userRepository;
         _patientRepository = patientRepository;
         _doctorRepository = doctorRepository;
+        _appointmentRepository = appointmentRepository;
         _clinicRepository = clinicRepository;
         _clinicContext = clinicContext;
         _pdfGenerationService = pdfGenerationService;
@@ -134,12 +144,22 @@ public class PreviewFicheOrdonnanceQueryHandler
             }
 
             var documentType = isExamen ? DocumentTypes.Examens : DocumentTypes.Prescription;
+
+            // The dentist the save will name: the picker's › the visit's › the caller's — the fiche's own rule,
+            // over the visit the fiche's create would link.
+            var visitId = await DentalRecordVisitLink.ResolveAsync(
+                request.AppointmentId, patient.Id, user.ClinicId, request.InterventionDate,
+                _appointmentRepository, cancellationToken);
+            var doctorId = await FichePractitioner.ResolveAsync(
+                request.DoctorId, visitId, user.ClinicId, userId, _doctorRepository, _appointmentRepository,
+                cancellationToken);
+
             var composed = await FicheOrdonnanceEmitter.ComposeAsync(
                 documentType,
                 lines,
                 // No fiche and no appointment: nothing is saved, so the document belongs to nothing.
                 new FicheOrdonnanceContext(
-                    patient.Id, request.DoctorId, null, null, request.InterventionDate),
+                    patient.Id, doctorId, null, null, request.InterventionDate),
                 patient,
                 user.ClinicId,
                 userId,

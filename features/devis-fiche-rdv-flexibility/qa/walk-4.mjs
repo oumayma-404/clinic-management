@@ -316,7 +316,7 @@ const scenarios = [
     // Clean-up: retire the throwaway practitioner again.
     const roster = doctors.filter((d) => d.isActive !== false && d.id !== f.I3.id)
       .map((d) => Object.fromEntries(Object.entries({ id: d.id, name: d.name, specialty: d.specialty, phone: d.phone, email: d.email, codeProfessionnelSante: d.codeProfessionnelSante }).filter(([, v]) => v != null && v !== '')))
-    await api('PUT', '/clinics/doctors', { doctors: roster })
+    await api('PUT', '/clinics/doctors', { doctors: roster, retiredDoctorIds: [f.I3.id] })
   }],
 
   // ── J: sentences ────────────────────────────────────────────────────────────────────────────────

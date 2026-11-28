@@ -311,19 +311,32 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
             }
 
             // Tri-state. An explicit null unassigns the practitioner — previously unreachable, because null
-            // was read as "not provided".
-            if (request.DoctorIdSpecified && request.DoctorId != appointment.DoctorId)
+            // was read as "not provided". Only a save that SENDS the field is asked which dentist a patient RDV is
+            // for (cabinet-de-groupe US-1): a drag, « Reporter » or a status change omits it and must keep working
+            // on an old RDV that has none.
+            if (request.DoctorIdSpecified)
             {
-                if (request.DoctorId.HasValue)
+                var practitioner = await AppointmentPractitioner.ResolveAsync(
+                    _doctorRepository, clinicResult.Value, appointment.PatientId, request.DoctorId, cancellationToken);
+                if (practitioner.IsFailure)
                 {
-                    var doctor = await _doctorRepository.GetByIdAsync(request.DoctorId.Value, cancellationToken);
-                    if (doctor == null || doctor.ClinicId != clinicResult.Value)
-                    {
-                        return Result<AppointmentDto>.Failure("Praticien introuvable.");
-                    }
+                    return Result<AppointmentDto>.FailureFrom(practitioner);
                 }
 
-                appointment.SetDoctorId(request.DoctorId);
+                var doctorId = practitioner.Value;
+                if (doctorId != appointment.DoctorId)
+                {
+                    if (doctorId.HasValue)
+                    {
+                        var doctor = await _doctorRepository.GetByIdAsync(doctorId.Value, cancellationToken);
+                        if (doctor == null || doctor.ClinicId != clinicResult.Value)
+                        {
+                            return Result<AppointmentDto>.Failure("Praticien introuvable.");
+                        }
+                    }
+
+                    appointment.SetDoctorId(doctorId);
+                }
             }
 
             // Tri-state: an explicit null clears the notes. Emptying the notes box used to be a silent no-op.
@@ -565,7 +578,7 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                 if (collision != null && !request.AllowOverlap)
                 {
                     return Result<AppointmentDto>.Failure(
-                        AppointmentScheduling.SlotTakenMessage(collision), AppointmentScheduling.SlotTakenCode);
+                        AppointmentScheduling.SlotTakenMessage(collision, appointment.DoctorId), AppointmentScheduling.SlotTakenCode);
                 }
 
                 // Keep the acknowledgement in step with reality: a move INTO a clash records it, a move OUT of one
@@ -644,19 +657,26 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                 {
                     await _notificationGenerator.AppointmentCancelledAsync(
                         appointment.ClinicId, appointment.Id, actorUserId, patientName,
-                        appointment.AppointmentDateTime, cancellationToken);
+                        appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
                 }
                 else if (dateChanged)
                 {
                     await _notificationGenerator.AppointmentRescheduledAsync(
                         appointment.ClinicId, appointment.Id, actorUserId, patientName,
-                        oldDateTime, appointment.AppointmentDateTime, cancellationToken);
+                        oldDateTime, appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
                 }
                 else if (becameReactivated)
                 {
                     await _notificationGenerator.ScheduleAppointmentReminderAsync(
                         appointment.ClinicId, appointment.Id, patientName,
-                        appointment.AppointmentDateTime, cancellationToken);
+                        appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
+                }
+                else if (appointment.DoctorId != oldDoctorId && appointment.Status != AppointmentStatus.NoShow)
+                {
+                    // Same date, another dentist (C3): the pending reminder names and rings the new one.
+                    await _notificationGenerator.AppointmentDentistChangedAsync(
+                        appointment.ClinicId, appointment.Id, patientName,
+                        appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
                 }
 
                 // Post-visit review (independent of the reminder branches above): remove it on cancel or
@@ -668,9 +688,7 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                     await _notificationGenerator.CancelPostVisitReviewAsync(
                         appointment.ClinicId, appointment.Id, cancellationToken);
                 }
-                else if (appointment.Status == AppointmentStatus.Scheduled
-                         || appointment.Status == AppointmentStatus.Confirmed
-                         || appointment.Status == AppointmentStatus.InProgress)
+                else if (AppointmentDentistNotices.PromptFollowsVisit(appointment.Status))
                 {
                     await _notificationGenerator.EnsurePostVisitReviewAsync(
                         appointment.ClinicId, appointment.Id, appointment.DoctorId, patientName,

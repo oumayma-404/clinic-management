@@ -4773,6 +4773,73 @@ check(
   },
 );
 
+check(
+  "appointment-hue-has-one-owner",
+  "N60",
+  "An appointment's colour comes from `lib/agenda/appointment-hue.ts`, never from `procedureColorHex` read in place",
+  "cabinet-de-groupe round 2 (B2): at 2+ active dentists an RDV is painted in its DENTIST's colour, at one dentist " +
+    "in its lead act's — one rule, `appointmentHue`. Eight surfaces used to read `procedureColorHex` themselves (the " +
+    "agenda block, the month chip, the phone dots, the act legend, the dashboard ribbon, « Au fauteuil », the day " +
+    "list, the patient's visits), so a ninth doing the same would paint by act in a cabinet that asked for dentist " +
+    "colours, with tsc and the build green. Derived: any READ of the field outside the owner fails — a property " +
+    "access, a bracket access by name or a destructuring; the field's declaration on the DTO is not a read.",
+  () => {
+    const OWNER = "lib/agenda/appointment-hue.ts";
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "missing — the one painter is gone; retarget this check" }];
+    // Non-vacuity: the owner must still read the field, or this check guards a name and nothing else.
+    if (scanLines([owner], /\.procedureColorHex\b/).length === 0) {
+      return [{ file: OWNER, text: "no longer reads `procedureColorHex` — this check is blind, fix it" }];
+    }
+    const read = /\??\.procedureColorHex\b|\[\s*["'`]procedureColorHex["'`]\s*\]|[{,]\s*procedureColorHex\s*[,}=]/;
+    return scanLines(tsx().filter((f) => rel(f) !== OWNER), read);
+  },
+);
+
+check(
+  "plan-booking-names-its-dentist",
+  "N61",
+  "A booking opened from a treatment or an unfinished act passes that work's dentist (`defaultDoctorId`)",
+  "Cabinet de groupe A5: « Planifier » the next séance of Dr B's treatment opened the booking dialog on whoever was " +
+    "signed in — Dr A, or nobody for reception — because none of the five plan-booking doors passed a dentist, so " +
+    "the séance went into the wrong agenda. The rule is derived from the dialog's own props: every " +
+    "`<CreateAppointmentDialog` carrying `presetPlanId` or `presetContinuation` must also carry `defaultDoctorId`.",
+  () => {
+    const hits = [];
+    let seen = 0;
+    for (const file of tsx().filter((f) => f.endsWith(".tsx"))) {
+      const src = read(file);
+      const re = /<CreateAppointmentDialog\b/g;
+      let m;
+      while ((m = re.exec(src)) !== null) {
+        // To the end of the opening tag, tracking braces so `onSuccess={() => {…}}` is included whole.
+        let depth = 0;
+        let end = m.index;
+        for (let i = m.index; i < src.length; i++) {
+          const ch = src[i];
+          if (ch === "{") depth++;
+          else if (ch === "}") depth--;
+          else if (ch === ">" && depth === 0 && src[i - 1] !== "=") {
+            end = i;
+            break;
+          }
+        }
+        const tag = src.slice(m.index, end);
+        if (!/\bpreset(?:PlanId|Continuation)=/.test(tag)) continue;
+        seen++;
+        if (!/\bdefaultDoctorId=/.test(tag)) {
+          const line = src.slice(0, m.index).split(/\r?\n/).length;
+          hits.push({ file: rel(file), line, text: "opens a booking from a treatment without `defaultDoctorId`" });
+        }
+      }
+    }
+    if (seen === 0) {
+      return [{ file: "components/create-appointment-dialog.tsx", text: "found no plan-booking door — this check is blind, fix it" }];
+    }
+    return hits;
+  },
+);
+
 for (const c of checks) {
   if (only && c.id !== only) continue;
   const hits = c.run();
