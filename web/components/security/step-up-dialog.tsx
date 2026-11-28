@@ -18,8 +18,11 @@ interface StepUpDialogProps {
   action: string
   /** Shown above the fields, so the user knows what they are confirming. */
   purpose: string
-  /** Whether this account holds a factor — decides which proof is offered first. */
-  hasTotp: boolean
+  /**
+   * Whether this account holds a factor, when the caller already knows. Omitted → the dialog reads it itself on open.
+   * Only decides which proof is offered FIRST: the password is always accepted (`sign-in-without-authenticator`).
+   */
+  hasTotp?: boolean
   onConfirmed: (confirmationToken: string) => void
   /** For an action that deletes something: the confirm is red and says what it does (§ 13). */
   destructiveLabel?: string
@@ -39,6 +42,11 @@ interface StepUpDialogProps {
  * ⚠️ **It says up front that failing costs nothing but this action.** Three wrong attempts refuse on the
  * step-up's own counter with the session untouched, and a user who thinks they are about to lock their account
  * out will not attempt it at all.
+ *
+ * ⚠️ **The password is always on offer** (`sign-in-without-authenticator`: the authenticator is optional, and
+ * every action accepts either proof). An account holding a code sees the code first, with « Utiliser mon mot de
+ * passe » beside it; an account without one — or one whose state could not be read — sees the password only.
+ * Unknown used to mean « show the code », which asked people with no authenticator for a code they did not have.
  */
 export function StepUpDialog({
   open,
@@ -53,6 +61,12 @@ export function StepUpDialog({
   const [totpCode, setTotpCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Read on open when the caller did not say. `false` until known: the password is the proof every account has.
+  const [readHasTotp, setReadHasTotp] = useState(false)
+  const accountHasTotp = hasTotp ?? readHasTotp
+  // Which proof is on screen: the code when the account has one, until « Utiliser mon mot de passe ».
+  const [usePassword, setUsePassword] = useState(false)
+  const showCode = accountHasTotp && !usePassword
   const fieldRef = useRef<HTMLInputElement>(null)
   const { isDemo } = useDemo()
 
@@ -62,15 +76,32 @@ export function StepUpDialog({
       setTotpCode('')
       setError(null)
       setBusy(false)
+      setUsePassword(false)
     }
   }, [open])
+
+  useEffect(() => {
+    if (!open || hasTotp !== undefined || isDemo) return
+    let cancelled = false
+    securityApi
+      .getTotpState()
+      .then((state) => {
+        if (!cancelled) setReadHasTotp(state.isEnrolled)
+      })
+      .catch(() => {
+        /* left at « password only » — the one proof every account has */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, hasTotp, isDemo])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
     setBusy(true)
     try {
-      const proof = hasTotp && totpCode ? { totpCode } : { password }
+      const proof = showCode ? { totpCode } : { password }
       const { confirmationToken } = await securityApi.stepUp(action, proof)
       onConfirmed(confirmationToken)
       onOpenChange(false)
@@ -98,7 +129,7 @@ export function StepUpDialog({
     <form onSubmit={submit} className="space-y-4">
       <FormErrorBanner message={error} />
 
-      {hasTotp ? (
+      {showCode ? (
         <TotpCodeField
           value={totpCode}
           onChange={setTotpCode}
@@ -120,6 +151,21 @@ export function StepUpDialog({
             onChange={(e) => setPassword(e.target.value)}
           />
         </div>
+      )}
+
+      {accountHasTotp && (
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto min-h-11 px-0"
+          disabled={busy}
+          onClick={() => {
+            setUsePassword((current) => !current)
+            setError(null)
+          }}
+        >
+          {showCode ? 'Utiliser mon mot de passe' : 'Utiliser un code de vérification'}
+        </Button>
       )}
 
       <p className="text-sm text-muted-foreground">

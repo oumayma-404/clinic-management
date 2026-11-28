@@ -11,7 +11,8 @@ less than admin, a lot more than the secretary ».
 | devis and every correction on them, annuler une note / un paiement, avoir, remise, write-off, dépenses, créances | Journal d'activité, « Mode discret » (on or off), « Premiers pas » |
 | create / change / switch off doctors, secretaries, other gestionnaires | create an admin, or change / reset / switch off an admin's account |
 
-- Authenticator **required**, like an admin (hosted). Never locked out by pointage, like an admin.
+- Authenticator **optional**, like everyone (it was required like an admin until 2026-11-28 —
+  `sign-in-without-authenticator`). Never locked out by pointage, like an admin.
 - Sees the admin-only bell rows (PC de secours, stockage, congés, pointage setup).
 - Does not ask for congés himself (still secretary-only), and is not tracked by pointage by default.
 

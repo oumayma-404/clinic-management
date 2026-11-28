@@ -27,8 +27,8 @@ purge is opportunistic on the signup path (no new job) and why `verify-schema` g
 neutral French sentence, so the endpoint is not an enumeration oracle; only the password-length rule refuses
 differently, and a length rule is a fact about what was typed. Verification's four failure causes (expired, unknown,
 malformed, **now-taken**) share **one** refusal, and the now-taken case still *spends* the row.
-⚠️ **Verification issues no session** — no token, no cookie: receiving an email is not knowing the password, and the
-password is the credential the visitor already chose. The admin is created `IsActive` with `MustChangePassword`
+⚠️ ~~**Verification issues no session**~~ — **reversed 2026-11-28** (`sign-in-without-authenticator`): with no second
+factor the mailbox is the account anyway, so the link now opens the session and the visitor lands in the new cabinet. The admin is created `IsActive` with `MustChangePassword`
 **false**, unlike `provision-clinic`'s printed one-time password.
 ⚠️ **`ITransactionalEmailSender`/`SmtpTransactionalEmailSender` is the first email path bound to no clinic**, and it
 reads the per-install `Notification:Smtp:*` (`SmtpConfig`) rather than `ResolvedReminderSettings` — those resolve

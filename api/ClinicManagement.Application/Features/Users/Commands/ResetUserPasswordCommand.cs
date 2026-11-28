@@ -105,7 +105,7 @@ public class ResetUserPasswordCommandHandler : IRequestHandler<ResetUserPassword
             // matters most in the case it is least visible: a stolen admin session resetting somebody's password
             // leaves them merely signed out, which reads as an ordinary timeout. The temporary password is
             // deliberately NOT in the message — the administrator relays it in person.
-            await NotifyAsync(admin.ClinicId, target.Id, target.Email, cancellationToken);
+            await NotifyAsync(admin.ClinicId, target.Id, target.Email, target.IsTotpEnrolled, cancellationToken);
 
             return Result<ResetPasswordResultDto>.Success(new ResetPasswordResultDto
             {
@@ -132,7 +132,8 @@ public class ResetUserPasswordCommandHandler : IRequestHandler<ResetUserPassword
     /// cannot drift on the one message whose text decides where the reader reports a break-in.</para>
     /// </summary>
     private async Task NotifyAsync(
-        Guid clinicId, string userId, string? email, CancellationToken cancellationToken)
+        Guid clinicId, string userId, string? email, bool holdsSecondFactor,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -154,7 +155,7 @@ public class ResetUserPasswordCommandHandler : IRequestHandler<ResetUserPassword
             var sent = await _emailSender.SendAsync(
                 email,
                 PasswordResetNotice.EmailSubject,
-                PasswordResetNotice.Email(PasswordResetBy.ClinicAdministrator),
+                PasswordResetNotice.Email(PasswordResetBy.ClinicAdministrator, holdsSecondFactor),
                 cancellationToken);
 
             if (sent.Outcome != TransactionalEmailOutcome.Sent)

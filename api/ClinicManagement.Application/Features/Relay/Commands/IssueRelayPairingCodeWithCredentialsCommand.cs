@@ -1,6 +1,5 @@
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
-using ClinicManagement.Application.Features.Auth;
 using ClinicManagement.Application.Features.Auth.Commands;
 using ClinicManagement.Domain.Repositories;
 using MediatR;
@@ -9,9 +8,10 @@ using Microsoft.Extensions.Logging;
 namespace ClinicManagement.Application.Features.Relay.Commands;
 
 /// <summary>
-/// « Installer le PC de secours ici… » on any PC (AC-1.5): an admin's email, password and authenticator code, so the
-/// always-on reception PC can be chosen while a secretary is signed in on it. The proof is the sign-in's own — the same
-/// lockout, the same replay guard, the same refusals — and the session it opens is ended before the answer leaves.
+/// « Installer le PC de secours ici… » on any PC (AC-1.5): an admin's email and password — and the code when the account
+/// holds one — so the always-on reception PC can be chosen while a secretary is signed in on it. The proof is the
+/// sign-in's own — the same lockout, the same replay guard, the same refusals (<c>totp_required</c> asks for the code)
+/// — and the session it opens is ended before the answer leaves.
 /// </summary>
 public sealed record IssueRelayPairingCodeWithCredentialsCommand(string Email, string Password, string TotpCode, string Label)
     : IRequest<Result<RelayPairingCodeDto>>;
@@ -51,18 +51,11 @@ public sealed class IssueRelayPairingCodeWithCredentialsCommandHandler
     public async Task<Result<RelayPairingCodeDto>> Handle(
         IssueRelayPairingCodeWithCredentialsCommand request, CancellationToken cancellationToken)
     {
-        // The code is the point of this door: asked before the password is checked, so no attempt is spent on it.
-        if (string.IsNullOrWhiteSpace(request.TotpCode))
-        {
-            return Result<RelayPairingCodeDto>.Failure(
-                ClinicAuthRefusals.MessageFor(ClinicAuthRefusals.TotpRequired)!, ClinicAuthRefusals.TotpRequired);
-        }
-
         var login = await _sender.Send(new LoginCommand
         {
             Email = request.Email,
             Password = request.Password,
-            TotpCode = request.TotpCode,
+            TotpCode = string.IsNullOrWhiteSpace(request.TotpCode) ? null : request.TotpCode,
             DeviceLabel = DeviceLabel,
         }, cancellationToken);
 
@@ -82,14 +75,6 @@ public sealed class IssueRelayPairingCodeWithCredentialsCommandHandler
             if (!user.RunsTheClinic())
             {
                 return Result<RelayPairingCodeDto>.Failure(RelayRefusals.NotAdmin, RelayRefusals.NotAdminCode);
-            }
-
-            // Where the deployment does not require a factor of an admin, the sign-in accepted one without a code: this
-            // door does not, since a password alone must not be able to install a copy of every record.
-            if (!user.IsTotpEnrolled)
-            {
-                return Result<RelayPairingCodeDto>.Failure(
-                    RelayRefusals.AuthenticatorRequired, RelayRefusals.AuthenticatorRequiredCode);
             }
 
             if (login.Value.MustChangePassword)

@@ -55,7 +55,7 @@ every one of them fails **quietly** if wrong. Each is commented in place; in sho
 
 | Key | Omitting it |
 |---|---|
-| `Deployment__Profile=HostedMultiTenant` | **startup throws.** The fallback used to derive `CloudBrowser` from a non-`Local` `Auth:Mode`; that kind is retired, and the two survivors disagree about accounts, storage, subscriptions and the second factor — so guessing between them is refused rather than silently wrong |
+| `Deployment__Profile=HostedMultiTenant` | **startup throws.** The fallback used to derive `CloudBrowser` from a non-`Local` `Auth:Mode`; that kind is retired, and the two survivors disagree about accounts, storage and subscriptions — so guessing between them is refused rather than silently wrong |
 | `DataProtection__KeyRingPath=/keys` **+ the `dataprotection_keys` volume** | **startup fails loud** without the key (by design). With the key but **no volume** it works — until the first redeploy, after which every clinic's reminder credentials are undecryptable and each channel reports « non configuré » with nothing in any log tying that to a deployment |
 | `AUTH_MODE=local` (web) | nothing, now — `resolveAuthMode()` returns `'local'` whatever the env says. Kept as a literal because it is still a **build** ARG (`/login` is statically prerendered) and because an env var that silently stopped mattering is worth stating rather than deleting |
 | `API_INTERNAL_URL=http://api:5000/api` (web) | login, refresh and change-password 500 — and only those, because only the BFF fetches server-side |
@@ -121,7 +121,7 @@ Then create the deployment's own identity **on the server**, once — these neve
 
 ⚠️ **The workflow excludes all three from what it ships, by name.** They are also gitignored, so they are not in
 the runner's checkout to begin with — the exclusion is the second statement of an invariant worth relying on.
-A deploy able to overwrite them could make every administrator's second factor and every clinic's reminder
+A deploy able to overwrite them could make every second factor and every clinic's reminder
 credentials undecryptable, with nothing in any log saying why.
 
 ### What to set in GitHub
@@ -534,7 +534,7 @@ docker run --rm -v clinic-management_dataprotection_keys:/keys alpine grep -rl '
 docker exec clinic-api-prod env | grep -Ei 'password|apikey|token|secret' | grep -v '_FILE='
 ```
 
-⚠️ **Deleting a plaintext key file before its ciphertext has moved destroys every administrator's second factor
+⚠️ **Deleting a plaintext key file before its ciphertext has moved destroys every second factor
 at once.** `reprotect-secrets` exits `2` and *names* every row it could not decrypt — while one is listed, its
 old key is exactly what is still needed.
 

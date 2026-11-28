@@ -118,6 +118,14 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
    * password is not checked at all. `flow` is a prop and is therefore correct on the very first render.
    */
   const collectsAdminAccount = isLocalMode || isSignup
+  /*
+   * The public sign-up asks two steps, not three (`sign-in-without-authenticator`): no « Horaires » (the cabinet
+   * starts with no working-hours restriction, set later in « Paramètres »), and no « Confirmer le mot de passe » —
+   * the field has an eye.
+   * A clinic's own PC (`/setup`) keeps all three steps and the confirmation, unchanged.
+   */
+  const lastStep = isSignup ? 2 : 3
+  const asksPasswordTwice = !isSignup
   // The server's floor. `null` = not known yet or the probe failed, in which case nothing is pre-checked here.
   const minLength = usePasswordMinLength()
 
@@ -262,7 +270,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
         // An unknown floor does not block « Continuer »: the server refuses a short password with its own
         // sentence, and stalling the wizard on a metadata read would remove a working capability.
         (minLength === null || adminPassword.length >= minLength) &&
-        adminPassword === adminPasswordConfirm &&
+        (!asksPasswordTwice || adminPassword === adminPasswordConfirm) &&
         (!adminIsPractitioner || adminSpecialty !== "")
       )
     }
@@ -341,7 +349,8 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
             lastName: adminDoctorInfo.lastName,
             specialty: adminDoctorInfo.specialty,
           },
-          workingHoursJson,
+          // No « Horaires » step on the public flow, so no hours are sent: the cabinet starts with no restriction
+          // and sets them in « Paramètres ».
         })
         setSignupAcknowledgement(result.message)
         setIsLoading(false)
@@ -412,7 +421,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
       ? { number: 2, title: "Administrateur", description: "Votre compte et vos identifiants" }
       : { number: 2, title: "Votre rôle", description: "Rôle et infos personnelles" },
     { number: 3, title: "Horaires", description: "Définir les horaires (facultatif)" },
-  ]
+  ].filter((step) => step.number <= lastStep)
 
   return (
     /*
@@ -436,11 +445,19 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
             <h1 className="text-2xl font-bold text-accent-foreground">Vérifiez votre boîte mail</h1>
             <p className="text-muted-foreground" role="status">{signupAcknowledgement}</p>
             <p className="text-sm text-muted-foreground">
-              Votre cabinet sera créé une fois le lien ouvert. Pensez à regarder vos courriers indésirables.
+              Ouvrez l&apos;e-mail et cliquez sur « Ouvrir mon cabinet ». Pensez à regarder vos courriers
+              indésirables.
             </p>
-            <Button variant="outline" onClick={() => router.push("/login")} className="coarse:h-11">
-              Aller à la connexion
-            </Button>
+            {/* The link may be opened on the phone: this PC then signs in with the address just typed. */}
+            <p className="text-sm text-muted-foreground">
+              Déjà confirmé sur un autre appareil ?{" "}
+              <a
+                href={`/login?email=${encodeURIComponent(adminEmail.trim())}`}
+                className="text-primary hover:underline"
+              >
+                Se connecter
+              </a>
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -476,7 +493,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
           <h1 className="text-3xl font-bold text-accent-foreground">
             {isSignup ? "Créez votre cabinet" : "Bienvenue dans la gestion de votre cabinet"}
           </h1>
-          <p className="text-muted-foreground">Configurons votre cabinet en 3 étapes simples</p>
+          <p className="text-muted-foreground">Configurons votre cabinet en {lastStep} étapes simples</p>
           {/* AC-1.3. `flex-wrap` + `[overflow-wrap:anywhere]` so it stays one readable line at 320 px instead of
               pushing the first field below a second scroll on the product's first screen. */}
           {trialDays !== null && (
@@ -757,25 +774,27 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                           required
                         />
                       </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="admin-password-confirm" className="text-sm font-medium">
-                          Confirmer le mot de passe <span className="text-destructive">*</span>
-                        </Label>
-                        <PasswordInput
-                          id="admin-password-confirm"
-                          placeholder="Ressaisir le mot de passe"
-                          value={adminPasswordConfirm}
-                          onChange={(e) => setAdminPasswordConfirm(e.target.value)}
-                          required
-                        />
-                      </div>
+                      {asksPasswordTwice && (
+                        <div className="space-y-2">
+                          <Label htmlFor="admin-password-confirm" className="text-sm font-medium">
+                            Confirmer le mot de passe <span className="text-destructive">*</span>
+                          </Label>
+                          <PasswordInput
+                            id="admin-password-confirm"
+                            placeholder="Ressaisir le mot de passe"
+                            value={adminPasswordConfirm}
+                            onChange={(e) => setAdminPasswordConfirm(e.target.value)}
+                            required
+                          />
+                        </div>
+                      )}
                     </div>
                     {minLength !== null && adminPassword.length > 0 && adminPassword.length < minLength && (
                       <p className="text-xs text-destructive">
                         Le mot de passe doit contenir au moins {minLength} caractères.
                       </p>
                     )}
-                    {adminPasswordConfirm.length > 0 && adminPassword !== adminPasswordConfirm && (
+                    {asksPasswordTwice && adminPasswordConfirm.length > 0 && adminPassword !== adminPasswordConfirm && (
                       <p className="text-xs text-destructive">Les mots de passe ne correspondent pas.</p>
                     )}
 
@@ -987,18 +1006,19 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                 rejected « Terminer » reads as a dead button.
               */}
               <FormErrorBanner message={error} className="mb-4" />
-              <div className="flex items-center justify-between">
+              {/* Stacked below `sm`: two buttons that cannot shrink overflowed a 320 px screen on one row. */}
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <Button
                   variant="outline"
                   onClick={() => goToStep(currentStep - 1)}
                   disabled={currentStep === 1 || isLoading}
-                  className="border-primary/25"
+                  className="w-full border-primary/25 sm:w-auto"
                 >
                   <ChevronLeft className="w-4 h-4 mr-2" />
                   Précédent
                 </Button>
 
-                {currentStep < 3 ? (
+                {currentStep < lastStep ? (
                   <Button
                     onClick={() => goToStep(currentStep + 1)}
                     disabled={
@@ -1006,7 +1026,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                       : currentStep === 2 ? !isStep2Valid()
                       : false
                     }
-                    className="bg-primary hover:bg-primary/90"
+                    className="w-full bg-primary hover:bg-primary/90 sm:w-auto"
                   >
                     Suivant
                     <ChevronRight className="w-4 h-4 ml-2" />
@@ -1019,7 +1039,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                     would have shipped an unreadable CTA. The completion signal is carried by the check icon
                     and « Terminer la configuration », which is where it belongs.
                   */
-                  <Button onClick={handleComplete} disabled={isLoading}>
+                  <Button onClick={handleComplete} disabled={isLoading} className="w-full sm:w-auto">
                     {isLoading ? (
                       isSignup ? "Envoi…" : "Création…"
                     ) : (

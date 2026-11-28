@@ -74,17 +74,12 @@ public static class RelayRefusals
 
     /// <summary>US-7: « Reprendre la main » when the cloud is not locked — there is nothing to take back.</summary>
     public const string NotHoldingCode = "relay_not_holding";
-    public const string AuthenticatorRequiredCode = "relay_authenticator_required";
 
     /// <summary>
     /// ⚠️ Not <c>must_change_password</c>: the browser routes that code to « /change-password » with a session this door
     /// never left behind.
     /// </summary>
     public const string PasswordChangeRequiredCode = "relay_password_change_required";
-
-    /// <summary>The credentials door (AC-1.5): a password alone must not be able to install a copy of every record.</summary>
-    public const string AuthenticatorRequired =
-        "Installer le PC de secours demande un authentificateur : configurez-le d'abord dans « Sécurité ».";
 
     public const string PasswordChangeRequired =
         "Ce compte doit d'abord choisir un nouveau mot de passe : connectez-vous à APEXA, puis recommencez.";

@@ -289,9 +289,13 @@ public class SchemaVerificationReader : ISchemaVerificationReader
     /// The deployment profile, or null when it cannot be read — the report then keeps the strict reading
     /// (a certificate required), never the lenient one.
     /// </summary>
-    /// <summary>Whether « an admin works without a second factor » is drift here; an unreadable profile keeps the strict reading.</summary>
+    /// <summary>
+    /// Whether « an admin works without a second factor » is drift here. An unreadable profile reads as « no » since
+    /// <c>sign-in-without-authenticator</c>: the code is optional on every kind, so the strict reading would report every
+    /// admin of a hosted deployment as drift and fail the deploy.
+    /// </summary>
     public static bool ChecksAdminSecondFactor(Deployment.DeploymentProfile? profile) =>
-        profile?.RequiresAdminSecondFactor ?? true;
+        profile?.RequiresAdminSecondFactor ?? false;
 
     private Deployment.DeploymentProfile? TryResolveProfile()
     {

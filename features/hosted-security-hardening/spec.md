@@ -39,6 +39,11 @@ It ships in **four parts, each starting in a fresh session.** The parts are grou
 
 # Part 1 — Identity
 
+> ⚠️ **FR-1.1 superseded 2026-11-28 by `sign-in-without-authenticator`**: the second factor is no longer required of
+> administrators on any deployment — it is **optional and off by default** (owner's decision — 2 of 12 self-serve
+> cabinets were lost at the QR step). FR-1.2 – FR-1.10 still hold for whoever turns it on; the step-up accepts the
+> password or a code for every action. See [`../sign-in-without-authenticator/notes.md`](../sign-in-without-authenticator/notes.md).
+
 > **Starting cold?** Read `exploration.md` § 0 and § 1. The whole TOTP mechanism already exists for the vendor console and is to be **mirrored, not re-invented** — § 1.1 gives the exact check order, refusal codes and entity shapes.
 
 ## What Part 1 delivers
