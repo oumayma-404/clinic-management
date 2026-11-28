@@ -173,6 +173,7 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly ISender _sender;
     private readonly ILogger<UpdateDentalRecordCommandHandler> _logger;
+    private readonly IDocumentPdfQueue? _pdfQueue;
 
     public UpdateDentalRecordCommandHandler(
         IDentalRecordRepository dentalRecordRepository,
@@ -193,8 +194,10 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
         INotificationGenerator notificationGenerator,
         IRealtimeNotifier realtimeNotifier,
         ISender sender,
-        ILogger<UpdateDentalRecordCommandHandler> logger)
+        ILogger<UpdateDentalRecordCommandHandler> logger,
+        IDocumentPdfQueue? pdfQueue = null)
     {
+        _pdfQueue = pdfQueue;
         _dentalRecordRepository = dentalRecordRepository;
         _patientRepository = patientRepository;
         _toothStateRepository = toothStateRepository;
@@ -589,9 +592,10 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
              */
             // Another dentist did this séance: the paper it issued and the note it raised follow, in this same
             // transaction. Attribution only — the note's printed content does not change.
+            IReadOnlyList<MedicalDocument> reissued = Array.Empty<MedicalDocument>();
             if (doctorChanged)
             {
-                await FicheOrdonnanceEmitter.ReissueAsync(
+                reissued = await FicheOrdonnanceEmitter.ReissueAsync(
                     dentalRecord, clinicResult.Value, _documentRepository, _clinicRepository, _doctorRepository,
                     cancellationToken);
                 foreach (var fichesNote in await _invoiceRepository.GetByDentalRecordAsync(
@@ -614,6 +618,12 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
                     _documentRepository, _clinicRepository, _doctorRepository, _unitOfWork, _logger, cancellationToken);
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            // A re-issued paper that already has its PDF in the patient's files gets that PDF re-drawn too.
+            foreach (var paper in reissued.Where(d => d.FileId.HasValue))
+            {
+                _pdfQueue?.QueueRegeneration(paper.Id);
+            }
 
             // « Terminer la séance », or a re-save once the séance is over: the visit becomes « Terminé ». A save in
             // the middle of a running séance leaves it alone. Best-effort, after the commit, like on create.

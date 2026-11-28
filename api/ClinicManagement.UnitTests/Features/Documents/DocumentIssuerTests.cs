@@ -293,10 +293,10 @@ public class DocumentIssuerTests
             .ReturnsAsync(new[] { own });
         record.SetDoctor(drB.Id);
 
-        var count = await FicheOrdonnanceEmitter.ReissueAsync(
+        var reissued = await FicheOrdonnanceEmitter.ReissueAsync(
             record, ClinicId, h.Docs.Object, h.Clinics.Object, h.Doctors.Object, CancellationToken.None);
 
-        Assert.Equal(1, count);
+        Assert.Same(own, Assert.Single(reissued));
         Assert.Equal(drB.Id, own.IssuingDoctorId);
         Assert.Equal("Dr. Brahim Saïdi", own.DoctorName);
         Assert.Equal("Orthodontiste", own.DoctorSpecialty);

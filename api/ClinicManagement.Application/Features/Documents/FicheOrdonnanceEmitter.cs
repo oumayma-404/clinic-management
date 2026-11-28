@@ -355,9 +355,9 @@ public static class FicheOrdonnanceEmitter
     /// spécialité, the cachet and the n° CNOMDT from that one record, the cabinet values kept. Called when a
     /// correction moves the séance to another dentist; it runs whether or not a prescription was sent, because the
     /// paper already issued is what has to follow. Only the fiche's OWN documents (<c>DentalRecordId</c>), never a
-    /// legacy one shared through the appointment. Returns how many changed.
+    /// legacy one shared through the appointment. Returns the documents that changed.
     /// </summary>
-    public static async Task<int> ReissueAsync(
+    public static async Task<IReadOnlyList<MedicalDocument>> ReissueAsync(
         DentalRecord record,
         Guid clinicId,
         IMedicalDocumentRepository documents,
@@ -371,7 +371,7 @@ public static class FicheOrdonnanceEmitter
         if (doctor is null)
         {
             // Nobody to name: the documents keep the identity they were issued with.
-            return 0;
+            return Array.Empty<MedicalDocument>();
         }
 
         var own = (await documents.GetFicheOrdonnancesForDentalRecordsAsync(
@@ -380,7 +380,7 @@ public static class FicheOrdonnanceEmitter
             .ToList();
         if (own.Count == 0)
         {
-            return 0;
+            return own;
         }
 
         var snapshot = await PractitionerRenderSnapshot.ResolveAsync(
@@ -397,7 +397,7 @@ public static class FicheOrdonnanceEmitter
             await documents.UpdateAsync(document, cancellationToken);
         }
 
-        return own.Count;
+        return own;
     }
 
     /// <summary>Row labels read from whichever array the document type stores its lines in.</summary>

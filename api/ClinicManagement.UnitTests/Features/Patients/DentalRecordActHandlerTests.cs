@@ -130,6 +130,7 @@ public class DentalRecordActHandlerTests
 
         /// <inheritdoc cref="Clinics"/>
         public Mock<IMedicalDocumentRepository> MedicalDocuments { get; } = new();
+        public Mock<IDocumentPdfQueue> PdfQueue { get; } = new();
 
         /// <summary>Consulted by `TreatmentPlanStepProtocol` for an act added to the devis from the fiche.</summary>
         public Mock<IProcedureTypeRepository> ProcedureTypes { get; } = new();
@@ -161,7 +162,7 @@ public class DentalRecordActHandlerTests
             Appointments.Object, Invoices.Object,
             CreditNotes.Object, MedicalDocuments.Object, Clinics.Object, Doctors.Object, Context.Object,
             Resolver.Object, Uow.Object, StockConsumption.Object, Generator.Object, Realtime.Object, Sender.Object,
-            NullLogger<UpdateDentalRecordCommandHandler>.Instance);
+            NullLogger<UpdateDentalRecordCommandHandler>.Instance, PdfQueue.Object);
 
         public CreateDentalRecordCommand CreateCommand(params DentalActInput[] acts) => new()
         {
@@ -571,6 +572,34 @@ public class DentalRecordActHandlerTests
         Assert.Contains("cachet/b", ordonnance.ContentJson);
         Assert.Equal(drB.Id, note.DoctorId);
         h.Invoices.Verify(r => r.UpdateAsync(note, It.IsAny<CancellationToken>()), Times.Once);
+        // Never printed into the patient's files: nothing to re-draw.
+        h.PdfQueue.Verify(q => q.QueueRegeneration(It.IsAny<Guid>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_Reissued_Ordonnance_Already_Filed_As_A_Pdf_Gets_Its_Pdf_Redrawn()
+    {
+        var h = new Harness();
+        var (drA, drB) = TwoDentists(h);
+        var record = RecordOf(h, drA.Id);
+        var ordonnance = new MedicalDocument(
+            Guid.NewGuid(), h.Patient.Id, ClinicId, "prescription", Intervention, "Jean Dupont", null,
+            "{\"medications\":[]}", "Cabinet", "Adresse", "71", "Dr. Amel Ben Ali", "Médecin dentiste",
+            dentalRecordId: record.Id);
+        ordonnance.SetIssuingDoctor(drA.Id, "Dr. Amel Ben Ali", "Médecin dentiste");
+        ordonnance.Update(ordonnance.DocumentDate, ordonnance.ContentJson, fileId: Guid.NewGuid());
+        h.MedicalDocuments.Setup(r => r.GetFicheOrdonnancesForDentalRecordsAsync(
+                ClinicId, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { ordonnance });
+
+        var command = h.UpdateCommand(record.Id, Input());
+        command.DoctorId = drB.Id;
+        var result = await h.UpdateHandler().Handle(command, CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(drB.Id, ordonnance.IssuingDoctorId);
+        h.PdfQueue.Verify(q => q.QueueRegeneration(ordonnance.Id), Times.Once);
     }
 
     [Fact]
