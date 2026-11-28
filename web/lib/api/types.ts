@@ -1331,6 +1331,8 @@ export interface UnfinishedActDto {
   dentalRecordId: string;
   actId: string;
   patientId: string;
+  /** The dentist the fiche attributes the séance to — what « Planifier » pre-picks (cabinet de groupe A5). */
+  doctorId?: string | null;
   /** Null when the patient could not be read — « je ne sais pas », never a nameless row. */
   patientName: string | null;
   interventionDate: string;
@@ -1724,6 +1726,8 @@ export interface MedicalDocumentDto {
    * fiche save recomposes its `contentJson` and would silently overwrite a standalone edit.
    */
   dentalRecordId?: string | null;
+  /** The dentist the document is issued by — what the editor reopens « Émis par » on. Null on older documents. */
+  issuingDoctorId?: string | null;
   /** Optimistic-concurrency token — see `PatientDto.version`. Round-trip it on the matching update. */
   version: number;
   createdAt: string;

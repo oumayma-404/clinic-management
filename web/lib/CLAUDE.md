@@ -87,7 +87,7 @@ Each exports a `<name>Api` object of async methods over `client.ts` (endpoints r
 | `use-user-status.ts` (`useUserStatus`, `useFetchUserStatus`) | **The only reader of `/clinics/user-status`** (`check:responsive` N46). `useUserStatus` is the shared cached query (refreshed by `clinics`/`users`/`doctors`); `useFetchUserStatus` is a forced fresh read that also refreshes the cache, for the screens that load a form from it (settings, users, the document editor) and for « Mode discret ». ⚠️ A `hasClinic: false` answer is **never served from cache** (`staleTime` 0) — right after `/setup` or `/join` it is the stale one, and serving it would loop a new cabinet back to `/setup`. |
 | `use-catalogues.ts` (`useProcedureTypes`, `useMedications`, `useAddProcedureTypeToCache`) | **The only readers of the whole act and medication catalogues** (N46). Return `{ items, loading, failed, error, retry }` — the shape their call sites already had — and take `{ includeInactive, enabled }`. `failed` is an error **with no list to show**, never `[]` (`frontend-web.md` § 13). A medication *search* (`medicationsApi.list(term, …)`) is not a catalogue read and stays a direct call. |
 | `use-clinic-access.ts` (`useClinicAccess`) | Over `useUserStatus` → `{ hasAccess, status, isLoading, error, refresh }`; optional `/setup` redirect. Distinguishes HTTP-200 `hasClinic:false` (not a member) from transient errors — a failed read is an error state, never a redirect. Backs `ClinicGuard`. |
-| `use-doctors.ts` (`useDoctors`) | Derives the doctor list from the shared clinic status (no request of its own); auto-resolves the current user's linked doctor (by `userId`, then email/name). ⚠️ `refresh` now really re-reads — it used to only recompute from the status it already held. |
+| `use-doctors.ts` (`useDoctors`) | Derives the doctor list from the shared clinic status (no request of its own); auto-resolves the current user's linked doctor (by `userId` across the whole roster first, then email/name over **unlinked** records only — `cabinet-de-groupe` US-3). ⚠️ `refresh` now really re-reads — it used to only recompute from the status it already held. |
 | `use-appointments.ts` (`useAppointments`) | Fetches a date range (+ optional patient/doctor); sends UTC-instant day bounds; `{ appointments, loading, error, refetch }`. |
 | `use-dashboard.ts` (`useDashboard`) | Fetches `dashboardApi.get(period)`; `{ data, loading, refetching, error, refetch }`. **No client-side date-fns ranges** — the server owns the window, which is what lets the previous period be derived by the same rule as the current one. `refetching` is separate from `loading` so a period change holds the previous render at reduced opacity instead of flashing a skeleton. *(Replaced `use-dashboard-stats.ts`.)* |
 | `use-appointment-overlap.ts` (`useAppointmentOverlap`) | Advisory French overlap warning for the appointment dialogs; fetches the selected day once, recomputes on time/duration edits; non-blocking (fetch failure disables it). |
@@ -112,6 +112,11 @@ Each exports a `<name>Api` object of async methods over `client.ts` (endpoints r
 
 ## Other lib files
 
+- **`agenda/appointment-hue.ts`** — the ONE answer to « what colour is this RDV? » (cabinet-de-groupe round 2): the
+  dentist's (`DoctorDto.agendaColorHex`) at 2+ active dentists — no dentist → « Ardoise » `#6C757D`, a « créneau occupé »
+  → `null` so each surface keeps its own paint — else the lead act's (`leadActHex`). The agenda, the dashboard day board,
+  the RDV list, the patient's visits and the booking recap all ask it; `check:responsive`'s **N60** fails any other file
+  reading `procedureColorHex`. `useAppointmentHue()` is over `useDoctors`, no request of its own.
 - `visits/fiche-door.ts` — `canRecordFiche` (may this visit get a fiche now?) and **`ficheHref`**, the ONE composer of
   the « open this visit's fiche » link (`check:responsive` N57) — the agenda « ⋯ », the RDV window, « Au fauteuil »,
   the post-visit prompt, « À clôturer » and the devis rows all call it (`seance-au-fauteuil`).

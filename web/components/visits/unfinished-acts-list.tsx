@@ -72,7 +72,13 @@ export function UnfinishedActsList({
   const [opening, setOpening] = useState<string | null>(null)
 
   /** The continuation the booking dialog opens on. */
-  const [booking, setBooking] = useState<{ patientId: string; patientName: string | null; choice: ContinuationChoice } | null>(null)
+  const [booking, setBooking] = useState<{
+    patientId: string
+    patientName: string | null
+    /** The dentist of the fiche the act was left unfinished on — who « Planifier » pre-picks (A5). */
+    doctorId: string | null
+    choice: ContinuationChoice
+  } | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -135,6 +141,7 @@ export function UnfinishedActsList({
       setBooking({
         patientId: row.patientId,
         patientName: row.patientName,
+        doctorId: row.doctorId ?? null,
         choice: { previous, nextStepLabel: PRESELECTED_NEXT_LABEL, remainingWorkCost: null },
       })
     } catch (err) {
@@ -291,6 +298,7 @@ export function UnfinishedActsList({
           presetPatientId={booking.patientId}
           presetPatientName={booking.patientName ?? undefined}
           presetContinuation={booking.choice}
+          defaultDoctorId={booking.doctorId ?? undefined}
           onSuccess={() => {
             setBooking(null)
             void load()

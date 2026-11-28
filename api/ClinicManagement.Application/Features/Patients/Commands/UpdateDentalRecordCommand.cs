@@ -12,6 +12,7 @@ using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
 using ClinicManagement.Domain.Services;
+using System.Text.Json.Serialization;
 
 namespace ClinicManagement.Application.Features.Patients.Commands;
 
@@ -126,6 +127,23 @@ public class UpdateDentalRecordCommand : IRequest<Result<DentalRecordDto>>
     /// while its first save had already completed it.
     /// </summary>
     public bool FinishSeance { get; set; }
+
+    /// <summary>
+    /// Which practitioner performed the séance — a correction (cabinet de groupe A2). ⚠️ Tri-state: <b>absent</b>
+    /// leaves the attribution as it is (« Terminer la séance », the continuation and every older caller omit
+    /// it); <b>present</b> re-resolves it like the create path (this id › the visit's dentist › the caller). A
+    /// change re-issues the fiche's own ordonnances and moves its note's attribution.
+    /// </summary>
+    public Guid? DoctorId
+    {
+        get => _doctorId;
+        set { _doctorId = value; DoctorIdSpecified = true; }
+    }
+
+    private Guid? _doctorId;
+
+    /// <summary>Was <see cref="DoctorId"/> in the payload? Not on the wire in either direction.</summary>
+    [JsonIgnore] public bool DoctorIdSpecified { get; private set; }
 }
 
 public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalRecordCommand, Result<DentalRecordDto>>
@@ -152,6 +170,7 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
     private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly ISender _sender;
     private readonly ILogger<UpdateDentalRecordCommandHandler> _logger;
+    private readonly IDocumentPdfQueue? _pdfQueue;
 
     public UpdateDentalRecordCommandHandler(
         IDentalRecordRepository dentalRecordRepository,
@@ -172,8 +191,10 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
         INotificationGenerator notificationGenerator,
         IRealtimeNotifier realtimeNotifier,
         ISender sender,
-        ILogger<UpdateDentalRecordCommandHandler> logger)
+        ILogger<UpdateDentalRecordCommandHandler> logger,
+        IDocumentPdfQueue? pdfQueue = null)
     {
+        _pdfQueue = pdfQueue;
         _dentalRecordRepository = dentalRecordRepository;
         _patientRepository = patientRepository;
         _toothStateRepository = toothStateRepository;
@@ -301,6 +322,17 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
             dentalRecord.SetPayment(
                 request.PaymentMethod is null ? null : method,
                 request.ChequeNumber, request.ChequeBankName, request.ChequeDueDate);
+
+            // Cabinet de groupe A2 — the dentist is corrected only when the save names one (tri-state).
+            var doctorBefore = dentalRecord.DoctorId;
+            if (request.DoctorIdSpecified)
+            {
+                // A correction never un-attributes: a stale or foreign id that resolves to nobody keeps the dentist.
+                dentalRecord.SetDoctor(await FichePractitioner.ResolveAsync(
+                    request.DoctorId, dentalRecord.AppointmentId, clinicResult.Value, _clinicContext.GetUserId(),
+                    _doctorRepository, _appointmentRepository, cancellationToken) ?? doctorBefore);
+            }
+            var doctorChanged = dentalRecord.DoctorId != doctorBefore;
 
             // The séance's own arithmetic, checked whether or not a note bills it — the guard below runs only when
             // one does, so on an unbilled fiche this was the gap that let « payé » exceed the acts.
@@ -547,6 +579,26 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
              * /documents/prescription surfaces here as a 409 — which is exactly right, and is what the modal's
              * `useConflict` turns into a « Recharger » rather than a dead form.
              */
+            // Another dentist did this séance: the paper it issued and the note it raised follow, in this same
+            // transaction. Attribution only — the note's printed content does not change.
+            IReadOnlyList<MedicalDocument> reissued = Array.Empty<MedicalDocument>();
+            if (doctorChanged)
+            {
+                reissued = await FicheOrdonnanceEmitter.ReissueAsync(
+                    dentalRecord, clinicResult.Value, _documentRepository, _clinicRepository, _doctorRepository,
+                    cancellationToken);
+                foreach (var fichesNote in await _invoiceRepository.GetByDentalRecordAsync(
+                             clinicResult.Value, dentalRecord.Id, cancellationToken) ?? Array.Empty<Invoice>())
+                {
+                    if (fichesNote.DoctorId == dentalRecord.DoctorId)
+                    {
+                        continue;
+                    }
+                    fichesNote.SetDoctor(dentalRecord.DoctorId);
+                    await _invoiceRepository.UpdateAsync(fichesNote, cancellationToken);
+                }
+            }
+
             // Absent → skipped entirely; empty → a statement. See FicheOrdonnanceResult.None.
             var ordonnance = request.Prescription is null
                 ? FicheOrdonnanceResult.None
@@ -555,6 +607,12 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
                     _documentRepository, _clinicRepository, _doctorRepository, _unitOfWork, _logger, cancellationToken);
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            // A re-issued paper that already has its PDF in the patient's files gets that PDF re-drawn too.
+            foreach (var paper in reissued.Where(d => d.FileId.HasValue))
+            {
+                _pdfQueue?.QueueRegeneration(paper.Id);
+            }
 
             // « Terminer la séance », or a re-save once the séance is over: the visit becomes « Terminé ». A save in
             // the middle of a running séance leaves it alone. Best-effort, after the commit, like on create.

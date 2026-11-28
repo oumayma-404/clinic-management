@@ -315,6 +315,50 @@ public class PushDispatchJobTests
         Assert.Equal(PushDeliveryStatus.Failed, Assert.Single(harness.Saved).Status);
     }
 
+    // cabinet-de-groupe C2 — the end-of-visit banner is re-checked like the reminder, on the bell's own rule: a visit
+    // cancelled, marked absent or « retirée » after the banner was queued rings nobody, whichever door did it.
+    [Theory]
+    [InlineData("cancelled")]
+    [InlineData("noshow")]
+    [InlineData("disregarded")]
+    [InlineData("gone")]
+    public async Task An_End_Of_Visit_Banner_For_A_Visit_That_Did_Not_Happen_Is_Not_Sent(string what)
+    {
+        var device = Device();
+        var appointment = ActiveAppointment();
+        switch (what)
+        {
+            case "cancelled": appointment.Cancel(); break;
+            case "noshow": appointment.MarkAsNoShow(); break;
+            case "disregarded": appointment.Disregard("local|admin", DateTime.UtcNow); break;
+        }
+
+        var harness = new Harness(
+            due: new[] { Row(device, NotificationCategory.PostVisitReview, appointmentId: AppointmentId) },
+            device: device,
+            appointment: what == "gone" ? null : appointment);
+
+        await harness.Job.DispatchQueuedPushes();
+
+        Assert.Empty(harness.Sender.Sent);
+        Assert.Equal(PushDeliveryStatus.Failed, Assert.Single(harness.Saved).Status);
+    }
+
+    [Fact]
+    public async Task An_End_Of_Visit_Banner_For_A_Live_Visit_Is_Sent()
+    {
+        var device = Device();
+
+        var harness = new Harness(
+            due: new[] { Row(device, NotificationCategory.PostVisitReview, appointmentId: AppointmentId) },
+            device: device,
+            appointment: ActiveAppointment());
+
+        await harness.Job.DispatchQueuedPushes();
+
+        Assert.Single(harness.Sender.Sent);
+    }
+
     // The four event categories are about something that already happened, so they are NOT re-checked against the
     // appointment — a « rendez-vous annulé » push must still go out after the appointment is cancelled.
     [Fact]

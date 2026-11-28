@@ -55,6 +55,10 @@ import {
   paymentMethodLabel, PAYMENT_METHODS,
 } from "./invoice-labels"
 import { showErrorToast } from "@/lib/errors"
+import { useDoctors } from "@/lib/hooks/use-doctors"
+import { useSession } from "@/lib/auth/session"
+import { isAdminDoctorOrManager } from "@/lib/nav"
+import { PractitionerSelect, isGroupPractice } from "@/components/practitioner-select"
 
 /** « Factures » is the Finances zone — an empty state here wears the hue the rail and the eyebrow already do. */
 const MONEY_CHIP = zoneChipClass(ZONES.money)
@@ -145,6 +149,19 @@ export function InvoicesTable({
   const [avoirRefundedOn, setAvoirRefundedOn] = useState<string>("")
   const [avoirAmount, setAvoirAmount] = useState("")
   const [avoirReason, setAvoirReason] = useState("")
+  /*
+   * Cabinet de groupe A6 — whose note is it. Shown at 2+ dentists only, and correctable by whoever may author money
+   * (the endpoint is AdminDoctorOrManager). Attribution only: the cabinet has one matricule fiscal, nothing printed moves.
+   */
+  const { doctors, allDoctors } = useDoctors()
+  const { user } = useSession()
+  const groupPractice = isGroupPractice(doctors)
+  const canAttribute = groupPractice && isAdminDoctorOrManager(user?.role)
+  const dentistOf = (inv: InvoiceDto): string | null =>
+    inv.doctorName ?? allDoctors.find((d) => d.id && d.id === inv.doctorId)?.name ?? null
+  const [doctorTarget, setDoctorTarget] = useState<InvoiceDto | null>(null)
+  const [doctorDraft, setDoctorDraft] = useState("")
+  const [doctorError, setDoctorError] = useState<string | null>(null)
 
   // `search` matches the invoice number AND the patient's name, server-side across the whole clinic. The
   // patient half has to be server-side: the names on these rows are resolved by a batched lookup after the page
@@ -236,6 +253,33 @@ export function InvoicesTable({
       // The dialog stays open with the motif intact — retyping a justification is the last thing a user
       // should have to do after being refused.
       setAvoirError(err instanceof ApiError ? err.message : "Échec de l'établissement de l'avoir.")
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const openDoctor = (invoice: InvoiceDto) => {
+    setDoctorTarget(invoice)
+    setDoctorDraft(invoice.doctorId ?? "")
+    setDoctorError(null)
+  }
+
+  const confirmDoctor = async () => {
+    if (!doctorTarget || !doctorDraft) return
+    setBusyId(doctorTarget.id)
+    setDoctorError(null)
+    try {
+      await invoicesApi.setDoctor(doctorTarget.id, doctorDraft, doctorTarget.version)
+      toast.success("Praticien mis à jour")
+      setDoctorTarget(null)
+      afterMutation()
+    } catch (err) {
+      // Branch on the code, never the sentence: the server's refusal is English.
+      setDoctorError(
+        err instanceof ApiError && err.code === "practitioner_not_found"
+          ? "Ce praticien ne fait pas partie du cabinet."
+          : err instanceof ApiError ? err.message : "Échec du changement de praticien.",
+      )
     } finally {
       setBusyId(null)
     }
@@ -411,6 +455,9 @@ export function InvoicesTable({
             <DropdownMenuItem onSelect={() => router.push(`/treatment-plans/${inv.treatmentPlanId}`)}>
               Voir le devis d&apos;origine
             </DropdownMenuItem>
+          )}
+          {canAttribute && (
+            <DropdownMenuItem onSelect={() => openDoctor(inv)}>Changer le praticien</DropdownMenuItem>
           )}
           {isDraft && (
             <>
@@ -597,6 +644,8 @@ export function InvoicesTable({
             </>
           )}
           fields={(inv) => [
+            // Cabinet de groupe A6 — whose note it is; a field with no value is omitted, never « — ».
+            ...(groupPractice && dentistOf(inv) ? [{ label: "Praticien", value: dentistOf(inv) }] : []),
             { label: "Total TTC", value: formatDT(inv.totalTtc) },
             {
               label: "Encaissé",
@@ -690,6 +739,12 @@ export function InvoicesTable({
                           </Link>
                         )}
                       </div>
+                      {/* Cabinet de groupe A6 — under the number rather than a ninth column the tablet cannot fit. */}
+                      {groupPractice && (
+                        <p className="text-xs font-normal text-muted-foreground">
+                          {dentistOf(invoice) ?? "Sans praticien"}
+                        </p>
+                      )}
                     </TableCell>
                     {showPatientColumn && (
                       <TableCell>
@@ -983,6 +1038,44 @@ export function InvoicesTable({
                 already enforced. An avoir is a numbered fiscal document; it cannot be issued blank. */}
             <Button onClick={confirmAvoir} disabled={busyId === avoirTarget?.id || !avoirIsValid}>
               {busyId === avoirTarget?.id ? "Établissement…" : "Établir l'avoir"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Cabinet de groupe A6 — « Changer le praticien ». Nothing printed changes; only who earned the note. */}
+      <Dialog
+        open={!!doctorTarget}
+        onOpenChange={(next) => { if (!next && busyId !== doctorTarget?.id) setDoctorTarget(null) }}
+      >
+        <DialogContent className="md:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Changer le praticien{doctorTarget?.number ? ` de la note ${doctorTarget.number}` : ""}
+            </DialogTitle>
+            <DialogDescription>La note imprimée ne change pas.</DialogDescription>
+          </DialogHeader>
+          <FormErrorBanner message={doctorError} />
+          <PractitionerSelect
+            id="invoice-doctor-change"
+            label="Praticien"
+            value={doctorDraft}
+            onChange={setDoctorDraft}
+            allDoctors={allDoctors}
+            keepId={doctorTarget?.doctorId}
+            disabled={busyId === doctorTarget?.id}
+          />
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setDoctorTarget(null)} disabled={busyId === doctorTarget?.id}>
+              Retour
+            </Button>
+            <Button
+              onClick={() => void confirmDoctor()}
+              disabled={
+                busyId === doctorTarget?.id || !doctorDraft || doctorDraft === (doctorTarget?.doctorId ?? "")
+              }
+            >
+              Enregistrer
             </Button>
           </DialogFooter>
         </DialogContent>

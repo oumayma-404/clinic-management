@@ -101,10 +101,11 @@ public class WaitingRoomRound2Tests
 
         public MoveInWaitingRoomCommandHandler Move() => new(
             Appointments.Object, Doctors.Object, UnitOfWork.Object, ClinicResolver.Object, Mediator.Object,
-            NullLogger<MoveInWaitingRoomCommandHandler>.Instance, GoogleSync.Object);
+            NullLogger<MoveInWaitingRoomCommandHandler>.Instance, GoogleSync.Object, Notifications.Object);
 
         public RestoreWaitingRoomCommandHandler Restore() => new(
-            Appointments.Object, Doctors.Object, UnitOfWork.Object, ClinicResolver.Object, Context.Object);
+            Appointments.Object, Doctors.Object, UnitOfWork.Object, ClinicResolver.Object, Context.Object,
+            GoogleSync.Object, Notifications.Object);
 
         public RegisterWalkInCommandHandler WalkIn() => new(
             Appointments.Object, Doctors.Object, Patients.Object, UnitOfWork.Object, ClinicResolver.Object,
@@ -121,7 +122,8 @@ public class WaitingRoomRound2Tests
             Appointments.Object, Doctors.Object, UnitOfWork.Object, ClinicResolver.Object);
 
         public SetWaitingRoomDentistCommandHandler ChangeDentist() => new(
-            Appointments.Object, Doctors.Object, UnitOfWork.Object, ClinicResolver.Object);
+            Appointments.Object, Doctors.Object, UnitOfWork.Object, ClinicResolver.Object, GoogleSync.Object,
+            Notifications.Object, Mediator.Object, NullLogger<SetWaitingRoomDentistCommandHandler>.Instance);
 
         public SetDentistChairsCommandHandler Chairs() => new(
             Appointments.Object, Doctors.Object, UnitOfWork.Object, ClinicResolver.Object, Context.Object);
@@ -481,5 +483,94 @@ public class WaitingRoomRound2Tests
 
         var notOnTheBoard = new Appointment(Guid.NewGuid(), ClinicId, Guid.NewGuid(), null, Now.AddMinutes(-60), TimeSpan.FromMinutes(30));
         Assert.True(FicheVisitCompletion.ShouldComplete(notOnTheBoard, finishSeance: false, Now));
+    }
+
+    // ── cabinet-de-groupe round 2, C2 — a dentist change on the board moves the prompt, as the edit dialog does ──
+
+    private static void VerifyPromptFor(Harness harness, Appointment visit, Guid dentistId) =>
+        harness.Notifications.Verify(n => n.EnsurePostVisitReviewAsync(
+            ClinicId, visit.Id, dentistId, It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>(),
+            It.IsAny<string?>()), Times.Once);
+
+    [Fact]
+    public async Task Changing_Dentist_Moves_The_Prompt_And_Tells_The_New_Dentist_He_Is_Here()
+    {
+        var sami = Dentist("Sami");
+        var lina = Dentist("Lina");
+        var harness = new Harness(sami, lina);
+        var visit = harness.At(WaitingRoomLane.Waiting, sami);
+
+        var changed = await harness.ChangeDentist().Handle(
+            new SetWaitingRoomDentistCommand { AppointmentId = visit.Id, DoctorId = lina.Id }, CancellationToken.None);
+
+        Assert.True(changed.IsSuccess);
+        VerifyPromptFor(harness, visit, lina.Id);
+        harness.Notifications.Verify(n => n.AppointmentDentistChangedAsync(
+            ClinicId, visit.Id, It.IsAny<string>(), It.IsAny<DateTime>(), lina.Id, It.IsAny<CancellationToken>()), Times.Once);
+        // He was announced to Sami when he arrived; Lina is told now.
+        harness.Mediator.Verify(m => m.Send(
+            It.Is<SendArrivalNoticeCommand>(c => c.AppointmentId == visit.Id && c.Resend), It.IsAny<CancellationToken>()), Times.Once);
+        harness.GoogleSync.Verify(g => g.Dispatch(visit.Id, ClinicId), Times.Once);
+    }
+
+    [Fact]
+    public async Task Changing_The_Dentist_Of_A_Patient_Not_Yet_Here_Announces_No_Arrival()
+    {
+        var sami = Dentist("Sami");
+        var lina = Dentist("Lina");
+        var harness = new Harness(sami, lina);
+        var visit = harness.Booked(sami, slotMinutesAgo: -60);
+
+        await harness.ChangeDentist().Handle(
+            new SetWaitingRoomDentistCommand { AppointmentId = visit.Id, DoctorId = lina.Id }, CancellationToken.None);
+
+        VerifyPromptFor(harness, visit, lina.Id);
+        harness.Mediator.Verify(m => m.Send(It.IsAny<SendArrivalNoticeCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Seating_An_Unassigned_Patient_For_A_Dentist_Moves_His_Prompt_And_Event_To_That_Dentist()
+    {
+        var sami = Dentist("Sami");
+        var harness = new Harness(sami, Dentist("Lina"));
+        var unassigned = harness.At(WaitingRoomLane.Waiting);
+
+        var seated = await MoveAsync(harness, unassigned, "InChair", sami.Id);
+
+        Assert.True(seated.IsSuccess);
+        VerifyPromptFor(harness, unassigned, sami.Id);
+        harness.GoogleSync.Verify(g => g.Dispatch(unassigned.Id, ClinicId), Times.Once);
+    }
+
+    [Fact]
+    public async Task Undoing_A_Dentist_Change_Gives_The_Prompt_Back()
+    {
+        var sami = Dentist("Sami");
+        var lina = Dentist("Lina");
+        var harness = new Harness(sami, lina);
+        var visit = harness.At(WaitingRoomLane.Waiting, sami);
+        var changed = (await harness.ChangeDentist().Handle(
+            new SetWaitingRoomDentistCommand { AppointmentId = visit.Id, DoctorId = lina.Id }, CancellationToken.None)).Value!;
+
+        var undone = await harness.Restore().Handle(
+            new RestoreWaitingRoomCommand { Before = changed.Before, After = changed.After }, CancellationToken.None);
+
+        Assert.True(undone.IsSuccess, undone.Error);
+        Assert.Equal(sami.Id, visit.DoctorId);
+        VerifyPromptFor(harness, visit, sami.Id);
+    }
+
+    [Fact]
+    public async Task A_Board_Move_That_Keeps_The_Dentist_Leaves_The_Prompt_Alone()
+    {
+        var sami = Dentist("Sami");
+        var harness = new Harness(sami, Dentist("Lina"));
+        var visit = harness.Booked(sami);
+
+        await MoveAsync(harness, visit, "Waiting");
+
+        harness.Notifications.Verify(n => n.EnsurePostVisitReviewAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<DateTime>(),
+            It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
     }
 }

@@ -41,6 +41,14 @@ public class Doctor : AggregateRoot<Guid>
     /// </summary>
     public bool WorksTwoChairs { get; private set; }
 
+    /// <summary>
+    /// The dentist's colour on the agenda of a cabinet de groupe (2+ active dentists), where a block's colour says
+    /// WHOSE visit it is rather than which act. One of <see cref="ValueObjects.ColorHex"/>'s palette, or null — and
+    /// null is the ordinary case: <c>DoctorAgendaColor</c> then gives one by order of arrival, so nothing is written
+    /// until somebody picks.
+    /// </summary>
+    public string? AgendaColorHex { get; private set; }
+
     // Navigation properties
     public Clinic Clinic { get; private set; } = null!;
 
@@ -81,6 +89,17 @@ public class Doctor : AggregateRoot<Guid>
         UpdatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>Sets (or, with null, clears back to the arrival-order default) the dentist's agenda colour.</summary>
+    public void SetAgendaColor(string? colorHex)
+    {
+        if (colorHex is not null && !ValueObjects.ColorHex.IsValid(colorHex))
+            throw new ArgumentException("Agenda colour must be one of the palette's colours", nameof(colorHex));
+
+        // Through the value object, so « 4f83cc » is stored as « #4F83CC » like every other colour.
+        AgendaColorHex = colorHex is null ? null : new ValueObjects.ColorHex(colorHex).Value;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
     /// <summary>Take the practitioner off the roster, keeping every record that names them (I3).</summary>
     public void Retire()
     {
@@ -97,8 +116,17 @@ public class Doctor : AggregateRoot<Guid>
         UpdatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// Ties this practitioner to an account. ⚠️ Refuses a record already linked to <b>another</b> account — linking is
+    /// never a way to take a colleague's cachet and history (cabinet-de-groupe US-3); the same account again is a no-op.
+    /// </summary>
     public void LinkToUser(string userId)
     {
+        if (UserId is not null && UserId != userId)
+        {
+            throw new InvalidOperationException("Ce praticien est déjà lié à un autre compte.");
+        }
+
         UserId = userId;
         UpdatedAt = DateTime.UtcNow;
     }

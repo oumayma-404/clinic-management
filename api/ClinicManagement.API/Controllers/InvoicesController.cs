@@ -136,9 +136,11 @@ public class InvoicesController : ApiControllerBase
     public async Task<ActionResult<InvoiceRevenueDto>> GetRevenue(
         [FromQuery] DateTime? from,
         [FromQuery] DateTime? to,
+        // The list's « Praticien » filter, same semantics — the totals used to stay whole-cabinet under it (C5).
+        [FromQuery] Guid? doctorId = null,
         CancellationToken cancellationToken = default)
     {
-        var query = new GetInvoiceRevenueQuery { From = from, To = to };
+        var query = new GetInvoiceRevenueQuery { From = from, To = to, DoctorId = doctorId };
         var result = await _mediator.Send(query, cancellationToken);
 
         if (result.IsFailure)
@@ -259,6 +261,20 @@ public class InvoicesController : ApiControllerBase
         }
 
         return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Change which practitioner the note is credited to (cabinet de groupe A6) — attribution only, on any status.
+    /// AdminDoctorOrManager, like the devis' <c>PUT /treatment-plans/{id}/doctor</c>.
+    /// </summary>
+    [HttpPut("{id:guid}/doctor")]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
+    public async Task<ActionResult<InvoiceDto>> SetInvoiceDoctor(
+        Guid id, [FromBody] SetInvoiceDoctorCommand command, CancellationToken cancellationToken = default)
+    {
+        command.Id = id;
+        var result = await _mediator.Send(command, cancellationToken);
+        return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
     }
 
     /// <summary>Issue a draft: assign the number and freeze VAT/stamp + totals.</summary>

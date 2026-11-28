@@ -65,7 +65,8 @@ public static class PatientDossierPackager
         IReadOnlyList<PatientFile> files,
         IReadOnlyList<(Guid FileId, string EntryName, byte[] Bytes)> fileContents,
         IReadOnlySet<Guid> unreadable,
-        DateTime generatedAtClinicLocal)
+        DateTime generatedAtClinicLocal,
+        IReadOnlyDictionary<Guid, string>? practitionerNames = null)
     {
         var sections = 0;
         var enclosed = fileContents.Select(f => f.FileId).ToHashSet();
@@ -87,8 +88,9 @@ public static class PatientDossierPackager
             AddCsv("identite.csv", Identity(patient));
             AddCsv("antecedents-medicaux.csv", MedicalHistory(patient));
             AddCsv("antecedents-familiaux.csv", FamilyHistory(patient));
-            AddCsv("rendez-vous.csv", Appointments(appointments));
-            AddCsv("fiches-de-soins.csv", DentalRecords(dentalRecords));
+            var names = practitionerNames ?? new Dictionary<Guid, string>();
+            AddCsv("rendez-vous.csv", Appointments(appointments, names));
+            AddCsv("fiches-de-soins.csv", DentalRecords(dentalRecords, names));
             AddCsv("odontogramme.csv", Odontogram(toothStates));
             AddCsv("documents.csv", Documents(documents));
             AddCsv("fichiers.csv", FileManifest(files, enclosed, unreadable));
@@ -205,7 +207,14 @@ public static class PatientDossierPackager
         return table;
     }
 
-    private static CsvTable Appointments(IReadOnlyList<Appointment> appointments)
+    /// <summary>
+    /// The practitioner's name from their record, by id — a booking never fills <c>Appointment.DoctorName</c>, so
+    /// reading that snapshot left the column blank on every RDV (cabinet de groupe A7). The snapshot is the fallback.
+    /// </summary>
+    private static string? PractitionerName(Guid? doctorId, string? snapshot, IReadOnlyDictionary<Guid, string> names) =>
+        doctorId is { } id && names.TryGetValue(id, out var name) ? name : snapshot;
+
+    private static CsvTable Appointments(IReadOnlyList<Appointment> appointments, IReadOnlyDictionary<Guid, string> names)
     {
         var table = CsvTable.Create("Date et heure", "Praticien", "Actes prévus", "Statut", "Notes");
 
@@ -213,7 +222,7 @@ public static class PatientDossierPackager
         {
             table.Row(
                 CsvCell.Moment(a.AppointmentDateTime),
-                CsvCell.Text(a.DoctorName),
+                CsvCell.Text(PractitionerName(a.DoctorId, a.DoctorName, names)),
                 CsvCell.Text(string.Join(" + ", a.Procedures.OrderBy(p => p.SequenceNumber).Select(p => p.ProcedureName))),
                 CsvCell.Text(Appointment.FrenchLabel(a.Status)),
                 CsvCell.Text(a.Notes));
@@ -222,10 +231,10 @@ public static class PatientDossierPackager
         return table;
     }
 
-    private static CsvTable DentalRecords(IReadOnlyList<DentalRecord> records)
+    private static CsvTable DentalRecords(IReadOnlyList<DentalRecord> records, IReadOnlyDictionary<Guid, string> names)
     {
         var table = CsvTable.Create(
-            "Date", "Acte", "Dents", "Faces", "État résultant", "Coût", "Notes");
+            "Date", "Praticien", "Acte", "Dents", "Faces", "État résultant", "Coût", "Notes");
 
         foreach (var record in records.OrderBy(r => r.InterventionDate))
         {
@@ -233,6 +242,7 @@ public static class PatientDossierPackager
             {
                 table.Row(
                     CsvCell.CalendarDay(record.InterventionDate),
+                    CsvCell.Text(PractitionerName(record.DoctorId, null, names)),
                     CsvCell.Text(record.ProcedureType), CsvCell.Text(null), CsvCell.Text(null),
                     CsvCell.Text(null), CsvCell.Money(record.Cost),
                     CsvCell.Text(string.Join(" · ", record.Notes)));
@@ -243,6 +253,7 @@ public static class PatientDossierPackager
             {
                 table.Row(
                     CsvCell.CalendarDay(record.InterventionDate),
+                    CsvCell.Text(PractitionerName(record.DoctorId, null, names)),
                     CsvCell.Text(act.ProcedureName),
                     CsvCell.Text(string.Join(", ", act.ToothNumbers)),
                     CsvCell.Text(act.Surfaces),

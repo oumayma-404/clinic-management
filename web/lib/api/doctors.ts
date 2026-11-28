@@ -16,6 +16,19 @@ export interface UpdateMyDoctorProfileInput {
   version?: number;
 }
 
+/** The colour a dentist wears on the agenda after a change. */
+export interface DoctorAgendaColorDto {
+  doctorId: string;
+  agendaColorHex: string;
+  isAutomatic: boolean;
+}
+
+/** The server's refusal codes for an agenda colour — branched on, never on the sentence. */
+export const AgendaColorCode = {
+  Taken: 'agenda_color_taken',
+  OffPalette: 'agenda_color_off_palette',
+} as const;
+
 /** A practitioner's congé: clinic-local days `YYYY-MM-DD`, both ends inclusive. */
 export interface DoctorLeaveDto {
   id: string;
@@ -59,6 +72,16 @@ function doctorProfileForm(input: UpdateMyDoctorProfileInput): FormData {
 export const doctorsApi = {
   // FR-2.5 / FR-3.1: the logged-in practitioner's own document identity.
   getMyProfile: async (): Promise<DoctorProfileDto> => apiGet<DoctorProfileDto>('/doctors/me'),
+
+  /** The colours a dentist may wear on the agenda, in default order — served, so the browser keeps no copy. */
+  agendaColors: async (): Promise<string[]> => apiGet<string[]>('/doctors/agenda-colors'),
+
+  /**
+   * A dentist's agenda colour; `null` = back to automatic. Its own door — never the roster save, which replaces the
+   * whole list. Refusals carry `agenda_color_taken` / `agenda_color_off_palette`.
+   */
+  setAgendaColor: async (doctorId: string, colorHex: string | null): Promise<DoctorAgendaColorDto> =>
+    apiPut<DoctorAgendaColorDto>(`/doctors/${doctorId}/agenda-color`, { colorHex }),
 
   // Per-dentist working hours (AC-3.3). Empty list = no override (clinic-wide hours apply).
   getWorkingHours: async (doctorId: string): Promise<WorkingDay[]> =>

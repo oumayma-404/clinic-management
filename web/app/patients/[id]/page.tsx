@@ -136,6 +136,7 @@ import { isImageFile, isPreviewableFile } from "@/components/patients/files/file
 import { useUploadPolicy } from "@/lib/hooks/use-upload-policy"
 import { useVault } from "@/lib/hooks/use-vault"
 import { replaceUrl } from "@/lib/history"
+import { NO_DENTIST_HEX, useAppointmentHue } from "@/lib/agenda/appointment-hue"
 
 const calculateAge = (dob: string | null | undefined) => {
   if (!dob) return null
@@ -705,6 +706,8 @@ export default function PatientDetailsPage() {
   const params = useParams()
   const router = useRouter()
   const patientId = params.id as string
+  /** The visits list paints each RDV as the agenda does (`appointment-hue.ts`). */
+  const hue = useAppointmentHue()
   const [patient, setPatient] = useState<PatientDto | null>(null)
   const [appointments, setAppointments] = useState<AppointmentDto[]>([])
   const [medicalHistoryEntries, setMedicalHistoryEntries] = useState<PatientMedicalHistoryDto[]>([])
@@ -3300,7 +3303,7 @@ procedureTypeId: it.procedureTypeId ?? null,
                       accent={(appointment) =>
                         appointmentVisitState(appointment).isCanceled
                           ? undefined
-                          : appointment.procedureColorHex || undefined
+                          : hue.hueOf(appointment) ?? undefined
                       }
                       muted={(appointment) => appointmentVisitState(appointment).isCanceled}
                       status={(appointment) => (
@@ -3369,18 +3372,10 @@ procedureTypeId: it.procedureTypeId ?? null,
                             const { durationMinutes, canRecordVisit, isCanceled } =
                               appointmentVisitState(appointment, ficheForVisit(appointment.id) != null)
 
-                            // Determine row color based on status and procedure type
-                            const rowColor = isCanceled
-                              ? "bg-muted/50" 
-                              : appointment.procedureColorHex 
-                                ? undefined 
-                                : "bg-background"
-                                
-                            const borderColor = isCanceled 
-                              ? undefined 
-                              : appointment.procedureColorHex 
-                                ? appointment.procedureColorHex 
-                                : undefined
+                            // The row's edge is the RDV's colour (`appointment-hue.ts`): the dentist's at 2+ dentists.
+                            const visitHue = isCanceled ? null : hue.hueOf(appointment)
+                            const rowColor = isCanceled ? "bg-muted/50" : visitHue ? undefined : "bg-background"
+                            const borderColor = visitHue ?? undefined
                                 
                             return (
                               <TableRow 
@@ -3393,13 +3388,13 @@ procedureTypeId: it.procedureTypeId ?? null,
                                 </TableCell>
                                 <TableCell>
                                   {/* A visit can be several acts; the shared summary joins them
-                                      (« Détartrage + Obturation ») and the dot keeps the lead act's colour,
-                                      which is what the row's own left border already uses. */}
+                                      (« Détartrage + Obturation ») and the dot repeats the row's own left
+                                      border, whichever colour that is. */}
                                   {historyActs(appointment) ? (
                                     <div className="flex items-center gap-2">
                                       <div
                                         className="h-3 w-3 rounded-full shrink-0"
-                                        style={{ backgroundColor: appointment.procedureColorHex || "#6C757D" }}
+                                        style={{ backgroundColor: hue.hueOf(appointment) ?? NO_DENTIST_HEX }}
                                       />
                                       <span>{historyActs(appointment)}</span>
                                     </div>

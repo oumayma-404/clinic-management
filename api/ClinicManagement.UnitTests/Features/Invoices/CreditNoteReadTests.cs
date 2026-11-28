@@ -205,7 +205,7 @@ public class CreditNoteReadTests
             .ReturnsAsync((new[] { invoice }).AsPage());
         _invoices.Setup(r => r.GetCollectedBetweenAsync(ClinicId, from, to, It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(600m);
-        _creditNotes.Setup(r => r.GetRefundedBetweenAsync(ClinicId, from, to, It.IsAny<CancellationToken>()))
+        _creditNotes.Setup(r => r.GetRefundedBetweenAsync(ClinicId, from, to, It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(250m);
 
         var handler = new GetInvoiceRevenueQueryHandler(

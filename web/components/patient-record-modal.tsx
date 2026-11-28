@@ -26,6 +26,8 @@ import { DiscardChangesDialog } from "@/components/ui/discard-changes-dialog"
 import { Trash2, Plus, Stethoscope, ChevronDown, ChevronRight } from "lucide-react"
 import { PatientAlertPanel } from "@/components/patient/patient-alert-panel"
 import { dentalRecordsApi } from "@/lib/api/dental-records"
+import { useDoctors } from "@/lib/hooks/use-doctors"
+import { PractitionerSelect, isGroupPractice } from "@/components/practitioner-select"
 import { useMedications, useProcedureTypes } from "@/lib/hooks/use-catalogues"
 import { odontogramApi } from "@/lib/api/odontogram"
 import { useToothDragSelect } from "@/components/tooth-drag-select"
@@ -386,6 +388,11 @@ export function PatientRecordModal({
    */
   const [interventionDate, setInterventionDate] = useState(todayLocalIso())
   /**
+   * Cabinet de groupe A2 — who did this séance. Null = nobody picked, so the control shows the dentist the save
+   * will name (the fiche's own › the RDV's › the signed-in dentist › the only one), derived on render.
+   */
+  const [chosenDoctorId, setChosenDoctorId] = useState<string | null>(null)
+  /**
    * Which dentition the chart displays — **seeded, then the user's**.
    *
    * <p>Three states, and the distinction between them is the whole fix. It began as a local Adulte/Enfant switch
@@ -534,6 +541,17 @@ export function PatientRecordModal({
   const stored = baseRecord && record && baseRecord.id === record.id ? baseRecord : record
   const storedPrescriptionId = stored?.prescriptionDocumentId
   const storedExamensId = stored?.examensDocumentId
+  const { doctors, allDoctors, currentUserDoctor } = useDoctors()
+  /** Cabinet de groupe: the « Praticien » control exists, and the save names a dentist, only at 2+ active ones. */
+  const groupPractice = isGroupPractice(doctors)
+  const isActiveDoctor = (id: string | null | undefined) => Boolean(id && doctors.some((d) => d.id === id))
+  const seededDoctorId =
+    stored?.doctorId
+    ?? (isActiveDoctor(appointment?.doctorId) ? appointment?.doctorId : null)
+    ?? (isActiveDoctor(currentUserDoctor?.id) ? currentUserDoctor?.id : null)
+    ?? (doctors.length === 1 ? doctors[0].id : null)
+    ?? ""
+  const effectiveDoctorId = chosenDoctorId ?? seededDoctorId
   // Dropped on close, so a reopened fiche never starts from the copy an earlier session merged against.
   useEffect(() => {
     if (open) return
@@ -893,6 +911,7 @@ export function PatientRecordModal({
   useEffect(() => {
     if (!open) return
     setPatientName(initialPatientName)
+    setChosenDoctorId(null)
     setLinkedPlanItemId(NO_PLAN_ITEM)
     setHeldPlanItemId(null)
     setChosenStepId(null)
@@ -2119,6 +2138,9 @@ export function PatientRecordModal({
           : [],
         // Only carried on create — links the new record to the appointment it documents (closes the prompt).
         appointmentId: appointmentId ?? null,
+        // Cabinet de groupe A2 — sent only where there is a choice (undefined is dropped from the JSON). Absent, an
+        // update keeps the fiche's dentist and a creation resolves it from the visit, exactly as before.
+        doctorId: groupPractice && effectiveDoctorId ? effectiveDoctorId : undefined,
         // « Terminer la séance ». Otherwise the server decides by the clock (`FicheVisitCompletion`).
         finishSeance: mode === "finish",
         /*
@@ -2422,6 +2444,22 @@ export function PatientRecordModal({
             <DialogTitle className="min-w-0 text-start">
               Fiche de soins{patientName ? ` · ${patientName}` : ""}
             </DialogTitle>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {/* Cabinet de groupe A2 — who did the séance; a correction re-issues its ordonnance and its note. */}
+              {groupPractice && (
+                <PractitionerSelect
+                  id="record-doctor"
+                  label="Praticien de la séance"
+                  hideLabel
+                  value={effectiveDoctorId}
+                  onChange={setChosenDoctorId}
+                  allDoctors={allDoctors}
+                  keepId={stored?.doctorId}
+                  disabled={loading}
+                  placeholder="Praticien"
+                  className="w-44 max-w-full space-y-0"
+                />
+              )}
             <div className="flex shrink-0 items-center">
               <Label htmlFor="date" className="sr-only">
                 Date de la séance
@@ -2434,6 +2472,7 @@ export function PatientRecordModal({
                 onChange={(e) => setInterventionDate(e.target.value)}
                 disabled={loading}
               />
+            </div>
             </div>
           </div>
           <DialogDescription className="sr-only">
@@ -2987,7 +3026,9 @@ export function PatientRecordModal({
                     // Served on the DTO precisely so the aperçu is issued in the same practitioner's name as
                     // the document the save will emit. Absent on a new fiche, where the server attributes it
                     // to the caller — which is what it will do on the save too.
-                    doctorId: stored?.doctorId ?? undefined,
+                    doctorId: (groupPractice ? effectiveDoctorId : stored?.doctorId) || undefined,
+                    // The save resolves the visit's dentist when nobody is named; the aperçu must too (A3).
+                    appointmentId: stored?.appointmentId ?? appointmentId ?? undefined,
                     interventionDate,
                     lines: prescriptionLines,
                   })
