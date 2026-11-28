@@ -66,6 +66,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
 import { useSession } from "@/lib/auth/session"
+import { isClinicMember } from "@/lib/auth/can"
 import { patientsApi } from "@/lib/api/patients"
 import { appointmentsApi } from "@/lib/api/appointments"
 import { patientMedicalHistoryApi } from "@/lib/api/patient-medical-history"
@@ -1211,16 +1212,9 @@ export default function PatientDetailsPage() {
 
   const [planSeeds, setPlanSeeds] = useState<TreatmentPlanSeedLine[]>([])
   const [seededPlanOpen, setSeededPlanOpen] = useState(false)
-  // Both delete endpoints are AdminOrDoctor (A-12). Offer the action only to those roles so a secretary is
-  // never sent into a guaranteed 403 — the same rationale procedure-types-table.tsx documents for its writes.
-  //
-  // ⚠️ This is now the **only** role gate on this page, and that is deliberate rather than an oversight: the five
-  // clinical controllers behind these tabs moved to `AnyClinicRole` (reading and recording the patient's file is
-  // reception's job in a Tunisian cabinet), while deleting from it stayed `AdminOrDoctor`. So « Modifier »,
-  // « Dossier médical », the odontogramme and the antécédents are open on purpose — only destruction is not.
+  // Deleting from the record is open to every clinic role, the secretary included (owner's call, 2026-11-28).
   const { user: sessionUser } = useSession()
-  const canDeleteClinicalRecords =
-    sessionUser?.role === "admin" || sessionUser?.role === "doctor" || sessionUser?.role === "manager"
+  const canDeleteClinicalRecords = isClinicMember(sessionUser?.role)
 
   // Real-time: when any client of this clinic edits this patient's record, appointments, or files, the
   // server signals the resource and we re-run the loader below (bump refreshKey). Additive (AC-5).

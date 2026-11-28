@@ -1,5 +1,5 @@
 "use client"
-import { runsTheClinic } from "@/lib/auth/can"
+import { isClinicMember } from "@/lib/auth/can"
 
 import { useCallback, useEffect, useState } from "react"
 import { AppShell } from "@/components/app-shell"
@@ -120,7 +120,7 @@ export default function StockPage() {
             left alone for months. Bumping `refreshKey` on save is what makes the « expire bientôt » column and
             the header counts re-read against the new window immediately (AC-20). */}
         <StockExpirySettingsCard
-          isAdmin={runsTheClinic(user?.role)}
+          isAdmin={isClinicMember(user?.role)}
           onChanged={() => setRefreshKey((k) => k + 1)}
         />
 

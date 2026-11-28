@@ -30,6 +30,11 @@ export function canReverseFinancials(role: string | null | undefined): boolean {
   return role === "admin" || role === "doctor" || role === "manager"
 }
 
+/** Any clinic role: the devis, the patient record, the patients and the catalogues (owner's call, 2026-11-28). */
+export function isClinicMember(role: string | null | undefined): boolean {
+  return role === "admin" || role === "doctor" || role === "secretary" || role === "manager"
+}
+
 /** May change any practitioner's congé — a doctor only their own (the server's rule in `DoctorLeaveRules`). */
 export function canEditAnyLeave(role: string | null | undefined): boolean {
   return role === "admin" || role === "secretary" || role === "manager"
