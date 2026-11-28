@@ -55,7 +55,6 @@ public class TreatmentPlansControllerAuthorizationTests
         nameof(TreatmentPlansController.ReassignPatient),
         nameof(TreatmentPlansController.SetPlanDoctor),
         nameof(TreatmentPlansController.CancelPlan),
-        nameof(TreatmentPlansController.AmendPlan),
         nameof(TreatmentPlansController.ReviseInstallments),
         // « Arrêter le traitement » / « Reprendre le traitement ». Both alter the plan itself — stopping parks
         // the unstarted acts, re-spreads the échéancier onto the surviving total and closes the devis, and
@@ -111,10 +110,8 @@ public class TreatmentPlansControllerAuthorizationTests
         // billing arithmetic behind the front desk.
         nameof(TreatmentPlansController.ContinueRecordedAct),
         // Phase 4's capabilities. Each one alters what a numbered document says or what the patient owes on it:
-        //   SetItemDiscount — a remise moves `TotalPlanned` and re-spreads the échéancier
         //   DuplicatePlan   — authors a new proposal (un-numbered, so it claims nothing, but it IS authorship)
         //   RelinkSeance    — re-states which act a recorded séance evidences
-        nameof(TreatmentPlansController.SetItemDiscount),
         nameof(TreatmentPlansController.DuplicatePlan),
         nameof(TreatmentPlansController.RelinkSeance),
     };
@@ -175,6 +172,9 @@ public class TreatmentPlansControllerAuthorizationTests
         // Its undo, when the booking that minted the plan was never created. The command itself accepts only a
         // plan minutes old with no visit and no money, so it cannot reach a colleague's devis.
         nameof(TreatmentPlansController.DiscardBookingPlan),
+        // Owner's call, 2026-11-28: the secretary edits the price and the remise of an act on a treatment.
+        nameof(TreatmentPlansController.AmendPlan),
+        nameof(TreatmentPlansController.SetItemDiscount),
     };
 
     [Theory]

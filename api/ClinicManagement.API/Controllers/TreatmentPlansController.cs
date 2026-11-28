@@ -399,12 +399,9 @@ public class TreatmentPlansController : ApiControllerBase
 
     /// <summary>
     /// Amend an accepted devis: add, edit and remove acts, retitle it and revise the échéancier in one call.
-    /// `AdminOrDoctor` —
-    /// this alters what the patient owes on a numbered document, the same class as cancelling an issued
-    /// invoice or issuing an avoir. Enforcement is controller-only, deliberately, as for that whole class.
+    /// Every clinic role, reception included (owner's call, 2026-11-28: the secretary edits act prices).
     /// </summary>
     [HttpPost("{id:guid}/amend")]
-    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
     public async Task<ActionResult<TreatmentPlanDto>> AmendPlan(Guid id, [FromBody] AmendTreatmentPlanCommand command)
     {
         command.Id = id;
@@ -640,12 +637,8 @@ public class TreatmentPlansController : ApiControllerBase
         return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
     }
 
-    /// <summary>
-    /// Give (or clear, with 0) the remise on one act (S2). AdminOrDoctor, like every other operation that moves
-    /// what a numbered document claims.
-    /// </summary>
+    /// <summary>Give (or clear, with 0) the remise on one act (S2). Every clinic role, like the price edit beside it.</summary>
     [HttpPut("{id:guid}/items/{itemId:guid}/discount")]
-    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
     public async Task<ActionResult<TreatmentPlanDto>> SetItemDiscount(
         Guid id, Guid itemId, [FromBody] SetTreatmentPlanItemDiscountCommand command)
     {
