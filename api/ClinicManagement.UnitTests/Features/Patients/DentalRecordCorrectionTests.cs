@@ -243,10 +243,9 @@ public class DentalRecordCorrectionTests
 
     // ── the correction ────────────────────────────────────────────────────────────────────────────────
 
-    // [seance-au-fauteuil] A correction cancels every payment on the note, the secretary's included — the note's
-    // own « Corriger » is AdminOrDoctor, and the fiche (open to reception) must not be a way around it.
+    // Owner's call, 2026-11-28: the secretary corrects a paid note from the fiche like a dentist.
     [Fact]
-    public async Task A_Secretary_Cannot_Correct_The_Note_From_The_Fiche()
+    public async Task A_Secretary_Can_Correct_The_Note_From_The_Fiche()
     {
         var h = new Harness();
         h.Context.Setup(c => c.GetUserRole()).Returns(User.RoleSecretary);
@@ -255,11 +254,8 @@ public class DentalRecordCorrectionTests
         var result = await h.Handler().Handle(
             h.Command(cost: 150m, paid: 150m, correctionReason: "Erreur de tarif"), CancellationToken.None);
 
-        Assert.True(result.IsFailure);
-        Assert.Equal(UpdateDentalRecordCommandHandler.CorrectionRequiresDoctorCode, result.Code);
-        Assert.Equal(InvoiceStatus.Paid, note.Status);
-        Assert.False(note.Payments.Single().IsVoided);
-        h.Uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        Assert.True(result.IsSuccess);
+        Assert.True(note.Payments.Single().IsVoided);
     }
 
     [Fact]

@@ -27,15 +27,17 @@ public class MedicationsControllerAuthorizationTests
         nameof(MedicationsController.GetMedications),
     };
 
+    // Owner's call, 2026-11-28: every clinic role edits the catalogue, so the writes inherit the class's AnyClinicRole.
     [Theory]
     [MemberData(nameof(AdminOnlyActionData))]
-    public void Write_Endpoints_Require_AdminOnly(string action) // [AC-3]
+    public void Write_Endpoints_Are_Open_To_Every_Clinic_Role(string action)
     {
         var method = typeof(MedicationsController).GetMethod(action)!;
         var authorize = method.GetCustomAttribute<AuthorizeAttribute>();
 
-        Assert.NotNull(authorize);
-        Assert.Equal(AuthorizationPolicies.AdminOrManager, authorize!.Policy);
+        Assert.True(authorize is null || string.IsNullOrEmpty(authorize.Policy));
+        Assert.Equal(AuthorizationPolicies.AnyClinicRole,
+            typeof(MedicationsController).GetCustomAttribute<AuthorizeAttribute>()!.Policy);
     }
 
     [Theory]

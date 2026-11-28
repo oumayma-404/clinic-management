@@ -1,5 +1,5 @@
 "use client"
-import { runsTheClinic } from "@/lib/auth/can"
+import { isClinicMember } from "@/lib/auth/can"
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
@@ -20,7 +20,7 @@ import { RealtimeResource } from "@/lib/realtime/clinic-hub"
 export default function MedicationsPage() {
   const { user, isLoading } = useSession()
   const router = useRouter()
-  const isAdmin = runsTheClinic(user?.role)
+  const canEdit = isClinicMember(user?.role)
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editingMedication, setEditingMedication] = useState<MedicationDto | null>(null)
@@ -48,10 +48,10 @@ export default function MedicationsPage() {
         re-declare `mx-auto max-w-7xl` inside. `width="none"` survives for the refusal card alone, whose
         `min-h-full` centring resolves against `<main>` and collapses under an auto-height wrapper.
       */}
-      <AppShell width={isAdmin ? "7xl" : "none"} gutter={isAdmin} contentClassName={isAdmin ? "space-y-6" : undefined}>
+      <AppShell width={canEdit ? "7xl" : "none"} gutter={canEdit} contentClassName={canEdit ? "space-y-6" : undefined}>
         {isLoading ? (
           <AppLoader />
-        ) : isAdmin ? (
+        ) : canEdit ? (
           <>
             {/* The route had no page title at all. No `zone` prop — derived from the route. */}
             <PageHeader

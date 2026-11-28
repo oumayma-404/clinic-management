@@ -375,7 +375,7 @@ export const treatmentPlansApi = {
   issueDevis: async (id: string, version?: number): Promise<TreatmentPlanDto> =>
     apiPost<TreatmentPlanDto>(`/treatment-plans/${id}/issue-devis`, { version }),
 
-  /** Add/edit/remove acts on an accepted devis (+ title, notes and the matching échéancier). AdminOrDoctor. */
+  /** Add/edit/remove acts on an accepted devis (+ title, notes and the matching échéancier). Every clinic role. */
   amend: async (id: string, data: AmendTreatmentPlanRequest): Promise<TreatmentPlanDto> =>
     apiPost<TreatmentPlanDto>(`/treatment-plans/${id}/amend`, data),
 

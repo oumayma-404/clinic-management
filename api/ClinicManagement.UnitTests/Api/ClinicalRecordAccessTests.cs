@@ -89,7 +89,7 @@ public class ClinicalRecordAccessTests
     /// <see cref="ClinicalRecordDeletionAuthorizationTests"/>; listed here so the drift guard below sees a
     /// complete classification of every action on these five controllers.
     /// </summary>
-    private static readonly (Type Controller, string Action)[] AdminOrDoctorActions =
+    private static readonly (Type Controller, string Action)[] DeleteActions =
     {
         (typeof(DentalRecordsController), nameof(DentalRecordsController.DeleteDentalRecord)),
         // ⚠️ The preview is gated like the verb it previews, not like a read. It names what a deletion would
@@ -123,12 +123,12 @@ public class ClinicalRecordAccessTests
     }
 
     [Fact]
-    public void Deleting_From_The_Clinical_Record_Requires_AdminDoctorOrManager()
+    public void Deleting_From_The_Clinical_Record_Admits_Every_Clinic_Role() // owner's call, 2026-11-28
     {
-        foreach (var (controller, action) in AdminOrDoctorActions)
+        foreach (var (controller, action) in DeleteActions)
         {
             Assert.Equal(
-                AuthorizationPolicies.AdminDoctorOrManager,
+                AuthorizationPolicies.AnyClinicRole,
                 EffectivePolicy(controller, action));
         }
     }
@@ -161,7 +161,7 @@ public class ClinicalRecordAccessTests
     [Fact]
     public void Every_Action_Of_These_Controllers_Is_Classified_By_This_Test()
     {
-        var classified = AnyClinicRoleActions.Concat(AdminOrDoctorActions)
+        var classified = AnyClinicRoleActions.Concat(DeleteActions)
             .Select(entry => $"{entry.Controller.Name}.{entry.Action}")
             .ToHashSet();
 

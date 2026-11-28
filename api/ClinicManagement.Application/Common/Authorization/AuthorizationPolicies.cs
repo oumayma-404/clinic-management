@@ -7,6 +7,10 @@ namespace ClinicManagement.Application.Common.Authorization;
 /// <summary>
 /// The product's whole authorization vocabulary — six clinic policies, each applied somewhere.
 ///
+/// <para>⚠️ <b>2026-11-28 (owner's call):</b> the secretary now does the devis work, deletes from the patient record,
+/// deletes / archives / merges / imports patients and edits the catalogues — those endpoints inherit
+/// <see cref="AnyClinicRole"/>. See <c>features/secretary-wider-access/notes.md</c>; the text below predates it.</para>
+///
 /// <para><b>« Gestionnaire » (<c>manager</c>, 2026-11-27, owner's call).</b> Runs the cabinet like an admin — team,
 /// settings, catalogues, backup, devis and patient money — but never sees the clinic-wide money SCREENS (tableau de
 /// bord, factures, caisse, chèques), the journal d'activité or « mode discret », and never creates or touches an
