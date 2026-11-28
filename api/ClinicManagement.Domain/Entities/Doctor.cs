@@ -41,6 +41,14 @@ public class Doctor : AggregateRoot<Guid>
     /// </summary>
     public bool WorksTwoChairs { get; private set; }
 
+    /// <summary>
+    /// The dentist's colour on the agenda of a cabinet de groupe (2+ active dentists), where a block's colour says
+    /// WHOSE visit it is rather than which act. One of <see cref="ValueObjects.ColorHex"/>'s palette, or null — and
+    /// null is the ordinary case: <c>DoctorAgendaColor</c> then gives one by order of arrival, so nothing is written
+    /// until somebody picks.
+    /// </summary>
+    public string? AgendaColorHex { get; private set; }
+
     // Navigation properties
     public Clinic Clinic { get; private set; } = null!;
 
@@ -82,6 +90,16 @@ public class Doctor : AggregateRoot<Guid>
     }
 
     /// <summary>Take the practitioner off the roster, keeping every record that names them (I3).</summary>
+    /// <summary>Sets (or, with null, clears back to the arrival-order default) the dentist's agenda colour.</summary>
+    public void SetAgendaColor(string? colorHex)
+    {
+        if (colorHex is not null && !ValueObjects.ColorHex.IsValid(colorHex))
+            throw new ArgumentException("Agenda colour must be one of the palette's colours", nameof(colorHex));
+
+        AgendaColorHex = colorHex?.ToUpperInvariant();
+        UpdatedAt = DateTime.UtcNow;
+    }
+
     public void Retire()
     {
         if (!IsActive) return;

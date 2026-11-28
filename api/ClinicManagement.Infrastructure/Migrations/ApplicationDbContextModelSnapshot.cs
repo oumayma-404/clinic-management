@@ -1947,6 +1947,10 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AgendaColorHex")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
                     b.Property<string>("CachetContentType")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -2750,6 +2754,9 @@ namespace ClinicManagement.Infrastructure.Migrations
 
                     b.Property<bool>("IsDraft")
                         .HasColumnType("boolean");
+
+                    b.Property<Guid?>("IssuingDoctorId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("PatientAge")
                         .HasMaxLength(20)
