@@ -738,6 +738,30 @@ export interface AppointmentProcedureDto {
   sequenceNumber: number;
 }
 
+/**
+ * One row of « À encaisser » (`seance-au-fauteuil`). `kind`: `Unbilled` (fiche saved, no note — « Facturer et
+ * encaisser »), `NoteBalance` (an issued note with money still owed — « Encaisser »), `DraftNote` (a draft note exists:
+ * it holds no money and no number, so « Encaisser » bills the FICHE and replaces it — `amountDue` is the fiche's, and
+ * `draftTotal` is what the draft held, stated in the dialog before the desk confirms).
+ */
+export interface SeanceToCollectDto {
+  appointmentId: string;
+  patientId: string;
+  patientName: string;
+  startUtc: string;
+  practitionerName?: string | null;
+  dentalRecordId: string;
+  kind: "Unbilled" | "NoteBalance" | "DraftNote" | "Treatment";
+  amountDue: number;
+  invoiceId?: string | null;
+  invoiceNumber?: string | null;
+  /** A `DraftNote` row: the total the draft held. */
+  draftTotal?: number | null;
+  /** The devis a `Treatment` row collects on — an échéance of it is due now. */
+  treatmentPlanId?: string | null;
+  treatmentPlanNumber?: string | null;
+}
+
 export interface AppointmentDto {
   /**
    * Optimistic-concurrency token (PostgreSQL `xmin`). Send it back on the matching update so the save is
@@ -781,14 +805,19 @@ export interface AppointmentDto {
    */
   treatmentPlanItemId?: string | null;
   /**
-   * The note d'honoraires raised against this visit, if any (AC-P6.13). Null = not billed yet, which is what
-   * « Facturer cette consultation » keys off. A cancelled invoice does not count as billing the visit.
+   * The note d'honoraires raised against this visit, if any (AC-P6.13). Null = not billed yet. A cancelled invoice
+   * does not count as billing the visit.
    */
   invoiceId?: string | null;
   /** The billing invoice's number, or null while it is still a draft (a draft consumes no number). */
   invoiceNumber?: string | null;
   /** « Retard » — minutes the patient arrived after the booked start; null/absent when nobody recorded one. */
   lateArrivalMinutes?: number | null;
+  /**
+   * The visit on the « Salle d'attente » board (`salle-attente`): its lane and its presence times. Absent on a
+   * server that predates the feature, which reads exactly as « nobody marked this visit arrived ».
+   */
+  waitingRoom?: AppointmentWaitingRoomDto | null;
   /** True when the appointment is reflected in Google Calendar (derived server-side from the event id). */
   isSyncedToGoogle: boolean;
 }
@@ -938,6 +967,15 @@ export interface PatientDto {
    * On update: omit to leave unchanged, send `""` to clear.
    */
   referredBy?: string | null;
+  /** « Profession ». Free text; on update omit to leave unchanged, `""` to clear. */
+  occupation?: string | null;
+  /**
+   * « Situation familiale ». The stored value IS the French word (« Marié(e) ») — the form offers
+   * `MARITAL_STATUS_OPTIONS`, and an imported word outside them is kept and shown as written.
+   */
+  maritalStatus?: string | null;
+  /** « Pays d'origine » — nationality, deliberately not `address.country` (where the patient lives). */
+  countryOfOrigin?: string | null;
   /**
    * Whether the patient agreed to automated SMS/WhatsApp reminders.
    *
@@ -1382,6 +1420,12 @@ export interface DentalRecordDto {
    */
   collectedOnTreatment?: number | null;
   /**
+   * What the séance's note has collected for this fiche — the chair's « Payé » and the desk's payments alike. Null
+   * when no issued note bills it. « Payé » reopens on this figure (`seance-au-fauteuil`): the desk's money is never
+   * written back onto the fiche.
+   */
+  collectedOnNote?: number | null;
+  /**
    * The devis act's own **id**, so a reopened fiche can re-establish « Acte planifié ».
    *
    * ⚠️ Without it an edited fiche of a devis-carried act read as un-carried — no « Suivi comme traitement »
@@ -1434,6 +1478,12 @@ export interface DentalRecordDto {
    * ids, and both doors have to be offered. See `DocumentTypes.Examens`.
    */
   examensDocumentId?: string | null;
+  /**
+   * The two ordonnances' versions after the save that returned this fiche (0 = none, or not from a save). A fiche
+   * kept open after « Enregistrer » sends them back on its next save, so it never 409s against its own last save.
+   */
+  prescriptionDocumentVersion?: number;
+  examensDocumentVersion?: number;
 
   /**
    * Row-sized labels of the examens requested. Served, for `prescriptionSummary`'s reasons.
@@ -2474,4 +2524,128 @@ export interface PatientFileAnnotationDto {
   label: string
   createdAt: string
   createdBy?: string | null
+}
+
+// ── Salle d'attente (`salle-attente`) ───────────────────────────────────────────────────────────────────────────
+
+/** A lane of the board. `Left` is « Parti sans être vu », shown under « Terminé ». */
+export type WaitingRoomLane = 'None' | 'Upcoming' | 'Waiting' | 'InChair' | 'Done' | 'Left';
+
+/** Where a visit sits on the board, as `AppointmentDto.waitingRoom` carries it. */
+export interface AppointmentWaitingRoomDto {
+  lane: WaitingRoomLane;
+  arrivedAtUtc?: string | null;
+  calledInAtUtc?: string | null;
+  leftChairAtUtc?: string | null;
+  isWalkIn: boolean;
+  /** The booked start while the RDV shows the real chair time (round 2, Q1) — the agenda prints « prévu 10:00 ». */
+  plannedStartUtc?: string | null;
+  plannedDurationMinutes?: number | null;
+}
+
+export interface WaitingRoomDentistDto {
+  doctorId: string;
+  name: string;
+  /** On congé today: no « quel praticien ? » offers him (round 2, C10). */
+  absentToday?: boolean;
+  /** « 2 fauteuils » (round 2, Q3): « Patient suivant » ends nobody. */
+  worksTwoChairs?: boolean;
+}
+
+/** Why a visit's dentist cannot see him today: on congé, or no longer in the team (round 2, C10). */
+export type WaitingRoomDoctorUnavailable = 'OnLeave' | 'NotInTeam';
+
+/** One visit on the board. */
+export interface WaitingRoomVisitDto {
+  appointmentId: string;
+  patientId: string;
+  patientName: string;
+  /** The patient's number as recorded — « Qui arrive ? » finds today's RDV by phone too (round 2, C5). */
+  patientPhone?: string | null;
+  doctorId?: string | null;
+  doctorName?: string | null;
+  /** Set when this visit's dentist cannot see him today (round 2, C10). */
+  doctorUnavailable?: WaitingRoomDoctorUnavailable | null;
+  /** The chair this visit belongs to: its dentist, or the only one when it names none. */
+  chairDoctorId?: string | null;
+  appointmentDateTime: string;
+  durationMinutes: number;
+  lane: WaitingRoomLane;
+  status: string;
+  isWalkIn: boolean;
+  arrivedAtUtc?: string | null;
+  calledInAtUtc?: string | null;
+  leftChairAtUtc?: string | null;
+  /** When a « parti sans être vu » left. */
+  leftAtUtc?: string | null;
+  /** « Passer en premier » (round 2, E2): set while he goes before the queue. */
+  urgentAtUtc?: string | null;
+  /** « Pas là » (round 2, E1): when he was called and was not there; cleared at his next call. */
+  callSkippedAtUtc?: string | null;
+  /** The acts booked, joined — « Détartrage + Composite ». */
+  acts?: string | null;
+  /** 1-based place in the queue (waiting lane only). */
+  position?: number | null;
+}
+
+/** Today's board. The waiting lane comes ordered — the browser never re-sorts it. */
+export interface WaitingRoomDto {
+  /** What every wait timer counts from: cabinet PCs drift, so the browser offsets its clock by this. */
+  serverNowUtc: string;
+  dentists: WaitingRoomDentistDto[];
+  callerDoctorId?: string | null;
+  canCallNext: boolean;
+  /**
+   * « Attente moyenne » (round 2, Q2): arrival → called in, whole minutes, over today's patients already called in.
+   * Null when nobody has been called in with both times known. Never recomputed in the browser.
+   */
+  averageWaitMinutes?: number | null;
+  upcoming: WaitingRoomVisitDto[];
+  waiting: WaitingRoomVisitDto[];
+  inChair: WaitingRoomVisitDto[];
+  done: WaitingRoomVisitDto[];
+}
+
+/**
+ * A visit's board state at one instant — the unit an « Annuler » restores, and (as `after`) what it checks first.
+ * Opaque to the browser: sent back exactly as received.
+ */
+export interface WaitingRoomSnapshotDto {
+  appointmentId: string;
+  lane: WaitingRoomLane;
+  arrivedAtUtc?: string | null;
+  calledInAtUtc?: string | null;
+  leftChairAtUtc?: string | null;
+  leftUnseenAtUtc?: string | null;
+  urgentAtUtc?: string | null;
+  callSkippedAtUtc?: string | null;
+  doctorId?: string | null;
+  appointmentDateTime: string;
+  durationMinutes: number;
+  plannedStartUtc?: string | null;
+  plannedDurationMinutes?: number | null;
+  bookedWithOverlap: boolean;
+}
+
+/** A patient's next RDV on another day — « Le recevoir aujourd'hui » (round 2, C6). */
+export interface WaitingRoomOtherDayVisitDto {
+  patientId: string;
+  appointmentId: string;
+  appointmentDateTime: string;
+  doctorName?: string | null;
+  acts?: string | null;
+}
+
+/** What a board action did — posted back unchanged by its « Annuler ». */
+export interface WaitingRoomChangeDto {
+  changed: boolean;
+  before: WaitingRoomSnapshotDto[];
+  /** Every visit as the action left it: « Annuler » is refused when one has moved since (round 2, C9). */
+  after: WaitingRoomSnapshotDto[];
+  removeWalkInIds: string[];
+  appointmentId?: string | null;
+  patientName?: string | null;
+  lane?: WaitingRoomLane | null;
+  /** A « Sans RDV » that found the patient's RDV of the day and marked it arrived instead. */
+  usedTodaysAppointment: boolean;
 }

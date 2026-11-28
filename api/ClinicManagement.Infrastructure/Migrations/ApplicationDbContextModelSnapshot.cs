@@ -30,11 +30,20 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<DateTime>("AppointmentDateTime")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("ArrivedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("BookedWithOverlap")
                         .HasColumnType("boolean");
 
                     b.Property<Guid?>("CalendarImportRunId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CallSkippedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("CalledInAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("CancellationReason")
                         .HasMaxLength(500)
@@ -70,8 +79,17 @@ namespace ClinicManagement.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<bool>("IsWalkIn")
+                        .HasColumnType("boolean");
+
                     b.Property<int?>("LateArrivalMinutes")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("LeftChairAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LeftUnseenAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Notes")
                         .HasColumnType("text");
@@ -89,6 +107,12 @@ namespace ClinicManagement.Infrastructure.Migrations
 
                     b.Property<Guid?>("PatientId")
                         .HasColumnType("uuid");
+
+                    b.Property<long?>("PlannedDuration")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("PlannedStartUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ProcedureColorHex")
                         .HasMaxLength(7)
@@ -110,6 +134,9 @@ namespace ClinicManagement.Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("UrgentAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<uint>("Version")
@@ -1986,6 +2013,9 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<string>("WorkingHoursJson")
                         .HasColumnType("text");
 
+                    b.Property<bool>("WorksTwoChairs")
+                        .HasColumnType("boolean");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ClinicId");
@@ -3103,6 +3133,10 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<string>("ConsultationReason")
                         .HasColumnType("text");
 
+                    b.Property<string>("CountryOfOrigin")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -3145,6 +3179,10 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<DateTime?>("LastRecallContactedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("MaritalStatus")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.Property<string>("MedicalHistory")
                         .HasColumnType("text");
 
@@ -3153,6 +3191,10 @@ namespace ClinicManagement.Infrastructure.Migrations
 
                     b.Property<string>("Notes")
                         .HasColumnType("text");
+
+                    b.Property<string>("Occupation")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
 
                     b.Property<string>("RecallReason")
                         .HasMaxLength(100)
@@ -3460,6 +3502,55 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.HasIndex("PatientId");
 
                     b.ToTable("PatientFolders", (string)null);
+                });
+
+            modelBuilder.Entity("ClinicManagement.Domain.Entities.PatientLegacyHistoryEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClinicId");
+
+                    b.HasIndex("PatientId", "Date");
+
+                    b.ToTable("PatientLegacyHistoryEntries", (string)null);
                 });
 
             modelBuilder.Entity("ClinicManagement.Domain.Entities.PatientMedicalHistory", b =>
@@ -6542,6 +6633,15 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Navigation("ParentFolder");
 
                     b.Navigation("Patient");
+                });
+
+            modelBuilder.Entity("ClinicManagement.Domain.Entities.PatientLegacyHistoryEntry", b =>
+                {
+                    b.HasOne("ClinicManagement.Domain.Entities.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ClinicManagement.Domain.Entities.PatientMedicalHistory", b =>

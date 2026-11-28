@@ -1,4 +1,5 @@
 "use client"
+import { runsTheClinic } from "@/lib/auth/can"
 
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
@@ -23,6 +24,7 @@ import { LoadFailureNotice } from "@/components/ui/load-failure"
 import { NotificationPanel } from "@/components/notification-panel"
 import { StaffChatLauncher } from "@/components/staff-chat/staff-chat-launcher"
 import { HelpMenu } from "@/components/help-menu"
+import { NextPatientPill } from "@/components/waiting-room/next-patient-pill"
 import { BorneLink } from "@/components/team/borne-link"
 import { ClockChip } from "@/components/team/clock-chip"
 import { useClockStatus } from "@/components/team/clock-in-gate"
@@ -41,6 +43,7 @@ import { Bell, Search, LogOut, KeyRound, Loader2, UserCircle, Monitor, Sun, Moon
 import { useTheme } from "next-themes"
 import { useMediaQuery } from "@/lib/hooks/use-media-query"
 import { useUserStatus } from "@/lib/hooks/use-user-status"
+import { ficheHref } from "@/lib/visits/fiche-door"
 
 /** Paramètres → « Équipe », where the bornes and the schémas are set up. */
 const TEAM_SETTINGS_HREF = "/settings#equipe"
@@ -221,7 +224,7 @@ export function DashboardHeader() {
         return true
       case "AttendanceBorneInstalled":
         // The admin checks it in « Équipe »; for the device's owner the row says everything.
-        if (user?.role === "admin") router.push(TEAM_SETTINGS_HREF)
+        if (runsTheClinic(user?.role)) router.push(TEAM_SETTINGS_HREF)
         return true
       case "AttendanceBorneNotReceived":
       case "AttendanceSchemaBlocked":
@@ -252,7 +255,7 @@ export function DashboardHeader() {
           return // keep it pending rather than navigate to a dead page (mirrors the popup)
         }
         if (!patientId) return
-        router.push(`/patients/${patientId}?addRecord=1&appointmentId=${encodeURIComponent(appointmentId)}`)
+        router.push(ficheHref(patientId, appointmentId))
       })()
       return
     }
@@ -294,7 +297,7 @@ export function DashboardHeader() {
       router.push("/mes-presences")
     } else if (notification.targetKind === "StaffLeaveRequest") {
       // conges-secretaires — an admin decides on « Utilisateurs → Congés », a secretary reads her answer on « Congés ».
-      if (user?.role === "admin") {
+      if (runsTheClinic(user?.role)) {
         router.push(`/users?onglet=${USERS_LEAVE_TAB}`)
         window.dispatchEvent(new CustomEvent(USERS_LEAVE_TAB_EVENT))
       } else {
@@ -480,6 +483,8 @@ export function DashboardHeader() {
         <ClockChip onOpen={() => setClockOpen(true)} />
 
         {attendanceEnabled && <BorneLink variant="header" />}
+
+        <NextPatientPill />
 
         <HelpMenu />
 

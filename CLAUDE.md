@@ -119,7 +119,8 @@ clinic-management/
 │                                                       through « Mettre à jour » (features/android-in-app-update)
 │                                   deploy-hosted.yml = `workflow_dispatch` deploy to a VPS: build the three heavy
 │                                                       images → GHCR → ssh `pull` + `up -d --no-build` → /health →
-│                                                       verify-schema. Builds THROUGH compose, so `web`'s build args
+│                                                       verify-schema → prune unused images + week-old build cache
+│                                                       (never volumes). Builds THROUGH compose, so `web`'s build args
 │                                                       have one home. See deploy/README.md § Déploiement depuis GitHub
 ├── docker-compose.yml            postgres (5432) + minio (9000 API / 9001 console) — LOCAL DEV only
 └── *.md (root setup docs, see below)
@@ -219,7 +220,12 @@ how it was built, `notes.md` is what shipped.
   devis · un seul constructeur d'avenant pour le formulaire et l'édition en ligne
 - [`time-24h-clock`](features/time-24h-clock/notes.md) — L'heure se saisit et se lit sur 24 heures, partout — et `lang="fr"` n'y était pour rien
 - [`patient-form-density`](features/patient-form-density/notes.md) — La fiche patient tient sur onze lignes, et la denture en a trois
+- [`salle-attente`](features/salle-attente/notes.md) — « Arrivé », « Patient suivant » et la sonnerie à l'accueil :
+  l'état vit sur le RDV (3 heures + `IsWalkIn`), la colonne est dérivée, tout s'annule, l'encaissement libère le fauteuil
 - [`visit-closure-worklist`](features/visit-closure-worklist/notes.md) — A séance is not finished until three things are answered, and the app now asks
+- [`seance-au-fauteuil`](features/seance-au-fauteuil/notes.md) — La fiche se remplit pendant la séance et
+  l'ordonnance s'imprime sur place · « Enregistrer » ne termine pas le RDV · « Payé » part vide, l'accueil encaisse
+  depuis « À encaisser » · une séance = une note · « Corriger la note » reporte les paiements de l'accueil
 - [`post-visit-late-and-postpone`](features/post-visit-late-and-postpone/notes.md) — « Séance terminée » asks Plus tard · Reporter · Absent · Venu · a retard never moves the RDV nor grows the slot, it only pushes when the séance counts as over (`Appointment.ExpectedEnd`) · « Absent » can become « Terminé » · « Reporter » lists the practitioner's free times, computed by the save's own rules (`FreeSlotFinder`)
 - [`unfinished-act-continuation`](features/unfinished-act-continuation/notes.md) — Un acte peut être noté « non terminé », et ce qui reste apparaît quelque part · « Suites à planifier » n'est PAS une quatrième question de la clôture
 - [`calendar-import-revert`](features/calendar-import-revert/notes.md) — An import was a run, a run can be undone — and then the import was retired · A séance leaves the list without claiming anything about it
@@ -241,6 +247,12 @@ how it was built, `notes.md` is what shipped.
 - [`patient-multiple-phone-numbers`](features/patient-multiple-phone-numbers/notes.md) — Un numéro
   enregistré rouvre sur le pays que son auteur a choisi (et la moitié coûteuse : le save ORDINAIRE suivant
   était refusé) · Un patient porte plusieurs numéros, le principal reste le principal
+- [`patient-original-creation-date`](features/patient-original-creation-date/notes.md) — Un patient venu d'un
+  ancien logiciel garde la date d'ouverture de son dossier (« Inscrit le »), et n'est pas un « nouveau patient » du
+  mois de l'import · une règle, deux portes · midi à Tunis, jamais minuit
+- [`old-software-history`](features/old-software-history/notes.md) — Ce que l'ancien logiciel apporte a une
+  place : profession, situation familiale, pays d'origine (≠ adresse) sur la fiche, et un onglet « Ancien logiciel »
+  en lecture seule — jamais une fiche de soins
 - [`patient-file-uploads`](features/patient-file-uploads/notes.md) — What may be uploaded has one authority, and the browser is told rather than trusted
 - [`clinic-file-decoders`](features/clinic-file-decoders/notes.md) — A file you upload is a file you can look at: HEIC, TIFF and ZIP decode in the browser, and every hosted file finally carries a thumbnail
 - [`camera-photo-import`](features/camera-photo-import/notes.md) — Les photos de l'appareil sont rangées par l'agenda · l'application Windows garde l'original et le copie sur le disque d'archive · un quota par cabinet, visible et réglable dans la console
@@ -265,6 +277,7 @@ how it was built, `notes.md` is what shipped.
   agenda shows whose RDV is whose and remembers each person's dentist filter · one practitioner record per dentist
 
 - [`adoption-qa-i-access-control-and-audit`](features/adoption-qa-i-access-control-and-audit/notes.md) — Who may do what, and who did it · The patient AI summary is gone, and the claim that used to be here was false on both halves (I4)
+- [`gestionnaire-role`](features/gestionnaire-role/notes.md) — « Gestionnaire » : tout l'admin sauf le tableau de bord, Factures / Caisse / Chèques, le journal et le mode discret, et jamais un compte admin
 - [`money-discreet-mode`](features/money-discreet-mode/notes.md) — « Mode discret » : un clic masque l'argent du cabinet sur tous les postes, seul un code d'authentificateur le réaffiche
 - [`multi-tenant-cloud`](features/multi-tenant-cloud/notes.md) — Three deployment topologies, one capability per question (US-1 / Part A) · The hosted runtime can be watched, and it cannot race itself (US-6 / Part F) · Every blob knows whose it is (US-5 / Part E)
 - [`windows-desktop-app`](features/windows-desktop-app/notes.md) — Local-disk file storage (Phase 2) · Connectivity awareness (Phase 3, Local mode) · LAN hosting & security gates (Phase 4, Local mode) · Packaging, installers & manual backup (Phase 5, Local mode)
@@ -739,6 +752,13 @@ touching the area.
   navigation id — which is precisely how the handler came to blame `_config.BaseUrl` for failures that never
   addressed it. The test is now positive and narrow (the clinic app's own document, remembered from
   `NavigationStarting`), never a list of failures to forgive. See `desktop/CLAUDE.md` → `ExternalNavigation.cs`.
+- **Saving a fiche does not end the visit, and « Payé » is never the total by default.** A visit becomes « Terminé »
+  on « Terminer la séance » or once its slot has ended (`FicheVisitCompletion.ShouldComplete`, retard included); the
+  minute job completes a fiche-bearing visit at its end. Completing on the first save told the agenda the patient had
+  left while they were in the chair. And « Payé » used to mirror the total, recording money nobody took — which the
+  desk then collected again. A reopened fiche reads « Payé » from its note (`CollectedOnNote`), never the reverse:
+  the desk's payments are not written back onto the fiche. See
+  [`features/seance-au-fauteuil/notes.md`](features/seance-au-fauteuil/notes.md).
 - **Never recover an outcome by matching French prose.** Branch on a `Result.Code` or an enum member's own
   name — a `Contains("déjà facturée")` once made rewording a sentence change behaviour.
 - **A raw `history.replaceState({}, …)` makes Next reload the page on the next Back.** Next keeps `__NA` in each
