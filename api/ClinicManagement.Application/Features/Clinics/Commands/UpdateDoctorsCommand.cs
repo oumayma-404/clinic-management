@@ -136,18 +136,7 @@ public class UpdateDoctorsCommandHandler : IRequestHandler<UpdateDoctorsCommand,
 
             // Get updated list of doctors
             var updatedDoctors = await _doctorRepository.GetByClinicIdAsync(clinicId, cancellationToken);
-            var doctorDtos = updatedDoctors.Select(d => new DoctorDto
-            {
-                Id = d.Id,
-                Name = d.FullName, // Map FullName to Name for backward compatibility
-                FirstName = d.FirstName,
-                LastName = d.LastName,
-                Specialty = d.Specialty,
-                Phone = d.Phone,
-                Email = d.Email,
-                CodeProfessionnelSante = d.CodeProfessionnelSante,
-                IsActive = d.IsActive
-            }).ToList();
+            var doctorDtos = Doctors.DoctorRosterProjection.ToDtos(updatedDoctors);
 
             return Result<List<DoctorDto>>.Success(doctorDtos);
         }

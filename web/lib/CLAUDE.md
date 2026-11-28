@@ -112,6 +112,11 @@ Each exports a `<name>Api` object of async methods over `client.ts` (endpoints r
 
 ## Other lib files
 
+- **`agenda/appointment-hue.ts`** — the ONE answer to « what colour is this RDV? » (cabinet-de-groupe round 2): the
+  dentist's (`DoctorDto.agendaColorHex`) at 2+ active dentists — no dentist → « Ardoise » `#6C757D`, a « créneau occupé »
+  → `null` so each surface keeps its own paint — else the lead act's (`leadActHex`). The agenda, the dashboard day board,
+  the RDV list, the patient's visits and the booking recap all ask it; `check:responsive`'s **N60** fails any other file
+  reading `procedureColorHex`. `useAppointmentHue()` is over `useDoctors`, no request of its own.
 - `visits/fiche-door.ts` — `canRecordFiche` (may this visit get a fiche now?) and **`ficheHref`**, the ONE composer of
   the « open this visit's fiche » link (`check:responsive` N57) — the agenda « ⋯ », the RDV window, « Au fauteuil »,
   the post-visit prompt, « À clôturer » and the devis rows all call it (`seance-au-fauteuil`).

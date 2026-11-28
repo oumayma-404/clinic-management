@@ -89,17 +89,18 @@ public class Doctor : AggregateRoot<Guid>
         UpdatedAt = DateTime.UtcNow;
     }
 
-    /// <summary>Take the practitioner off the roster, keeping every record that names them (I3).</summary>
     /// <summary>Sets (or, with null, clears back to the arrival-order default) the dentist's agenda colour.</summary>
     public void SetAgendaColor(string? colorHex)
     {
         if (colorHex is not null && !ValueObjects.ColorHex.IsValid(colorHex))
             throw new ArgumentException("Agenda colour must be one of the palette's colours", nameof(colorHex));
 
-        AgendaColorHex = colorHex?.ToUpperInvariant();
+        // Through the value object, so « 4f83cc » is stored as « #4F83CC » like every other colour.
+        AgendaColorHex = colorHex is null ? null : new ValueObjects.ColorHex(colorHex).Value;
         UpdatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>Take the practitioner off the roster, keeping every record that names them (I3).</summary>
     public void Retire()
     {
         if (!IsActive) return;

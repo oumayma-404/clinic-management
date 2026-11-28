@@ -2,6 +2,7 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 
 import { isBusySlot } from '@/components/appointment-labels';
+import { leadActHex } from '@/lib/agenda/appointment-hue';
 import type { AppointmentDto } from '@/lib/api/types';
 import { parseDurationToMinutes } from '@/lib/utils';
 import { DEFAULT_WORKING_HOURS, WEEKDAYS, type WorkingDay } from '@/lib/working-hours';
@@ -45,6 +46,31 @@ export interface DayGap {
   startMinutes: number;
   endMinutes: number;
   minutes: number;
+  /** Whose free time it is, when the cabinet has several dentists — the booking link carries it. */
+  doctorId?: string;
+  /** Named only on an unfiltered board of a cabinet de groupe, where several dentists' gaps sit side by side. */
+  doctorName?: string;
+}
+
+/** One active dentist of a cabinet de groupe, as the day board needs them. */
+export interface DayDentist {
+  id: string;
+  name: string;
+  /** Their own hours; empty or absent = the clinic's. */
+  workingHours?: WorkingDay[] | null;
+}
+
+/**
+ * Who the day board is about (cabinet-de-groupe round 2, B4). Everything is optional, and an empty object is the
+ * one-dentist board, unchanged.
+ */
+export interface DayPractice {
+  /** The RDV's colour (`appointment-hue.ts`). Absent = the lead act's, the one-dentist answer. */
+  hueOf?: (appointment: AppointmentDto) => string | null;
+  /** The one dentist a filtered board is about: its free time books with them. */
+  doctorId?: string;
+  /** 2+ dentists, unfiltered: one « Au fauteuil » per dentist, load over their summed hours, gaps per dentist. */
+  dentists?: readonly DayDentist[];
 }
 
 /** One act type across the whole day, with how many were booked and how long they take. */
@@ -68,7 +94,7 @@ export interface DaySlot {
    * the booked start (`salle-attente` round 2, E3). Null for a visit the board never touched.
    */
   chairSinceMinutes?: number | null;
-  /** The lead act's colour, or `null` when the visit names no catalogue act. */
+  /** The RDV's colour (`appointment-hue.ts`): the dentist's at 2+ dentists, else the lead act's; `null` = neutral. */
   colorHex: string | null;
   isPast: boolean;
   isCurrent: boolean;
@@ -97,7 +123,8 @@ export interface DaySummary {
   /** Chair minutes — **blocked slots included**, since the time is genuinely spent. */
   bookedMinutes: number;
   /**
-   * The clinic's open minutes for this weekday, or `null` when the day is not configured.
+   * The clinic's open minutes for this weekday — on an unfiltered cabinet de groupe, the SUM of each dentist's own
+   * open minutes (one chair each) — or `null` when the day is not configured.
    *
    * <p>`null` is not zero and the two must not be conflated: an unconfigured clinic has no denominator, so
    * {@link loadPercent} is absent rather than computed against a guess.</p>
@@ -116,7 +143,17 @@ export interface DaySummary {
   /** The ribbon's own bounds, in minutes from local midnight. */
   windowFrom: number;
   windowTo: number;
+  /** Stretches where nothing at all is booked — what the ribbon draws. */
   gaps: DayGap[];
+  /**
+   * The free time worth offering to book: {@link gaps} on a one-chair board, each dentist's own gaps (named) on an
+   * unfiltered cabinet de groupe — a gap there is « Dr B is free », whatever Dr A is doing.
+   */
+  bookableGaps: DayGap[];
+  /** An unfiltered cabinet de groupe: several chairs. */
+  grouped: boolean;
+  /** Who is in each chair: one slot per busy dentist on an unfiltered cabinet de groupe, else {@link current} alone. */
+  chairs: DaySlot[];
   current: DaySlot | null;
   next: DaySlot | null;
   /**
@@ -274,6 +311,40 @@ function chairClaim(slot: DaySlot, nowMinutes: number): number {
   return (isBusySlot(slot.appointment) ? 0 : 4) + (running ? 2 : 1);
 }
 
+/** The slot holding one chair, with its claim — `>` not `>=`, so a tie keeps the earlier slot (lanes are sorted). */
+function bestChair(lane: DaySlot[], nowMinutes: number): { slot: DaySlot; claim: number } | null {
+  let best: { slot: DaySlot; claim: number } | null = null;
+  for (const slot of lane) {
+    const claim = chairClaim(slot, nowMinutes);
+    if (claim > (best?.claim ?? 0)) best = { slot, claim };
+  }
+  return best;
+}
+
+/**
+ * Free stretches between slots, walked in order. `cursor` is a running max because two visits can overlap — the
+ * agenda allows a confirmed double-booking — and a naive walk would then report a negative gap.
+ */
+function freeStretches(slots: readonly DaySlot[], from: number): DayGap[] {
+  const gaps: DayGap[] = [];
+  let cursor = from;
+  for (const slot of slots) {
+    if (slot.startMinutes - cursor >= MIN_GAP_MINUTES) {
+      gaps.push({ startMinutes: cursor, endMinutes: slot.startMinutes, minutes: slot.startMinutes - cursor });
+    }
+    cursor = Math.max(cursor, slot.endMinutes);
+  }
+  return gaps;
+}
+
+/** A day's open window in minutes from midnight, or `null` when that day is closed. */
+function openWindowOn(hours: WorkingDay[] | null | undefined, date: Date): { from: number; to: number } | null {
+  const day = workingDayFor(hours, date);
+  const from = day ? parseClock(day.from) : null;
+  const to = day ? parseClock(day.to) : null;
+  return from !== null && to !== null && to > from ? { from, to } : null;
+}
+
 /** Whether this slot has ended, is past the grace, and still has nobody saying the patient came. */
 function isAwaitingClosure(slot: DaySlot, nowMinutes: number): boolean {
   if (isBusySlot(slot.appointment)) return false;
@@ -294,7 +365,10 @@ export function buildDaySummary(
   appointments: AppointmentDto[],
   workingHours: WorkingDay[] | null | undefined,
   now: Date,
+  practice: DayPractice = {},
 ): DaySummary {
+  const hueOf = practice.hueOf ?? leadActHex;
+  const dentists = practice.dentists && practice.dentists.length >= 2 ? practice.dentists : null;
   const nowMinutes = minutesOfDay(now);
   const hasSavedHours = Boolean(workingHours && workingHours.length > 0);
   const today = workingDayFor(workingHours, now);
@@ -315,28 +389,36 @@ export function buildDaySummary(
         startMinutes,
         endMinutes,
         chairSinceMinutes: calledIn ? minutesOfDay(new Date(calledIn)) : null,
-        colorHex: leadColour(appointment),
+        colorHex: hueOf(appointment),
         isPast: endMinutes <= nowMinutes || FINISHED.has(statusOf(appointment)),
         isCurrent: false,
       };
     })
     .sort((a, b) => a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes);
 
-  let current: DaySlot | null = null;
-  let bestClaim = 0;
-  for (const slot of occupying) {
-    const claim = chairClaim(slot, nowMinutes);
-    // `>` and not `>=`, so a tie keeps the earlier slot — `occupying` is already sorted by start.
-    if (claim > bestClaim) {
-      bestClaim = claim;
-      current = slot;
-    }
-  }
-  if (current) current = { ...current, isCurrent: true, isPast: false };
-
-  const slots = occupying.map((s) =>
-    current && s.appointment.id === current.appointment.id ? current : s,
+  // One chair — or, on an unfiltered cabinet de groupe, one per dentist plus one for the RDV naming nobody.
+  const lanes = dentists
+    ? [
+        ...dentists.map((d) => occupying.filter((s) => s.appointment.doctorId === d.id)),
+        occupying.filter((s) => !dentists.some((d) => d.id === s.appointment.doctorId)),
+      ]
+    : [occupying];
+  const chairClaims = lanes
+    .map((lane) => bestChair(lane, nowMinutes))
+    .filter((c): c is { slot: DaySlot; claim: number } => c !== null);
+  // The strongest chair is `current` — what the greeting and the closure card reason about. Ties keep the earlier.
+  const strongest = chairClaims.reduce<{ slot: DaySlot; claim: number } | null>(
+    (best, c) =>
+      !best || c.claim > best.claim || (c.claim === best.claim && c.slot.startMinutes < best.slot.startMinutes)
+        ? c
+        : best,
+    null,
   );
+  const chairIds = new Set(chairClaims.map((c) => c.slot.appointment.id));
+
+  const slots = occupying.map((s) => (chairIds.has(s.appointment.id) ? { ...s, isCurrent: true, isPast: false } : s));
+  const chairs = slots.filter((s) => s.isCurrent);
+  const current = chairs.find((s) => s.appointment.id === strongest?.slot.appointment.id) ?? null;
 
   const next =
     slots.find((s) => s.startMinutes > nowMinutes && !s.isCurrent && !FINISHED.has(statusOf(s.appointment))) ?? null;
@@ -361,20 +443,34 @@ export function buildDaySummary(
   // A window narrower than an hour makes every block full-width and says nothing about the shape of the day.
   const windowTo = Math.max(rawTo, windowFrom + 60);
 
-  const openMinutes = hasOpenWindow ? (openTo as number) - (openFrom as number) : null;
+  // A cabinet de groupe has one chair per dentist, each open on their own hours (else the clinic's).
+  const dentistWindows = dentists
+    ? dentists.map((d) => ({
+        dentist: d,
+        window: openWindowOn(d.workingHours && d.workingHours.length > 0 ? d.workingHours : workingHours, now),
+      }))
+    : null;
+  const openMinutes = dentistWindows
+    ? dentistWindows.reduce((sum, { window }) => sum + (window ? window.to - window.from : 0), 0)
+    : hasOpenWindow
+      ? (openTo as number) - (openFrom as number)
+      : null;
   const loadPercent =
     openMinutes && openMinutes > 0 ? Math.round((bookedMinutes / openMinutes) * 100) : null;
 
-  // Free stretches, walked in order. `cursor` is a running max because two visits can overlap — the agenda
-  // allows a confirmed double-booking — and a naive walk would then report a negative gap.
-  const gaps: DayGap[] = [];
-  let cursor = windowFrom;
-  for (const slot of slots) {
-    if (slot.startMinutes - cursor >= MIN_GAP_MINUTES) {
-      gaps.push({ startMinutes: cursor, endMinutes: slot.startMinutes, minutes: slot.startMinutes - cursor });
-    }
-    cursor = Math.max(cursor, slot.endMinutes);
-  }
+  const gaps = freeStretches(slots, windowFrom);
+  // Each dentist's own free time: their RDV plus every slot naming nobody (it takes every chair — the server's
+  // `CompetesFor`), walked from their own opening. A dentist whose day is closed offers nothing.
+  const bookableGaps: DayGap[] = dentistWindows
+    ? dentistWindows.flatMap(({ dentist, window }) => {
+        if (!window) return [];
+        const lane = slots.filter((s) => !s.appointment.doctorId || s.appointment.doctorId === dentist.id);
+        const from = lane.length > 0 ? Math.min(window.from, lane[0].startMinutes) : window.from;
+        return freeStretches(lane, from).map((g) => ({ ...g, doctorId: dentist.id, doctorName: dentist.name }));
+      })
+    : practice.doctorId
+      ? gaps.map((g) => ({ ...g, doctorId: practice.doctorId }))
+      : gaps;
 
   // People vs. time: a « créneau occupé » holds the chair (so it is in `slots`, `bookedMinutes`, the gaps and
   // the ribbon) but is nobody's appointment, so it counts toward none of the figures below.
@@ -401,6 +497,9 @@ export function buildDaySummary(
     windowFrom,
     windowTo,
     gaps,
+    bookableGaps,
+    grouped: dentists !== null,
+    chairs,
     current,
     next,
     // Never both: whoever is in the chair is the more urgent statement, and two cards about overdue séances
@@ -512,13 +611,6 @@ function previewLabel(day: Date, today: Date): string {
   return weekday.charAt(0).toUpperCase() + weekday.slice(1);
 }
 
-/** The lead act's colour — the snapshot the agenda already paints with, falling back to the first child row. */
-function leadColour(appointment: AppointmentDto): string | null {
-  if (appointment.procedureColorHex) return appointment.procedureColorHex;
-  const first = (appointment.procedures ?? []).find((p) => p.colorHex);
-  return first?.colorHex ?? null;
-}
-
 /**
  * The acts of one visit.
  *
@@ -542,7 +634,7 @@ function actsOf(appointment: AppointmentDto) {
       {
         key: appointment.procedureTypeId ?? `name:${appointment.procedureTypeName}`,
         name: appointment.procedureTypeName,
-        colorHex: appointment.procedureColorHex ?? null,
+        colorHex: leadActHex(appointment),
         minutes: 0,
       },
     ];

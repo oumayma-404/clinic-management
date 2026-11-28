@@ -55,6 +55,7 @@ import Link from "next/link"
 import { HelpRows, useHelpContact } from "@/components/help-menu"
 import { DoctorDocumentIdentityDialog } from "@/components/doctor-document-identity-dialog"
 import { DoctorWorkingHoursCard } from "@/components/doctor-working-hours-card"
+import { AgendaColorField } from "@/components/agenda/agenda-color-field"
 import { DoctorLeavesDisclosure } from "@/components/doctor-leaves/doctor-leaves-card"
 import {
   DEFAULT_WORKING_HOURS,
@@ -1185,6 +1186,11 @@ export default function ClinicSettings() {
                             )}
                           </div>
                         </div>
+                        {/* Cabinet de groupe (2+ active dentists): the colour the agenda paints this dentist's RDV in.
+                            Saved at once through its own endpoint, never with the roster's Modifier/Enregistrer. */}
+                        {!isEditingDoctors && doctor.id && !doctor.id.startsWith("doctor-") && (
+                          <AgendaColorField doctorId={doctor.id} fieldId={fieldId} />
+                        )}
                       </div>
                       {isEditingDoctors && doctors.length > 1 && (
                         <Button

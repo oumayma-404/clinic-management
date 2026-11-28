@@ -604,6 +604,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
     actNames,
     negotiatedTotal: negotiatedTotalOf(selectedActs, procedureTypes),
     doctorName: selectedDoctorName,
+    doctorId: effectiveDoctorId || null,
     warning: overlapWarning
       ? { message: overlapWarning, samePractitioner: overlapSamePractitioner }
       : null,

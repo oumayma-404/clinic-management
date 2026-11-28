@@ -4773,6 +4773,29 @@ check(
   },
 );
 
+check(
+  "appointment-hue-has-one-owner",
+  "N60",
+  "An appointment's colour comes from `lib/agenda/appointment-hue.ts`, never from `procedureColorHex` read in place",
+  "cabinet-de-groupe round 2 (B2): at 2+ active dentists an RDV is painted in its DENTIST's colour, at one dentist " +
+    "in its lead act's — one rule, `appointmentHue`. Eight surfaces used to read `procedureColorHex` themselves (the " +
+    "agenda block, the month chip, the phone dots, the act legend, the dashboard ribbon, « Au fauteuil », the day " +
+    "list, the patient's visits), so a ninth doing the same would paint by act in a cabinet that asked for dentist " +
+    "colours, with tsc and the build green. Derived: any READ of the field outside the owner fails — a property " +
+    "access, a bracket access by name or a destructuring; the field's declaration on the DTO is not a read.",
+  () => {
+    const OWNER = "lib/agenda/appointment-hue.ts";
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "missing — the one painter is gone; retarget this check" }];
+    // Non-vacuity: the owner must still read the field, or this check guards a name and nothing else.
+    if (scanLines([owner], /\.procedureColorHex\b/).length === 0) {
+      return [{ file: OWNER, text: "no longer reads `procedureColorHex` — this check is blind, fix it" }];
+    }
+    const read = /\??\.procedureColorHex\b|\[\s*["'`]procedureColorHex["'`]\s*\]|[{,]\s*procedureColorHex\s*[,}=]/;
+    return scanLines(tsx().filter((f) => rel(f) !== OWNER), read);
+  },
+);
+
 for (const c of checks) {
   if (only && c.id !== only) continue;
   const hits = c.run();

@@ -80,7 +80,8 @@ import {
   normalizeStatus,
 } from "@/components/appointment-labels"
 import { statusToneClass, type StatusTone } from "@/components/ui/status-tone"
-import { DoctorChip, doctorTones } from "@/components/agenda/doctor-chip"
+import { DoctorChip } from "@/components/agenda/doctor-chip"
+import { leadActHex, useAppointmentHue } from "@/lib/agenda/appointment-hue"
 
 /** `13` → `"13:00"`. One place, because the hour label, the `data-time-slot` key and the scroll target must agree. */
 const hourSlot = (hour: number): string => `${String(hour).padStart(2, "0")}:00`
@@ -324,23 +325,6 @@ const PHONE_MONTH_MAX_DOTS = 3
 const PHONE_WEEKDAY_INITIALS = ["L", "M", "M", "J", "V", "S", "D"] as const
 
 
-/**
- * A procedure colour, validated. Returns `#rrggbb` or `null`.
- *
- * ⚠️ The validation is not defensive tidiness, it is the reason this value may be **interpolated into a CSS
- * expression** at all (`color-mix(… ${hex} …)`). `procedureColorHex` is clinic-editable data arriving over the
- * wire; a strict shape test is what stops an unexpected string from becoming a CSS declaration of its own.
- * Anything that is not three or six hex digits falls back to the themed default rather than painting garbage.
- */
-function parseProcedureHex(value: string | null | undefined): string | null {
-  if (!value) return null
-  const hex = value.trim().replace(/^#/, "")
-  if (/^[0-9a-fA-F]{3}$/.test(hex)) {
-    return `#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`
-  }
-  return /^[0-9a-fA-F]{6}$/.test(hex) ? `#${hex}` : null
-}
-
 /** The status tone an appointment paints with — the same table the status badges read. */
 function appointmentTone(appointment: { status: string }): StatusTone | undefined {
   return APPOINTMENT_STATUS_TONE[normalizeStatus(appointment.status)]
@@ -431,10 +415,15 @@ function renderStatusEdge(appointment: AppointmentDto) {
  *
  * The status → treatment mapping is keyed on `APPOINTMENT_STATUS_TONE`, the table `appointmentStatusBadgeClass`
  * already reads, so the agenda and a status badge cannot describe the same appointment differently.
+ *
+ * `hex` is `lib/agenda/appointment-hue.ts`' answer — the dentist's colour at 2+ dentists, the lead act's otherwise
+ * (cabinet-de-groupe round 2). Every treatment below composes on whichever it is.
  */
-function appointmentAppearance(appointment: AppointmentDto): { className: string; style: CSSProperties } {
+function appointmentAppearance(
+  appointment: AppointmentDto,
+  hex: string | null,
+): { className: string; style: CSSProperties } {
   const tone = appointmentTone(appointment)
-  const hex = parseProcedureHex(appointment.procedureColorHex)
 
   const classes = ["border-l-4"]
   const style: CSSProperties = {}
@@ -863,9 +852,10 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     format(view === "day" ? endOfWeek(selectedDate, { weekStartsOn: 1 }) : endDate, "yyyy-MM-dd"),
   )
   const { doctors: activeDoctors, allDoctors } = useDoctors()
+  /** What colour each RDV is — the dentist's at 2+ dentists, the lead act's otherwise (`appointment-hue.ts`). */
+  const hue = useAppointmentHue()
   /** Each block names its dentist once the cabinet has two (cabinet-de-groupe D7); in a one-chair cabinet it would not. */
-  const showDoctorChips = activeDoctors.length >= 2
-  const doctorToneById = useMemo(() => doctorTones(allDoctors), [allDoctors])
+  const showDoctorChips = hue.byDentist
   const doctorNameById = useMemo(
     () => new Map(allDoctors.filter((d) => d.id).map((d) => [d.id as string, d.name])),
     [allDoctors],
@@ -877,7 +867,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
       : null
   const renderDoctorChip = (appointment: AppointmentDto, className?: string) => {
     const name = blockDoctorName(appointment)
-    return name ? <DoctorChip name={name} tone={doctorToneById.get(appointment.doctorId!)} className={className} /> : null
+    return name ? <DoctorChip name={name} hex={hue.dentistHex(appointment.doctorId)} className={className} /> : null
   }
   const visibleLeaves = useMemo(
     () => (doctorId ? windowLeaves.filter((leave) => leave.doctorId === doctorId) : windowLeaves),
@@ -1779,7 +1769,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     const hasRoomForSync = height >= 62
     const actsSummary = appointmentActsSummary(appointment)
     const actsCount = appointmentActsCount(appointment)
-    const colorStyle = appointmentAppearance(appointment)
+    const colorStyle = appointmentAppearance(appointment, hue.hueOf(appointment))
     const tone = appointmentTone(appointment)
     const statusLabel = appointmentStatusLabel(appointment.status)
     // ⚠️ A séance that is one étape of a treatment must not look like a loose visit — see `isPlanSeance`.
@@ -2202,7 +2192,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
   // `compact` is the phone cell: a ~52 px column where « 10:00 » alone eats half the width, so the hour leaves
   // the chip (it stays in `chipLabel`) and the name gets all of it.
   const renderMonthChip = (appointment: AppointmentDto, compact = false) => {
-    const colorStyle = appointmentAppearance(appointment)
+    const colorStyle = appointmentAppearance(appointment, hue.hueOf(appointment))
     const tone = appointmentTone(appointment)
     const start = format(new Date(appointment.appointmentDateTime), "HH:mm")
     // The status belongs in the label for the same reason it belongs on the block: the chip now *paints* it.
@@ -2404,7 +2394,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
                         className="h-1.5 w-1.5 rounded-full"
                         style={{
                           backgroundColor:
-                            parseProcedureHex(appointment.procedureColorHex) ?? "var(--muted-foreground)",
+                            hue.hueOf(appointment) ?? "var(--muted-foreground)",
                         }}
                       />
                     ))}
@@ -2571,15 +2561,15 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
    * practice does not perform. Reading the window instead means the key names exactly the colours that are
    * currently on screen, in every deployment, for free.
    *
-   * Keyed on the **lead** act's name because `procedureColorHex` is the lead act's colour (`Appointment`'s
-   * derived snapshot) — pairing a grouped séance's full « A + B » summary with A's hue would state something
-   * false about B. Blocked slots are skipped: they carry no act and paint amber from the warning tokens.
+   * Keyed on the **lead** act's name because the hue is the lead act's colour (`leadActHex`) — pairing a
+   * grouped séance's full « A + B » summary with A's hue would state something false about B. Blocked slots are
+   * skipped: they carry no act and paint amber from the warning tokens. Unused at 2+ dentists (`dentistLegend`).
    */
   const actLegend = useMemo(() => {
     const byName = new Map<string, { name: string; hex: string }>()
     for (const appointment of appointments) {
       if (isBusySlot(appointment)) continue
-      const hex = parseProcedureHex(appointment.procedureColorHex)
+      const hex = leadActHex(appointment)
       const summary = appointmentActsSummary(appointment)
       if (!hex || !summary) continue
       const lead = summary.split(" + ")[0]
@@ -2587,6 +2577,10 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     }
     return Array.from(byName.values()).sort((a, b) => a.name.localeCompare(b.name, "fr"))
   }, [appointments])
+
+  /** At 2+ dentists the colour key is the dentists (round 1's separate « Praticien » chip key merged into it). */
+  const dentistLegend = useMemo(() => (hue.byDentist ? hue.keyFor(appointments) : []), [hue, appointments])
+  const hasBusySlotOnScreen = useMemo(() => appointments.some(isBusySlot), [appointments])
 
   /**
    * The legend, rendered once and mounted twice (the desktop « Filtres » popover and the phone disclosure).
@@ -2621,6 +2615,39 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
           </div>
         </div>
 
+        {hue.byDentist ? (
+          <div className="flex flex-col gap-1.5 border-t pt-3">
+            <p className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Praticiens — couleur du rendez-vous
+            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+              {dentistLegend.map((entry) => (
+                <span key={entry.doctorId ?? "none"} className="flex min-w-0 items-center gap-1.5">
+                  {entry.doctorId ? (
+                    <DoctorChip name={entry.name} hex={entry.hex} />
+                  ) : (
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full"
+                      style={{ backgroundColor: entry.hex }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="truncate text-muted-foreground">{entry.name}</span>
+                </span>
+              ))}
+              {hasBusySlotOnScreen && (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className="h-3 w-3 shrink-0 rounded-full"
+                    style={{ backgroundColor: "var(--warning-ink)" }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate text-muted-foreground">Créneau occupé</span>
+                </span>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="flex flex-col gap-1.5 border-t pt-3">
           <p className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
             Acte — couleur du rendez-vous
@@ -2645,21 +2672,6 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
             </div>
           )}
         </div>
-
-        {showDoctorChips && (
-          <div className="flex flex-col gap-1.5 border-t pt-3">
-            <p className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">Praticien</p>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-              {activeDoctors
-                .filter((doc) => doc.id)
-                .map((doc) => (
-                  <span key={doc.id} className="flex min-w-0 items-center gap-1.5">
-                    <DoctorChip name={doc.name} tone={doctorToneById.get(doc.id!)} />
-                    <span className="truncate text-muted-foreground">{doc.name}</span>
-                  </span>
-                ))}
-            </div>
-          </div>
         )}
 
         {effectiveHours && effectiveHours.length > 0 && (

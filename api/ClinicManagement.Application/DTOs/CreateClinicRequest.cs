@@ -34,5 +34,9 @@ public class DoctorDto
     /// D7), so a colleague arriving later never repaints the others. Ignored on a roster save.
     /// </summary>
     public DateTime? CreatedAt { get; set; }
+    /// <summary>The colour the agenda paints this practitioner's RDV at 2+ dentists — chosen, else automatic. Always filled on a read; ignored on a roster save.</summary>
+    public string? AgendaColorHex { get; set; }
+    /// <summary>True when <see cref="AgendaColorHex"/> is the automatic one (nobody picked). Ignored on a roster save.</summary>
+    public bool AgendaColorIsAutomatic { get; set; } = true;
 }
 

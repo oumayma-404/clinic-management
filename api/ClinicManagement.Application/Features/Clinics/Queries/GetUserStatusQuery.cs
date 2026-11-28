@@ -4,6 +4,7 @@ using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.DTOs;
 using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
+using ClinicManagement.Application.Features.Doctors;
 using ClinicManagement.Domain.Repositories;
 
 namespace ClinicManagement.Application.Features.Clinics.Queries;
@@ -58,22 +59,7 @@ public class GetUserStatusQueryHandler : IRequestHandler<GetUserStatusQuery, Res
             
             // Get doctors for the clinic
             var doctors = await _doctorRepository.GetByClinicIdAsync(user.ClinicId, cancellationToken);
-            var doctorDtos = doctors.Select(d => new DoctorDto
-            {
-                Id = d.Id,
-                UserId = d.UserId, // authoritative link so the client can resolve the current user's doctor by id
-                Name = d.FullName, // Map FullName to Name for backward compatibility
-                FirstName = d.FirstName,
-                LastName = d.LastName,
-                Specialty = d.Specialty,
-                Phone = d.Phone,
-                Email = d.Email,
-                CodeProfessionnelSante = d.CodeProfessionnelSante,
-                OrdreNumberCnomdt = d.OrdreNumberCnomdt,
-                HasCachet = d.CachetStorageKey != null,
-                IsActive = d.IsActive,
-                CreatedAt = d.CreatedAt
-            }).ToList();
+            var doctorDtos = DoctorRosterProjection.ToDtos(doctors);
             
             var dto = new UserStatusDto
             {

@@ -35,10 +35,11 @@ Plan: [plan.md](./plan.md) · blast radius: [blast-radius.md](./blast-radius.md)
 
 ## You can see whose RDV is whose (US-2)
 
-- With 2+ active dentists, each agenda block shows the dentist's **initials on a tint** (`components/agenda/doctor-chip.tsx`),
-  and the block's accessible name says « avec Dr … » at every size. A chip, never the block colour: the surface means
-  the act and the right strip the statut. Tints follow the roster's arrival order (`DoctorDto.createdAt`), retired
-  practitioners included, so nobody is repainted when a colleague joins or leaves.
+- With 2+ active dentists, each agenda block shows the dentist's **initials** (`components/agenda/doctor-chip.tsx`),
+  and the block's accessible name says « avec Dr … » at every size. ⚠️ **Round 2 reversed « a chip, never the block
+  colour »** on the cabinet's request (« we don't care about the act colour codes »): at 2+ dentists the block itself
+  wears the dentist's colour (`lib/agenda/appointment-hue.ts`, `DoctorAgendaColor` server-side) and the chip stays,
+  re-tinted, because colour is never the only carrier. At one dentist nothing changed.
 - **A filtered view keeps the RDV that name no dentist** — the agenda through `?includeUnassigned=true` (off by default,
   so the export and the congé count keep the strict filter), « À clôturer » in its SQL predicate. Without it, filtering
   hid every « créneau occupé » and every old unassigned visit from every dentist at once.

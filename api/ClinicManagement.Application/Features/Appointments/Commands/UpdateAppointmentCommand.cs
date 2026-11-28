@@ -578,7 +578,7 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                 if (collision != null && !request.AllowOverlap)
                 {
                     return Result<AppointmentDto>.Failure(
-                        AppointmentScheduling.SlotTakenMessage(collision), AppointmentScheduling.SlotTakenCode);
+                        AppointmentScheduling.SlotTakenMessage(collision, appointment.DoctorId), AppointmentScheduling.SlotTakenCode);
                 }
 
                 // Keep the acknowledgement in step with reality: a move INTO a clash records it, a move OUT of one

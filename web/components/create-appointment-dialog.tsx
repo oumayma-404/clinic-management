@@ -842,6 +842,7 @@ export function CreateAppointmentDialog({
     actNames,
     negotiatedTotal: negotiatedTotalOf(selectedActs, procedureTypes),
     doctorName: selectedDoctorName,
+    doctorId: selectedDoctorId || null,
     warning: overlapWarning
       ? { message: overlapWarning, samePractitioner: overlapSamePractitioner }
       : null,

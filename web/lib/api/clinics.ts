@@ -19,6 +19,10 @@ export interface DoctorDto {
   isActive?: boolean;
   /** When the practitioner joined the roster — the agenda tints dentists in this order (cabinet-de-groupe D7). */
   createdAt?: string | null;
+  /** The colour the agenda paints this dentist's RDV at 2+ dentists — chosen, else automatic (`DoctorAgendaColor`). */
+  agendaColorHex?: string | null;
+  /** True while nobody has picked a colour for this dentist. */
+  agendaColorIsAutomatic?: boolean;
 }
 
 export interface UserStatusDto {

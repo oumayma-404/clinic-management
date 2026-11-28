@@ -209,7 +209,7 @@ public class CreateAppointmentCommandHandler : IRequestHandler<CreateAppointment
             if (collision != null && !request.AllowOverlap)
             {
                 return Result<AppointmentDto>.Failure(
-                    AppointmentScheduling.SlotTakenMessage(collision), AppointmentScheduling.SlotTakenCode);
+                    AppointmentScheduling.SlotTakenMessage(collision, doctorId), AppointmentScheduling.SlotTakenCode);
             }
 
             // Working hours (AC-P1.28). Unrestricted when nothing is configured, so a clinic that never opened

@@ -198,14 +198,16 @@ export default function WaitingListPage() {
    * unchecked `slotTime` would travel straight into the booking form's time field.
    */
   const seed = useUrlFilterSeed()
-  const [slot, setSlot] = useState<{ date: string; time: string; minutes: number } | null>(() => {
+  const [slot, setSlot] = useState<{ date: string; time: string; minutes: number; doctorId?: string } | null>(() => {
     const date = seed.get("slotDate")
     const time = seed.get("slotTime")
     const minutes = Number(seed.get("slotMinutes"))
     if (!date || !time) return null
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return null
     if (!Number.isFinite(minutes) || minutes <= 0) return null
-    return { date, time, minutes }
+    // A cabinet de groupe's gap is one dentist's free time (the dashboard's « Plages libres »).
+    const doctorId = seed.get("slotDoctorId") ?? undefined
+    return { date, time, minutes, doctorId: doctorId && /^[0-9a-fA-F-]{36}$/.test(doctorId) ? doctorId : undefined }
   })
 
   /*
@@ -892,7 +894,8 @@ export default function WaitingListPage() {
           if (!open) setPromoteBookEntry(null)
         }}
         defaultPatientId={promoteBookEntry?.patientId}
-        defaultDoctorId={promoteBookEntry?.preferredDoctorId ?? undefined}
+        /* The slot's dentist first: the free time being filled is theirs, whoever the entry would have preferred. */
+        defaultDoctorId={slot?.doctorId ?? promoteBookEntry?.preferredDoctorId ?? undefined}
         /* The slot, when we were sent here to fill one — one instant, see `slotDefaultDate`; passing
            `defaultTime` beside it would be ignored. Deliberately NOT `defaultDurationMinutes`: a 2 h hole is
            room, not an appointment length, and defaulting it would make every use start by shortening the
