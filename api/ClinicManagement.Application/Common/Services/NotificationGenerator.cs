@@ -55,14 +55,15 @@ public class NotificationGenerator : INotificationGenerator
 
     public async Task AppointmentCreatedAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default)
+        Guid? doctorId, CancellationToken cancellationToken = default)
     {
         await SafelyAsync(clinicId, async () =>
         {
+            var with = await WithDentistAsync(clinicId, doctorId, cancellationToken);
             var notification = new StaffNotification(
                 Guid.NewGuid(), clinicId, NotificationCategory.AppointmentCreated,
                 "Nouveau rendez-vous",
-                $"Nouveau rendez-vous pour {patientName} le {FormatFr(appointmentDateTimeUtc)}.",
+                $"Nouveau rendez-vous pour {patientName}{with} le {FormatFr(appointmentDateTimeUtc)}.",
                 DateTime.UtcNow,
                 NotificationTargetKind.Appointment,
                 actorUserId: actorUserId,
@@ -76,7 +77,7 @@ public class NotificationGenerator : INotificationGenerator
 
     public async Task ScheduleAppointmentReminderAsync(
         Guid clinicId, Guid appointmentId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default)
+        Guid? doctorId, CancellationToken cancellationToken = default)
     {
         await SafelyAsync(clinicId, async () =>
         {
@@ -87,7 +88,8 @@ public class NotificationGenerator : INotificationGenerator
                 return false;
             }
 
-            var reminder = BuildReminder(clinicId, appointmentId, patientName, appointmentDateTimeUtc, dueTime);
+            var with = await WithDentistAsync(clinicId, doctorId, cancellationToken);
+            var reminder = BuildReminder(clinicId, appointmentId, patientName, appointmentDateTimeUtc, dueTime, with);
             await _notifications.AddAsync(reminder, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             // The reminder is future-dated (surfaces only once due), so nothing is visible in any feed
@@ -98,14 +100,15 @@ public class NotificationGenerator : INotificationGenerator
 
     public async Task AppointmentCancelledAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default)
+        Guid? doctorId, CancellationToken cancellationToken = default)
     {
         await SafelyAsync(clinicId, async () =>
         {
+            var with = await WithDentistAsync(clinicId, doctorId, cancellationToken);
             var notification = new StaffNotification(
                 Guid.NewGuid(), clinicId, NotificationCategory.AppointmentCancelled,
                 "Rendez-vous annulé",
-                $"Le rendez-vous de {patientName} du {FormatFr(appointmentDateTimeUtc)} a été annulé.",
+                $"Le rendez-vous de {patientName}{with} du {FormatFr(appointmentDateTimeUtc)} a été annulé.",
                 DateTime.UtcNow,
                 NotificationTargetKind.Appointment,
                 actorUserId: actorUserId,
@@ -126,14 +129,15 @@ public class NotificationGenerator : INotificationGenerator
 
     public async Task AppointmentRescheduledAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName,
-        DateTime oldDateTimeUtc, DateTime newDateTimeUtc, CancellationToken cancellationToken = default)
+        DateTime oldDateTimeUtc, DateTime newDateTimeUtc, Guid? doctorId, CancellationToken cancellationToken = default)
     {
         await SafelyAsync(clinicId, async () =>
         {
+            var with = await WithDentistAsync(clinicId, doctorId, cancellationToken);
             var notification = new StaffNotification(
                 Guid.NewGuid(), clinicId, NotificationCategory.AppointmentRescheduled,
                 "Rendez-vous reporté",
-                $"Le rendez-vous de {patientName} a été reporté du {FormatFr(oldDateTimeUtc)} au {FormatFr(newDateTimeUtc)}.",
+                $"Le rendez-vous de {patientName}{with} a été reporté du {FormatFr(oldDateTimeUtc)} au {FormatFr(newDateTimeUtc)}.",
                 DateTime.UtcNow,
                 NotificationTargetKind.Appointment,
                 actorUserId: actorUserId,
@@ -147,7 +151,7 @@ public class NotificationGenerator : INotificationGenerator
             {
                 if (newDueTime > DateTime.UtcNow)
                 {
-                    reminder.MoveReminder(newDueTime, ReminderTitle, ReminderMessage(patientName, newDateTimeUtc));
+                    reminder.MoveReminder(newDueTime, ReminderTitle, ReminderMessage(patientName, newDateTimeUtc, with));
                 }
                 else
                 {
@@ -158,13 +162,38 @@ public class NotificationGenerator : INotificationGenerator
             else if (newDueTime > DateTime.UtcNow)
             {
                 await _notifications.AddAsync(
-                    BuildReminder(clinicId, appointmentId, patientName, newDateTimeUtc, newDueTime), cancellationToken);
+                    BuildReminder(clinicId, appointmentId, patientName, newDateTimeUtc, newDueTime, with), cancellationToken);
             }
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             return true; // the reschedule notice is immediately visible
         }, cancellationToken);
     }
+
+    public async Task AppointmentDentistChangedAsync(
+        Guid clinicId, Guid appointmentId, string patientName, DateTime appointmentDateTimeUtc,
+        Guid? doctorId, CancellationToken cancellationToken = default)
+    {
+        await SafelyAsync(clinicId, async () =>
+        {
+            var reminder = await _notifications.GetReminderByAppointmentAsync(appointmentId, cancellationToken);
+            if (reminder == null)
+            {
+                return false;
+            }
+
+            var with = await WithDentistAsync(clinicId, doctorId, cancellationToken);
+            reminder.Restate(ReminderTitle, ReminderMessage(patientName, appointmentDateTimeUtc, with));
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return reminder.EffectiveFeedTime <= DateTime.UtcNow; // refetch only if it is already showing
+        }, cancellationToken);
+    }
+
+    // « avec Dr X » in a cabinet de groupe, else nothing — a one-dentist cabinet reads what it always read.
+    private async Task<string> WithDentistAsync(Guid clinicId, Guid? doctorId, CancellationToken cancellationToken) =>
+        await StaffNotificationRules.VisitDentistNameAsync(_doctors, clinicId, doctorId, cancellationToken) is { } name
+            ? $" avec {name}"
+            : string.Empty;
 
     public async Task LowStockAsync(
         Guid clinicId, Guid stockItemId, string itemName, int currentStock, int minimumStockLevel,
@@ -1319,15 +1348,16 @@ public class NotificationGenerator : INotificationGenerator
 
     private const string ReminderTitle = "Rappel de rendez-vous";
 
-    private static string ReminderMessage(string patientName, DateTime appointmentDateTimeUtc) =>
-        $"Rappel : rendez-vous pour {patientName} le {FormatFr(appointmentDateTimeUtc)}.";
+    private static string ReminderMessage(string patientName, DateTime appointmentDateTimeUtc, string withDentist) =>
+        $"Rappel : rendez-vous pour {patientName}{withDentist} le {FormatFr(appointmentDateTimeUtc)}.";
 
     private static StaffNotification BuildReminder(
-        Guid clinicId, Guid appointmentId, string patientName, DateTime appointmentDateTimeUtc, DateTime dueTimeUtc) =>
+        Guid clinicId, Guid appointmentId, string patientName, DateTime appointmentDateTimeUtc, DateTime dueTimeUtc,
+        string withDentist) =>
         new(
             Guid.NewGuid(), clinicId, NotificationCategory.Reminder,
             ReminderTitle,
-            ReminderMessage(patientName, appointmentDateTimeUtc),
+            ReminderMessage(patientName, appointmentDateTimeUtc, withDentist),
             dueTimeUtc, // effective feed time = due time; surfaces only once dueTime <= now
             NotificationTargetKind.Appointment,
             actorUserId: null,

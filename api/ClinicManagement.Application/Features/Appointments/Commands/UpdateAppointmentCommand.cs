@@ -657,19 +657,26 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                 {
                     await _notificationGenerator.AppointmentCancelledAsync(
                         appointment.ClinicId, appointment.Id, actorUserId, patientName,
-                        appointment.AppointmentDateTime, cancellationToken);
+                        appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
                 }
                 else if (dateChanged)
                 {
                     await _notificationGenerator.AppointmentRescheduledAsync(
                         appointment.ClinicId, appointment.Id, actorUserId, patientName,
-                        oldDateTime, appointment.AppointmentDateTime, cancellationToken);
+                        oldDateTime, appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
                 }
                 else if (becameReactivated)
                 {
                     await _notificationGenerator.ScheduleAppointmentReminderAsync(
                         appointment.ClinicId, appointment.Id, patientName,
-                        appointment.AppointmentDateTime, cancellationToken);
+                        appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
+                }
+                else if (appointment.DoctorId != oldDoctorId && appointment.Status != AppointmentStatus.NoShow)
+                {
+                    // Same date, another dentist (C3): the pending reminder names and rings the new one.
+                    await _notificationGenerator.AppointmentDentistChangedAsync(
+                        appointment.ClinicId, appointment.Id, patientName,
+                        appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
                 }
 
                 // Post-visit review (independent of the reminder branches above): remove it on cancel or
@@ -681,9 +688,7 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                     await _notificationGenerator.CancelPostVisitReviewAsync(
                         appointment.ClinicId, appointment.Id, cancellationToken);
                 }
-                else if (appointment.Status == AppointmentStatus.Scheduled
-                         || appointment.Status == AppointmentStatus.Confirmed
-                         || appointment.Status == AppointmentStatus.InProgress)
+                else if (AppointmentDentistNotices.PromptFollowsVisit(appointment.Status))
                 {
                     await _notificationGenerator.EnsurePostVisitReviewAsync(
                         appointment.ClinicId, appointment.Id, appointment.DoctorId, patientName,

@@ -164,7 +164,7 @@ async function setSteps(planId, itemId, steps) {
     .map((d) => Object.fromEntries(Object.entries({ id: d.id, name: d.name, specialty: d.specialty, phone: d.phone, email: d.email, codeProfessionnelSante: d.codeProfessionnelSante }).filter(([, v]) => v != null && v !== '')))
   const added = await call('PUT', '/clinics/doctors', { doctors: [...roster, { name: `QA Retrait ${ts}`, specialty: 'GeneralDentist' }] })
   const qa = added.find((d) => d.name === `QA Retrait ${ts}`)
-  await call('PUT', '/clinics/doctors', { doctors: roster })
+  await call('PUT', '/clinics/doctors', { doctors: roster, retiredDoctorIds: [qa.id] })
   f.I3 = { id: qa.id, name: `QA Retrait ${ts}`, rosterSize: roster.length }
 }
 

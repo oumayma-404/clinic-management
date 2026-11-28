@@ -136,9 +136,11 @@ public class InvoicesController : ApiControllerBase
     public async Task<ActionResult<InvoiceRevenueDto>> GetRevenue(
         [FromQuery] DateTime? from,
         [FromQuery] DateTime? to,
+        // The list's « Praticien » filter, same semantics — the totals used to stay whole-cabinet under it (C5).
+        [FromQuery] Guid? doctorId = null,
         CancellationToken cancellationToken = default)
     {
-        var query = new GetInvoiceRevenueQuery { From = from, To = to };
+        var query = new GetInvoiceRevenueQuery { From = from, To = to, DoctorId = doctorId };
         var result = await _mediator.Send(query, cancellationToken);
 
         if (result.IsFailure)

@@ -146,7 +146,7 @@ function FacturesContent() {
     try {
       setRevenueLoading(true)
       setRevenueError(null)
-      const data = await invoicesApi.revenue({ from: fromIso, to: toIso })
+      const data = await invoicesApi.revenue({ from: fromIso, to: toIso, doctorId: doctorFilter })
       setRevenue(data)
     } catch (err) {
       setRevenue(null)
@@ -154,7 +154,7 @@ function FacturesContent() {
     } finally {
       setRevenueLoading(false)
     }
-  }, [fromIso, toIso])
+  }, [fromIso, toIso, doctorFilter])
 
   useEffect(() => {
     loadRevenue()

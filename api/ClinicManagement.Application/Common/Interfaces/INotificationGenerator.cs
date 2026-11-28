@@ -8,10 +8,14 @@ namespace ClinicManagement.Application.Common.Interfaces;
 /// </summary>
 public interface INotificationGenerator
 {
+    // ⚠️ The four RDV notices take the RDV's `doctorId` (cabinet-de-groupe round 2, C3): at 2+ active practitioners
+    // the text says « avec Dr X » and a dentist is reached only for their own RDV and unassigned ones
+    // (`StaffNotificationRules.ColleaguesOf`). Required, not optional, so no caller can forget to say whose RDV it is.
+
     /// <summary>A new appointment was booked. Excludes the creating user from their own feed.</summary>
     Task AppointmentCreatedAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default);
+        Guid? doctorId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Schedule the ~24h-before reminder for an appointment. No-op when the appointment is less than the
@@ -19,12 +23,12 @@ public interface INotificationGenerator
     /// </summary>
     Task ScheduleAppointmentReminderAsync(
         Guid clinicId, Guid appointmentId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default);
+        Guid? doctorId, CancellationToken cancellationToken = default);
 
     /// <summary>An appointment was cancelled. Also suppresses any pending reminder for it. Actor-excluded.</summary>
     Task AppointmentCancelledAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default);
+        Guid? doctorId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// An appointment was rescheduled. Also moves its reminder to reflect the new time (creates one if
@@ -32,7 +36,15 @@ public interface INotificationGenerator
     /// </summary>
     Task AppointmentRescheduledAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName,
-        DateTime oldDateTimeUtc, DateTime newDateTimeUtc, CancellationToken cancellationToken = default);
+        DateTime oldDateTimeUtc, DateTime newDateTimeUtc, Guid? doctorId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The RDV changed dentist with its date unchanged. No notice of its own: the pending ~24 h reminder is restated
+    /// to name the new dentist, and its push follows the new audience.
+    /// </summary>
+    Task AppointmentDentistChangedAsync(
+        Guid clinicId, Guid appointmentId, string patientName, DateTime appointmentDateTimeUtc,
+        Guid? doctorId, CancellationToken cancellationToken = default);
 
     /// <summary>A stock item crossed from not-low to low. Visible to all staff (no actor exclusion).</summary>
     Task LowStockAsync(

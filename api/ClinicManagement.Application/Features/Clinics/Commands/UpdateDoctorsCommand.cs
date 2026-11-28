@@ -12,6 +12,9 @@ namespace ClinicManagement.Application.Features.Clinics.Commands;
 public class UpdateDoctorsCommand : IRequest<Result<List<DoctorDto>>>
 {
     public List<DoctorDto> Doctors { get; set; } = new();
+
+    /// <summary>See <see cref="UpdateDoctorsRequest.RetiredDoctorIds"/>: only these are retired; absent = none.</summary>
+    public List<Guid>? RetiredDoctorIds { get; set; }
 }
 
 public class UpdateDoctorsCommandHandler : IRequestHandler<UpdateDoctorsCommand, Result<List<DoctorDto>>>
@@ -126,7 +129,10 @@ public class UpdateDoctorsCommandHandler : IRequestHandler<UpdateDoctorsCommand,
 
             // Retire — never delete — the practitioners no longer on the roster (I3). Every FK to a doctor is
             // SetNull, so a delete took « who did this » off every visit, fiche, note and devis they ever did.
-            foreach (var retired in existingDoctors.Where(d => !doctorIdsToKeep.Contains(d.Id)))
+            // ⚠️ Only the ids the screen says it removed (cabinet-de-groupe C1): « everyone not sent back » also
+            // retired a colleague invited from « Utilisateurs » after this screen had loaded.
+            var retiredIds = (request.RetiredDoctorIds ?? new List<Guid>()).ToHashSet();
+            foreach (var retired in existingDoctors.Where(d => retiredIds.Contains(d.Id) && !doctorIdsToKeep.Contains(d.Id)))
             {
                 retired.Retire();
                 _doctorRepository.Update(retired);

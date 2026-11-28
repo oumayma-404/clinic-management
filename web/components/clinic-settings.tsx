@@ -493,12 +493,13 @@ export default function ClinicSettings() {
     setIsEditingDoctors(false)
   }
 
-  const handleSaveDoctors = () => saveRoster(doctors)
+  const handleSaveDoctors = () => saveRoster(doctors, originalDoctors)
 
   /** Put a retired practitioner back on the roster, with their history — they are sent back with their id. */
-  const reinstateDoctor = (retired: Doctor) => saveRoster([...doctors, retired], `${retired.name} est de nouveau dans l'équipe.`)
+  const reinstateDoctor = (retired: Doctor) => saveRoster([...doctors, retired], doctors, `${retired.name} est de nouveau dans l'équipe.`)
 
-  const saveRoster = async (roster: Doctor[], successMessage = "Informations des médecins enregistrées.") => {
+  /** `loaded` = the roster as the screen read it: only the ids missing from `roster` are retired (C1). */
+  const saveRoster = async (roster: Doctor[], loaded: Doctor[], successMessage = "Informations des médecins enregistrées.") => {
     setIsSaving(true)
     try {
       // Filter out empty doctors and convert IDs properly
@@ -540,8 +541,11 @@ export default function ClinicSettings() {
         return
       }
 
-      // Save doctors to backend
-      const savedDoctors = await clinicsApi.updateDoctors(validDoctors)
+      const kept = new Set<string>(validDoctors.map((d: { id?: string }) => d.id).filter((id): id is string => !!id))
+      const retiredDoctorIds = loaded
+        .map((d) => d.id)
+        .filter((id) => !id.startsWith("doctor-") && !kept.has(id))
+      const savedDoctors = await clinicsApi.updateDoctors(validDoctors, retiredDoctorIds)
 
       // Update local state with saved doctors (including IDs from backend). The server answers with every
       // practitioner, retired included, so the roster and the retired list are split again here.

@@ -1,4 +1,5 @@
 using ClinicManagement.Domain.Entities;
+using ClinicManagement.Domain.Enums;
 
 namespace ClinicManagement.Domain.Repositories;
 
@@ -33,6 +34,15 @@ public interface IPushDeliveryRepository
         int batchSize, int perClinicBound, CancellationToken cancellationToken = default);
 
     Task UpdateAsync(PushDelivery delivery, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Withdraws the not-yet-sent pushes of <paramref name="category"/> for one visit (<see cref="PushDelivery.Withdraw"/>),
+    /// so a re-queue supersedes them and a cancelled visit rings nobody. Tracked only — the caller saves. Returns how
+    /// many were withdrawn.
+    /// </summary>
+    Task<int> WithdrawPendingForAppointmentAsync(
+        Guid appointmentId, NotificationCategory category, string reason, DateTime nowUtc,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Drops terminal rows past the retention window. Never a <c>Pending</c> or <c>Blocked</c> one — a parked row

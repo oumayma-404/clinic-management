@@ -104,7 +104,7 @@ public class CaisseLedgerTests
             .ReturnsAsync((installmentPayments ?? Array.Empty<CaisseInstallmentPaymentRow>())
                 .Where(p => !p.IsVoided).Sum(p => p.Amount));
         _creditNotes.Setup(r => r.GetRefundedBetweenAsync(
-                ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((refunds ?? Array.Empty<CreditNote>()).Sum(c => c.Amount));
         _expenses.Setup(r => r.GetTotalBetweenAsync(
                 ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))

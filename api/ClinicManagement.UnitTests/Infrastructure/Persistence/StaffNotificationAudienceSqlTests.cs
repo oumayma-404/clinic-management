@@ -36,6 +36,28 @@ public class StaffNotificationAudienceSqlTests
         }
     }
 
+    // cabinet-de-groupe C3 — a dentist's bell, list AND badge, leaves out a colleague's RDV notices: both translate the
+    // narrowing (it fails at runtime on the request if it does not), and a desk account's query carries none of it.
+    [Fact]
+    public void A_Dentists_List_And_Badge_Both_Leave_Out_A_Colleagues_Rdv()
+    {
+        using var db = Context();
+        var now = new DateTime(2026, 10, 7, 9, 0, 0, DateTimeKind.Utc);
+        var colleagues = new[] { Guid.NewGuid() };
+
+        var list = StaffNotificationRepository.VisibleQuery(db, Guid.NewGuid(), "local|u", now, colleagues).ToQueryString();
+        var unread = StaffNotificationRepository.UnreadQuery(db, Guid.NewGuid(), "local|u", now.AddDays(-1), now, colleagues).ToQueryString();
+        var desk = StaffNotificationRepository.VisibleQuery(db, Guid.NewGuid(), "local|u", now, Array.Empty<Guid>()).ToQueryString();
+
+        foreach (var sql in new[] { list, unread })
+        {
+            Assert.Contains("\"DoctorId\"", sql);
+            Assert.Contains("\"Category\"", sql);
+        }
+
+        Assert.DoesNotContain("\"DoctorId\"", desk);
+    }
+
     // The audience used to be written out twice, and « Tout effacer » left rows behind the day the copies differed.
     [Fact]
     public void The_Audience_Is_Written_Once()

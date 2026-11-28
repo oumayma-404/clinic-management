@@ -54,6 +54,7 @@ public class MoveInWaitingRoomCommandHandler : IRequestHandler<MoveInWaitingRoom
     private readonly IMediator _mediator;
     private readonly ILogger<MoveInWaitingRoomCommandHandler> _logger;
     private readonly IAppointmentGoogleSyncDispatcher? _googleSync;
+    private readonly INotificationGenerator? _notifications;
 
     public MoveInWaitingRoomCommandHandler(
         IAppointmentRepository appointments,
@@ -62,7 +63,8 @@ public class MoveInWaitingRoomCommandHandler : IRequestHandler<MoveInWaitingRoom
         ICurrentClinicResolver clinicResolver,
         IMediator mediator,
         ILogger<MoveInWaitingRoomCommandHandler> logger,
-        IAppointmentGoogleSyncDispatcher? googleSync = null)
+        IAppointmentGoogleSyncDispatcher? googleSync = null,
+        INotificationGenerator? notifications = null)
     {
         _appointments = appointments;
         _doctors = doctors;
@@ -71,6 +73,7 @@ public class MoveInWaitingRoomCommandHandler : IRequestHandler<MoveInWaitingRoom
         _mediator = mediator;
         _logger = logger;
         _googleSync = googleSync;
+        _notifications = notifications;
     }
 
     public async Task<Result<WaitingRoomChangeDto>> Handle(MoveInWaitingRoomCommand request, CancellationToken cancellationToken)
@@ -78,6 +81,7 @@ public class MoveInWaitingRoomCommandHandler : IRequestHandler<MoveInWaitingRoom
         WaitingRoomChangeDto change;
         bool freshArrival;
         Guid clinicId;
+        List<Appointment> touched;
         try
         {
             if (!WaitingRoomDay.TryParseLane(request.Lane, out var target))
@@ -127,7 +131,7 @@ public class MoveInWaitingRoomCommandHandler : IRequestHandler<MoveInWaitingRoom
             }
 
             change.Before.Add(WaitingRoomDay.Snapshot(appointment));
-            var touched = new List<Appointment> { appointment };
+            touched = new List<Appointment> { appointment };
 
             if (target == WaitingRoomLane.InChair)
             {
@@ -160,6 +164,7 @@ public class MoveInWaitingRoomCommandHandler : IRequestHandler<MoveInWaitingRoom
         }
 
         WaitingRoomSideEffects.SyncCalendar(_googleSync, change, clinicId);
+        await WaitingRoomSideEffects.FollowDentistChangesAsync(change, touched, _notifications, _logger, cancellationToken);
         if (freshArrival)
         {
             await WaitingRoomArrivalNotice.TrySendAsync(_mediator, change.AppointmentId!.Value, _logger, cancellationToken);
@@ -257,7 +262,7 @@ internal static class WaitingRoomRefusal
 /// </summary>
 internal static class WaitingRoomSideEffects
 {
-    /// <summary>Push to Google every visit whose RDV time the change moved.</summary>
+    /// <summary>Push to Google every visit whose RDV time — or dentist, which the event names (C4) — the change moved.</summary>
     public static void SyncCalendar(IAppointmentGoogleSyncDispatcher? google, WaitingRoomChangeDto change, Guid clinicId)
     {
         if (google is null)
@@ -269,9 +274,48 @@ internal static class WaitingRoomSideEffects
         {
             var before = change.Before.FirstOrDefault(b => b.AppointmentId == after.AppointmentId);
             if (before is not null
-                && (before.AppointmentDateTime != after.AppointmentDateTime || before.DurationMinutes != after.DurationMinutes))
+                && (before.AppointmentDateTime != after.AppointmentDateTime
+                    || before.DurationMinutes != after.DurationMinutes
+                    || before.DoctorId != after.DoctorId))
             {
                 google.Dispatch(after.AppointmentId, clinicId);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A visit that changed dentist on the board — « Changer de praticien », a seat taken for a dentist, their
+    /// « Annuler » — has its reminder and its end-of-visit prompt (bell row and banner) follow, by the edit dialog's own
+    /// rule (<see cref="AppointmentDentistNotices"/>). They used to stay with the first dentist (cabinet-de-groupe C2).
+    /// </summary>
+    public static async Task FollowDentistChangesAsync(
+        WaitingRoomChangeDto change,
+        IEnumerable<Appointment> touched,
+        INotificationGenerator? notifications,
+        ILogger? logger,
+        CancellationToken cancellationToken)
+    {
+        if (notifications is null)
+        {
+            return;
+        }
+
+        foreach (var appointment in touched)
+        {
+            var before = change.Before.FirstOrDefault(b => b.AppointmentId == appointment.Id);
+            if (before is null || before.DoctorId == appointment.DoctorId)
+            {
+                continue;
+            }
+
+            try
+            {
+                await AppointmentDentistNotices.FollowAsync(
+                    notifications, appointment, WaitingRoomDay.NameOf(appointment), cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "RDV {AppointmentId} changed dentist on the board; its notices could not follow", appointment.Id);
             }
         }
     }
@@ -306,7 +350,7 @@ internal static class WaitingRoomSideEffects
                 {
                     await notifications.AppointmentRescheduledAsync(
                         appointment.ClinicId, appointment.Id, actorUserId, name,
-                        before.AppointmentDateTime, appointment.AppointmentDateTime, cancellationToken);
+                        before.AppointmentDateTime, appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
                     await notifications.EnsurePostVisitReviewAsync(
                         appointment.ClinicId, appointment.Id, appointment.DoctorId, name,
                         appointment.ExpectedEndUtc, cancellationToken);
@@ -488,6 +532,8 @@ public class RestoreWaitingRoomCommandHandler : IRequestHandler<RestoreWaitingRo
             await WaitingRoomSideEffects.FollowDayMovesAsync(
                 after, touched, _clinicContext.GetUserId(), _notifications, _reminders, _logger, cancellationToken);
         }
+
+        await WaitingRoomSideEffects.FollowDentistChangesAsync(after, touched, _notifications, _logger, cancellationToken);
 
         return Result<WaitingRoomChangeDto>.Success(after);
     }
@@ -705,21 +751,33 @@ public class SkipCalledPatientCommandHandler : IRequestHandler<SkipCalledPatient
     private readonly IDoctorRepository _doctors;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentClinicResolver _clinicResolver;
+    private readonly INotificationGenerator? _notifications;
+    private readonly IAppointmentGoogleSyncDispatcher? _googleSync;
+    private readonly ILogger<SkipCalledPatientCommandHandler>? _logger;
 
     public SkipCalledPatientCommandHandler(
         IAppointmentRepository appointments,
         IDoctorRepository doctors,
         IUnitOfWork unitOfWork,
-        ICurrentClinicResolver clinicResolver)
+        ICurrentClinicResolver clinicResolver,
+        INotificationGenerator? notifications = null,
+        IAppointmentGoogleSyncDispatcher? googleSync = null,
+        ILogger<SkipCalledPatientCommandHandler>? logger = null)
     {
         _appointments = appointments;
         _doctors = doctors;
         _unitOfWork = unitOfWork;
         _clinicResolver = clinicResolver;
+        _notifications = notifications;
+        _googleSync = googleSync;
+        _logger = logger;
     }
 
     public async Task<Result<WaitingRoomChangeDto>> Handle(SkipCalledPatientCommand request, CancellationToken cancellationToken)
     {
+        WaitingRoomChangeDto change;
+        List<Appointment> touched;
+        Guid clinicId;
         try
         {
             var clinic = await _clinicResolver.GetClinicIdAsync(cancellationToken);
@@ -736,8 +794,9 @@ public class SkipCalledPatientCommandHandler : IRequestHandler<SkipCalledPatient
             }
 
             var chair = day.ChairOf(absent);
-            var change = new WaitingRoomChangeDto { Changed = true };
-            var touched = new List<Appointment> { absent };
+            clinicId = clinic.Value;
+            change = new WaitingRoomChangeDto { Changed = true };
+            touched = new List<Appointment> { absent };
 
             change.Before.Add(WaitingRoomDay.Snapshot(absent));
             absent.SkipCall(day.NowUtc);
@@ -771,7 +830,6 @@ public class SkipCalledPatientCommandHandler : IRequestHandler<SkipCalledPatient
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             WaitingRoomDay.RecordAfter(change, touched);
-            return Result<WaitingRoomChangeDto>.Success(change);
         }
         catch (InvalidOperationException ex)
         {
@@ -781,6 +839,11 @@ public class SkipCalledPatientCommandHandler : IRequestHandler<SkipCalledPatient
         {
             return Result<WaitingRoomChangeDto>.Failure(ErrorMessages.Generic, ex);
         }
+
+        // The next patient may have been seated for this dentist (C7): the calendar and his prompt follow.
+        WaitingRoomSideEffects.SyncCalendar(_googleSync, change, clinicId);
+        await WaitingRoomSideEffects.FollowDentistChangesAsync(change, touched, _notifications, _logger, cancellationToken);
+        return Result<WaitingRoomChangeDto>.Success(change);
     }
 }
 
@@ -877,23 +940,34 @@ public class SetWaitingRoomDentistCommandHandler : IRequestHandler<SetWaitingRoo
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentClinicResolver _clinicResolver;
     private readonly IAppointmentGoogleSyncDispatcher? _googleSync;
+    private readonly INotificationGenerator? _notifications;
+    private readonly IMediator? _mediator;
+    private readonly ILogger<SetWaitingRoomDentistCommandHandler>? _logger;
 
     public SetWaitingRoomDentistCommandHandler(
         IAppointmentRepository appointments,
         IDoctorRepository doctors,
         IUnitOfWork unitOfWork,
         ICurrentClinicResolver clinicResolver,
-        IAppointmentGoogleSyncDispatcher? googleSync = null)
+        IAppointmentGoogleSyncDispatcher? googleSync = null,
+        INotificationGenerator? notifications = null,
+        IMediator? mediator = null,
+        ILogger<SetWaitingRoomDentistCommandHandler>? logger = null)
     {
         _appointments = appointments;
         _doctors = doctors;
         _unitOfWork = unitOfWork;
         _clinicResolver = clinicResolver;
         _googleSync = googleSync;
+        _notifications = notifications;
+        _mediator = mediator;
+        _logger = logger;
     }
 
     public async Task<Result<WaitingRoomChangeDto>> Handle(SetWaitingRoomDentistCommand request, CancellationToken cancellationToken)
     {
+        WaitingRoomChangeDto change;
+        Appointment visit;
         try
         {
             var clinic = await _clinicResolver.GetClinicIdAsync(cancellationToken);
@@ -903,18 +977,19 @@ public class SetWaitingRoomDentistCommandHandler : IRequestHandler<SetWaitingRoo
             }
 
             var day = await WaitingRoomDay.LoadAsync(clinic.Value, DateTime.UtcNow, _appointments, _doctors, cancellationToken);
-            var visit = day.Find(request.AppointmentId);
-            if (visit is null || visit.WaitingRoomLane is not (WaitingRoomLane.Upcoming or WaitingRoomLane.Waiting))
+            var found = day.Find(request.AppointmentId);
+            if (found is null || found.WaitingRoomLane is not (WaitingRoomLane.Upcoming or WaitingRoomLane.Waiting))
             {
                 return Result<WaitingRoomChangeDto>.Failure(WaitingRoomRefusals.NotWaiting, WaitingRoomRefusals.NotWaitingCode);
             }
 
+            visit = found;
             if (!day.Dentists.Any(d => d.Id == request.DoctorId))
             {
                 return Result<WaitingRoomChangeDto>.Failure(WaitingRoomRefusals.UnknownDentist, WaitingRoomRefusals.UnknownDentistCode);
             }
 
-            var change = new WaitingRoomChangeDto
+            change = new WaitingRoomChangeDto
             {
                 AppointmentId = visit.Id,
                 PatientName = WaitingRoomDay.NameOf(visit),
@@ -933,9 +1008,6 @@ public class SetWaitingRoomDentistCommandHandler : IRequestHandler<SetWaitingRoo
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             WaitingRoomDay.RecordAfter(change, new[] { visit });
             change.Changed = true;
-
-            _googleSync?.Dispatch(visit.Id, visit.ClinicId);
-            return Result<WaitingRoomChangeDto>.Success(change);
         }
         catch (InvalidOperationException ex)
         {
@@ -945,6 +1017,18 @@ public class SetWaitingRoomDentistCommandHandler : IRequestHandler<SetWaitingRoo
         {
             return Result<WaitingRoomChangeDto>.Failure(ErrorMessages.Generic, ex);
         }
+
+        _googleSync?.Dispatch(visit.Id, visit.ClinicId);
+        await WaitingRoomSideEffects.FollowDentistChangesAsync(change, new[] { visit }, _notifications, _logger, cancellationToken);
+
+        // Already here: the new dentist is told, as the first one was when he arrived (C2). A resend, since that
+        // arrival was announced — to the other dentist.
+        if (visit.WaitingRoomLane == WaitingRoomLane.Waiting && _mediator is not null && _logger is not null)
+        {
+            await WaitingRoomArrivalNotice.TrySendAsync(_mediator, visit.Id, _logger, cancellationToken, resend: true);
+        }
+
+        return Result<WaitingRoomChangeDto>.Success(change);
     }
 }
 
@@ -1037,11 +1121,13 @@ public class SetDentistChairsCommandHandler : IRequestHandler<SetDentistChairsCo
 /// </summary>
 internal static class WaitingRoomArrivalNotice
 {
-    public static async Task TrySendAsync(IMediator mediator, Guid appointmentId, ILogger logger, CancellationToken cancellationToken)
+    public static async Task TrySendAsync(
+        IMediator mediator, Guid appointmentId, ILogger logger, CancellationToken cancellationToken, bool resend = false)
     {
         try
         {
-            var sent = await mediator.Send(new SendArrivalNoticeCommand { AppointmentId = appointmentId }, cancellationToken);
+            var sent = await mediator.Send(
+                new SendArrivalNoticeCommand { AppointmentId = appointmentId, Resend = resend }, cancellationToken);
             if (sent.IsFailure)
             {
                 logger.LogDebug("Arrival of {AppointmentId} recorded without a notice: {Code}", appointmentId, sent.Code);

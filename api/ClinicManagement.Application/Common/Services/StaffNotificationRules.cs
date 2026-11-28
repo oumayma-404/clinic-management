@@ -1,3 +1,4 @@
+using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
 
@@ -114,6 +115,76 @@ public static class StaffNotificationRules
         _ => throw new ArgumentOutOfRangeException(
             nameof(category), category, "Cette catégorie ne produit pas de notification système.")
     };
+
+    // ---- Cabinet de groupe (round 2, C3): an RDV notice reaches its own dentist, not every dentist ----------
+
+    /// <summary>
+    /// The four RDV notices that follow the visit's dentist in a cabinet de groupe. The post-visit prompt is not one
+    /// of them: it is already addressed to one person (<c>TargetUserId</c>).
+    /// </summary>
+    public static readonly IReadOnlyList<NotificationCategory> VisitDentistCategories = new[]
+    {
+        NotificationCategory.AppointmentCreated,
+        NotificationCategory.AppointmentCancelled,
+        NotificationCategory.AppointmentRescheduled,
+        NotificationCategory.Reminder,
+    };
+
+    /// <summary>
+    /// The practitioners whose RDV notices <paramref name="userId"/> does NOT get: in a cabinet with 2+ active
+    /// practitioners, a user linked to an active one is reached only for that practitioner's RDV and for RDV naming
+    /// no dentist. Empty — reached for everything — for a one-dentist cabinet and for anybody with no active
+    /// practitioner record (secrétaire, gestionnaire, admin non dentiste).
+    ///
+    /// <para>⚠️ The ONE rule behind both the bell (<c>StaffNotificationRepository</c>, as SQL) and the phone
+    /// (<c>PushNotificationGeneratorDecorator</c>): both only test membership of this set, so they cannot disagree
+    /// about who is told.</para>
+    /// </summary>
+    public static IReadOnlySet<Guid> ColleaguesOf(IEnumerable<Doctor> clinicDoctors, string userId)
+    {
+        var roster = clinicDoctors.ToList();
+        if (roster.Count(d => d.IsActive) < 2)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var own = roster
+            .Where(d => d.IsActive && string.Equals(d.UserId, userId, StringComparison.Ordinal))
+            .Select(d => d.Id)
+            .ToHashSet();
+
+        return own.Count == 0
+            ? new HashSet<Guid>()
+            : roster.Where(d => !own.Contains(d.Id)).Select(d => d.Id).ToHashSet();
+    }
+
+    /// <summary>Does a <paramref name="category"/> notice about an RDV with <paramref name="visitDoctorId"/> reach this user?</summary>
+    public static bool ReachesForVisit(
+        IReadOnlySet<Guid> colleagues, NotificationCategory category, Guid? visitDoctorId) =>
+        !VisitDentistCategories.Contains(category)
+        || visitDoctorId is not { } doctorId
+        || !colleagues.Contains(doctorId);
+
+    /// <summary>
+    /// « Dr X » for the text of an RDV notice — only when the cabinet has 2+ active practitioners (a one-dentist
+    /// cabinet reads exactly what it read before) and the RDV names one. Retired practitioners keep their name.
+    /// </summary>
+    public static async Task<string?> VisitDentistNameAsync(
+        IDoctorRepository doctors, Guid clinicId, Guid? doctorId, CancellationToken cancellationToken)
+    {
+        if (doctorId is not { } id)
+        {
+            return null;
+        }
+
+        var roster = (await doctors.GetByClinicIdAsync(clinicId, cancellationToken)).ToList();
+        if (roster.Count(d => d.IsActive) < 2 || roster.FirstOrDefault(d => d.Id == id) is not { } doctor)
+        {
+            return null;
+        }
+
+        return Features.StaffChat.StaffChatRoster.DentistName(doctor.FullName);
+    }
 
     /// <summary>
     /// The user a doctor-targeted notification belongs to: the appointment's <c>DoctorId</c> → its linked

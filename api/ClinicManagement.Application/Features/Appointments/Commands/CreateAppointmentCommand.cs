@@ -274,9 +274,11 @@ public class CreateAppointmentCommandHandler : IRequestHandler<CreateAppointment
             {
                 var patientName = patient.GetFullName();
                 await _notificationGenerator.AppointmentCreatedAsync(
-                    clinicId, appointment.Id, userId, patientName, appointment.AppointmentDateTime, cancellationToken);
+                    clinicId, appointment.Id, userId, patientName, appointment.AppointmentDateTime, appointment.DoctorId,
+                    cancellationToken);
                 await _notificationGenerator.ScheduleAppointmentReminderAsync(
-                    clinicId, appointment.Id, patientName, appointment.AppointmentDateTime, cancellationToken);
+                    clinicId, appointment.Id, patientName, appointment.AppointmentDateTime, appointment.DoctorId,
+                    cancellationToken);
                 // Post-visit review: becomes visible at the appointment end (start + duration), for the linked
                 // doctor and whoever booked it (else all staff). Deferred visibility replaces a background job.
                 await _notificationGenerator.EnsurePostVisitReviewAsync(

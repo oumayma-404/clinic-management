@@ -72,7 +72,8 @@ export const invoicesApi = {
 
   get: async (id: string): Promise<InvoiceDto> => apiGet<InvoiceDto>(`/invoices/${id}`),
 
-  revenue: async (params?: { from?: string; to?: string }): Promise<InvoiceRevenueDto> =>
+  /** `doctorId`: the list's « Praticien » filter, with the list's own semantics. */
+  revenue: async (params?: { from?: string; to?: string; doctorId?: string }): Promise<InvoiceRevenueDto> =>
     apiGet<InvoiceRevenueDto>('/invoices/revenue', params),
 
   create: async (data: CreateInvoiceRequest): Promise<InvoiceDto> =>

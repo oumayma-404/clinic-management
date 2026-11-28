@@ -241,9 +241,12 @@ export const clinicsApi = {
   showMoney: async (confirmationToken: string): Promise<ClinicMoneyMaskDto> =>
     apiPost<ClinicMoneyMaskDto>('/clinics/money/show', { confirmationToken }),
 
-  updateDoctors: async (doctors: DoctorDto[]): Promise<DoctorDto[]> => {
-    // Send doctors array directly, backend expects UpdateDoctorsRequest with Doctors property
-    const result = await apiPut<Result<DoctorDto[]>>('/clinics/doctors', { doctors: doctors });
+  /**
+   * The roster save. `retiredDoctorIds` = the ids the screen loaded and the user removed — the only ones the server
+   * retires, so a colleague invited from another tab meanwhile is never retired by not being on this list.
+   */
+  updateDoctors: async (doctors: DoctorDto[], retiredDoctorIds: string[]): Promise<DoctorDto[]> => {
+    const result = await apiPut<Result<DoctorDto[]>>('/clinics/doctors', { doctors, retiredDoctorIds });
     if (!result.isSuccess || !result.value) {
       throw new Error(result.error || 'Failed to update doctors');
     }

@@ -323,9 +323,11 @@ public class CreateRecurringSeriesCommandHandler : IRequestHandler<CreateRecurri
             foreach (var appointment in createdAppointments)
             {
                 await _notificationGenerator.AppointmentCreatedAsync(
-                    clinicId, appointment.Id, actorUserId, patientName, appointment.AppointmentDateTime, cancellationToken);
+                    clinicId, appointment.Id, actorUserId, patientName, appointment.AppointmentDateTime,
+                    appointment.DoctorId, cancellationToken);
                 await _notificationGenerator.ScheduleAppointmentReminderAsync(
-                    clinicId, appointment.Id, patientName, appointment.AppointmentDateTime, cancellationToken);
+                    clinicId, appointment.Id, patientName, appointment.AppointmentDateTime, appointment.DoctorId,
+                    cancellationToken);
                 await _notificationGenerator.EnsurePostVisitReviewAsync(
                     clinicId, appointment.Id, appointment.DoctorId, patientName,
                     appointment.ExpectedEndUtc, cancellationToken, bookedByUserId: actorUserId);

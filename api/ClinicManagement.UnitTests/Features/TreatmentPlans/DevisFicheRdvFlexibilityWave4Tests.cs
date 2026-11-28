@@ -426,7 +426,11 @@ public class DevisFicheRdvFlexibilityWave4Tests
             new Mock<IUnitOfWork>().Object);
         DoctorDto Entry(Doctor d) => new() { Id = d.Id, FirstName = d.FirstName, LastName = d.LastName, Specialty = d.Specialty };
 
-        await handler.Handle(new UpdateDoctorsCommand { Doctors = new List<DoctorDto> { Entry(kept) } }, CancellationToken.None);
+        await handler.Handle(new UpdateDoctorsCommand
+        {
+            Doctors = new List<DoctorDto> { Entry(kept) },
+            RetiredDoctorIds = new List<Guid> { leaving.Id },
+        }, CancellationToken.None);
         Assert.False(leaving.IsActive);
         doctors.Verify(r => r.Remove(It.IsAny<Doctor>()), Times.Never);
 

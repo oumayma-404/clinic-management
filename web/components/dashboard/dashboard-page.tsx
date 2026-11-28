@@ -826,10 +826,10 @@ function DashboardContent() {
             <div className="space-y-3">
               {data?.money?.clinicWideOutgoings && (
                 <p role="note" className="rounded-md bg-warning-wash p-2.5 text-xs text-warning-ink">
-                  Filtré par praticien&nbsp;: «&nbsp;Encaissé&nbsp;» ne compte que les paiements de factures
-                  {data.money.collectedInvoicesOnly ? " (hors échéances de devis)" : ""}, et
-                  «&nbsp;Dépenses&nbsp;» et «&nbsp;Net&nbsp;» restent ceux de tout le cabinet — une dépense
-                  n&apos;appartient à aucun praticien.
+                  Filtré par praticien&nbsp;: «&nbsp;Encaissé&nbsp;» et «&nbsp;Remboursements&nbsp;» ne comptent
+                  que ses factures{data.money.collectedInvoicesOnly ? " (hors échéances de devis)" : ""}, et
+                  «&nbsp;Dépenses&nbsp;», déduites du «&nbsp;Net&nbsp;», restent celles de tout le cabinet — une
+                  dépense n&apos;appartient à aucun praticien.
                 </p>
               )}
               {/*
