@@ -149,12 +149,9 @@ export function buildConfigItems(role: string | null | undefined, showSubscripti
   const runsTheClinic = role === "admin" || role === "manager"
   return [
     { name: "Types de procédures", href: "/procedure-types", icon: Stethoscope },
-    ...(runsTheClinic
-      ? [
-          { name: "Médicaments", href: "/medications", icon: Pill },
-          { name: "Utilisateurs", href: "/users", icon: UserCog },
-        ]
-      : []),
+    // Every clinic role edits the catalogues (owner's call, 2026-11-28).
+    { name: "Médicaments", href: "/medications", icon: Pill },
+    ...(runsTheClinic ? [{ name: "Utilisateurs", href: "/users", icon: UserCog }] : []),
     // AC-19. The endpoint behind it is `AdminOnly` — a gestionnaire does not get it either (owner's call, 2026-11-27).
     ...(role === "admin" ? [{ name: "Journal d'activité", href: "/journal", icon: FileClock }] : []),
     { name: "Paramètres", href: "/settings", icon: Settings },

@@ -18,7 +18,7 @@ import { History, Plus, Upload } from "lucide-react"
 import { useClinicRealtime } from "@/lib/realtime/use-clinic-realtime"
 import { RealtimeResource } from "@/lib/realtime/clinic-hub"
 import { useSession } from "@/lib/auth/session"
-import { isAdminDoctorOrManager } from "@/lib/nav"
+import { isClinicMember } from "@/lib/auth/can"
 import { formatCalendarDay, formatDateFr } from "@/lib/format"
 import { replaceUrl } from "@/lib/history"
 import { ExampleFicheHost } from "@/components/guide/example-fiche-host"
@@ -39,10 +39,9 @@ export default function PatientsPage() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [importDialogOpen, setImportDialogOpen] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
-  // L5 — « Importer » is `AdminOrDoctor` server-side; hidden rather than shown-and-refused, for the reason
-  // `access-denied-card` documents. Presentation only, the endpoint is authoritative.
+  // « Importer » is open to every clinic role (owner's call, 2026-11-28); the endpoint stays authoritative.
   const { user } = useSession()
-  const canImport = isAdminDoctorOrManager(user?.role)
+  const canImport = isClinicMember(user?.role)
   // Registration-date window from the dashboard's « Nouveaux patients » drill-through.
   const [createdFrom, setCreatedFrom] = useState<string | undefined>()
   const [createdTo, setCreatedTo] = useState<string | undefined>()

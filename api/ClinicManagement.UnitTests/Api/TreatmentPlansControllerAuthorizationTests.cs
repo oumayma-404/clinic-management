@@ -41,79 +41,10 @@ public class TreatmentPlansControllerAuthorizationTests
     /// </summary>
     private static readonly string[] AdminOrDoctorActions =
     {
-        // The reversibility remediation's six new doors. Every one alters a numbered document or what a
-        // patient owes on it, which is exactly the class this policy exists for:
-        //   Uncancel   — brings a cancelled devis and its balance back into service
-        //   Withdraw   / Restore — move an act's fee in and out of the total, re-spreading the échéancier
-        //   DetachNote — changes what a note d'honoraires is understood to cover
-        //   Reassign   — re-files a numbered document under a different patient
-        //   SetDoctor  — decides who the next note raised from this devis credits
-        nameof(TreatmentPlansController.UncancelPlan),
-        nameof(TreatmentPlansController.WithdrawItem),
-        nameof(TreatmentPlansController.RestoreItem),
-        nameof(TreatmentPlansController.DetachNote),
-        nameof(TreatmentPlansController.ReassignPatient),
-        nameof(TreatmentPlansController.SetPlanDoctor),
-        nameof(TreatmentPlansController.CancelPlan),
-        nameof(TreatmentPlansController.ReviseInstallments),
-        // « Arrêter le traitement » / « Reprendre le traitement ». Both alter the plan itself — stopping parks
-        // the unstarted acts, re-spreads the échéancier onto the surviving total and closes the devis, and
-        // reopening puts every parked act back — so they belong with amend rather than with the till.
-        nameof(TreatmentPlansController.StopTreatment),
-        nameof(TreatmentPlansController.ReopenTreatment),
-        // « Éditer le devis » consumes a devis number — the plan's own authorship, so it sits with create and amend.
-        nameof(TreatmentPlansController.IssueDevis),
-        // L5 — the CSV export. A file listing every devis with what each patient owes is the clinic-wide money
-        // read in a more portable form than the screen, so it cannot be laxer than the screen: leaving it on the
-        // class-level AnyClinicRole would have handed reception the whole receivables book in one click. The
-        // drift guard below is what caught this action arriving unclassified.
-        nameof(TreatmentPlansController.ExportPlans),
-        // I1 — the six that used to inherit a bare [Authorize], i.e. any role. Creating a devis numbers and
-        // accepts it in one save: a gapless number is consumed and the amount enters « Créances » at once.
-        nameof(TreatmentPlansController.CreatePlan),
-        nameof(TreatmentPlansController.UpdatePlan),
-        nameof(TreatmentPlansController.AcceptPlan),
-        nameof(TreatmentPlansController.CompletePlan),
-        nameof(TreatmentPlansController.DeletePlan),
-        // Reordering changes no money, but the sequence IS the treatment sequence — see the class remarks on why
-        // its old « cosmetic » justification stopped holding.
-        nameof(TreatmentPlansController.ReorderItems),
-        // Voiding an installment payment alters what the patient has paid on a numbered devis — the same
-        // class as cancelling an invoice or establishing an avoir, not everyday collection.
+        // Voiding an installment payment alters what the patient has paid — a money correction, not devis work.
         nameof(TreatmentPlansController.VoidInstallmentPayment),
-        // Group B — marking an échéance cheque encaissé en banque. It moves no money, so it is NOT here for the
-        // fiscal reason its neighbours are: « quels chèques ai-je portés en banque ? » is the clinic's uncashed
-        // exposure viewed one row at a time, the same clinic-wide money read as `/cheques` itself, which is
-        // AdminOrDoctor. Reception collects a cheque; reconciling the drawer against the bank is the owner's.
+        // Marking an échéance cheque encaissé en banque belongs to « Chèques », a clinic-wide money screen.
         nameof(TreatmentPlansController.SetInstallmentPaymentBanked),
-        // Marking an act réalisé auto-completes the devis once it is the last one, and it is the clinical
-        // assertion the invoice is built from. It carried NO policy at all before (adjacent defect A-13), so a
-        // secretary could close a devis. Moved out of AnyAuthenticatedActions deliberately.
-        nameof(TreatmentPlansController.MarkItemDone),
-        // The correction path for that same assertion — it reopens a closed devis, so it cannot be looser.
-        nameof(TreatmentPlansController.UnmarkItemDone),
-        // Multi-séance acts. The step-level twin of UnmarkItemDone: detaching one step of a bridge from the fiche
-        // that evidenced it reopens the act, and once it was the last step, the devis with it. It cannot be
-        // looser than the act-level row beside it.
-        nameof(TreatmentPlansController.UnmarkItemStep),
-        // Setting an act's steps moves NO money — the price, the total and the échéancier are all untouched, and
-        // it does not bump the revision — so it is NOT here for the fiscal reason most of this group is. It is
-        // here for ReorderItems' reason, which this controller has already settled: the sequence *is* the
-        // treatment sequence, and « ce bridge se fait en trois séances, pas en quatre » is a clinical judgement
-        // rather than front-desk work. Classifying it as reception's while its coarser sibling is the dentist's
-        // would be exactly the drift this guard exists to catch.
-        nameof(TreatmentPlansController.SetItemSteps),
-        // Turning an act already carried out into a treatment. It consumes a gapless devis number in the same
-        // save — CreatePlan's own reason — and it can additionally ATTACH an issued note d'honoraires to the plan
-        // it creates, which decides whether that plan appears in « Solde patient » at all. Nothing else on this
-        // controller reaches across to a numbered note; classifying it as reception's would put the clinic's own
-        // billing arithmetic behind the front desk.
-        nameof(TreatmentPlansController.ContinueRecordedAct),
-        // Phase 4's capabilities. Each one alters what a numbered document says or what the patient owes on it:
-        //   DuplicatePlan   — authors a new proposal (un-numbered, so it claims nothing, but it IS authorship)
-        //   RelinkSeance    — re-states which act a recorded séance evidences
-        nameof(TreatmentPlansController.DuplicatePlan),
-        nameof(TreatmentPlansController.RelinkSeance),
     };
 
     /// <summary>
@@ -175,6 +106,32 @@ public class TreatmentPlansControllerAuthorizationTests
         // Owner's call, 2026-11-28: the secretary edits the price and the remise of an act on a treatment.
         nameof(TreatmentPlansController.AmendPlan),
         nameof(TreatmentPlansController.SetItemDiscount),
+        // Owner's call, 2026-11-28: the secretary does all the devis and treatment work a dentist does.
+        nameof(TreatmentPlansController.UncancelPlan),
+        nameof(TreatmentPlansController.WithdrawItem),
+        nameof(TreatmentPlansController.RestoreItem),
+        nameof(TreatmentPlansController.DetachNote),
+        nameof(TreatmentPlansController.ReassignPatient),
+        nameof(TreatmentPlansController.SetPlanDoctor),
+        nameof(TreatmentPlansController.CancelPlan),
+        nameof(TreatmentPlansController.ReviseInstallments),
+        nameof(TreatmentPlansController.StopTreatment),
+        nameof(TreatmentPlansController.ReopenTreatment),
+        nameof(TreatmentPlansController.IssueDevis),
+        nameof(TreatmentPlansController.ExportPlans),
+        nameof(TreatmentPlansController.CreatePlan),
+        nameof(TreatmentPlansController.UpdatePlan),
+        nameof(TreatmentPlansController.AcceptPlan),
+        nameof(TreatmentPlansController.CompletePlan),
+        nameof(TreatmentPlansController.DeletePlan),
+        nameof(TreatmentPlansController.ReorderItems),
+        nameof(TreatmentPlansController.MarkItemDone),
+        nameof(TreatmentPlansController.UnmarkItemDone),
+        nameof(TreatmentPlansController.UnmarkItemStep),
+        nameof(TreatmentPlansController.SetItemSteps),
+        nameof(TreatmentPlansController.ContinueRecordedAct),
+        nameof(TreatmentPlansController.DuplicatePlan),
+        nameof(TreatmentPlansController.RelinkSeance),
     };
 
     [Theory]

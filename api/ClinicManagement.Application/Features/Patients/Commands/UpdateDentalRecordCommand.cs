@@ -130,9 +130,6 @@ public class UpdateDentalRecordCommand : IRequest<Result<DentalRecordDto>>
 
 public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalRecordCommand, Result<DentalRecordDto>>
 {
-    /// <summary>The refusal a secretary gets for « Corriger la note » from the fiche; the modal branches on it.</summary>
-    public const string CorrectionRequiresDoctorCode = "correction_requires_doctor";
-
     private readonly IDentalRecordRepository _dentalRecordRepository;
     private readonly IPatientRepository _patientRepository;
     private readonly IToothStateRepository _toothStateRepository;
@@ -350,15 +347,7 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
                         return Result<DentalRecordDto>.FailureFrom(allowed);
                     }
 
-                    // ⚠️ A correction cancels every payment on the note — the same act as the note's own
-                    // « Corriger », which is AdminOrDoctor. The fiche is open to reception (AnyClinicRole), so the
-                    // role is checked here or a secretary could void la caisse through the fiche's door.
-                    if (_clinicContext.GetUserRole() is not (User.RoleAdmin or User.RoleDoctor or User.RoleManager))
-                    {
-                        return Result<DentalRecordDto>.Failure(
-                            "Seul un praticien ou un administrateur peut corriger une note d'honoraires.",
-                            CorrectionRequiresDoctorCode);
-                    }
+                    // Every clinic role may correct here, the secretary included (owner's call, 2026-11-28).
 
                     // ── The correction ──────────────────────────────────────────────────────────────────────
                     //

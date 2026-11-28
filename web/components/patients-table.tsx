@@ -1,5 +1,5 @@
 "use client"
-import { runsTheClinic } from "@/lib/auth/can"
+import { isClinicMember } from "@/lib/auth/can"
 
 import { useCallback, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -120,7 +120,7 @@ export function PatientsTable({
   const [checkFailed, setCheckFailed] = useState(false)
   // Delete is admin-gated (finding #15) — matches the app's admin-only destructive-action convention.
   const { user } = useSession()
-  const isAdmin = runsTheClinic(user?.role)
+  const canDelete = isClinicMember(user?.role)
 
   // Ask the server what blocks this patient as soon as the dialog opens.
   useEffect(() => {
@@ -503,7 +503,7 @@ export function PatientsTable({
                     {p.isArchived && (
                       <DropdownMenuItem onSelect={() => handleUnarchive(p)}>Restaurer</DropdownMenuItem>
                     )}
-                    {isAdmin && (
+                    {canDelete && (
                       <DropdownMenuItem
                         className="text-destructive focus:text-destructive"
                         onSelect={() => setPatientToDelete(p)}
@@ -644,7 +644,7 @@ export function PatientsTable({
                           >
                             <Folder className="h-4 w-4" />
                           </Button>
-                          {isAdmin && (
+                          {canDelete && (
                             <Button
                               variant="ghost"
                               size="sm"
