@@ -142,6 +142,13 @@ public class DentalRecordActHandlerTests
             return CreateHandlerCore();
         }
 
+        /// <summary>The create handler over whatever roster the test arranged (cabinet de groupe A2).</summary>
+        public CreateDentalRecordCommandHandler CreateHandlerWithRoster()
+        {
+            Context.Setup(c => c.GetUserId()).Returns((string?)null);
+            return CreateHandlerCore();
+        }
+
         private CreateDentalRecordCommandHandler CreateHandlerCore() => new(
             Patients.Object, Records.Object, ToothStates.Object, Plans.Object, ProcedureTypes.Object,
             Invoices.Object, Doctors.Object,
@@ -490,5 +497,113 @@ public class DentalRecordActHandlerTests
 
         Assert.True(finished.IsSuccess, finished.Error);
         Assert.Equal(AppointmentStatus.Completed, visit.Status);
+    }
+
+    // ── Cabinet de groupe A2 — the fiche's dentist is correctable, and its paper and note follow ─────────────────
+
+    private static (Doctor A, Doctor B) TwoDentists(Harness h)
+    {
+        var drA = new Doctor(Guid.NewGuid(), ClinicId, "Amel", "Ben Ali", "Dentist");
+        var drB = new Doctor(Guid.NewGuid(), ClinicId, "Brahim", "Saïdi", "Orthodontist");
+        drB.SetCachet("cachet/b", "image/png");
+        h.Doctors.Setup(r => r.GetByClinicIdAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(new[] { drA, drB });
+        h.Doctors.Setup(r => r.GetByIdAsync(drA.Id, It.IsAny<CancellationToken>())).ReturnsAsync(drA);
+        h.Doctors.Setup(r => r.GetByIdAsync(drB.Id, It.IsAny<CancellationToken>())).ReturnsAsync(drB);
+        return (drA, drB);
+    }
+
+    private static DentalRecord RecordOf(Harness h, Guid doctorId)
+    {
+        var record = new DentalRecord(Guid.NewGuid(), h.Patient.Id, h.Patient.ClinicId, Intervention, 0m, true);
+        record.SetDoctor(doctorId);
+        h.Records.Setup(r => r.GetByIdAsync(record.Id, It.IsAny<CancellationToken>())).ReturnsAsync(record);
+        h.ToothStates.Setup(r => r.GetByDentalRecordIdAsync(record.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<ToothState>());
+        return record;
+    }
+
+    [Fact]
+    public async Task An_Update_That_Names_No_Dentist_Leaves_The_Attribution_Alone()
+    {
+        var h = new Harness();
+        var (drA, _) = TwoDentists(h);
+        var record = RecordOf(h, drA.Id);
+
+        // « Terminer la séance », the continuation and every older caller send no doctorId.
+        var result = await h.UpdateHandler().Handle(h.UpdateCommand(record.Id, Input()), CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(drA.Id, record.DoctorId);
+        h.MedicalDocuments.Verify(r => r.UpdateAsync(It.IsAny<MedicalDocument>(), It.IsAny<CancellationToken>()), Times.Never);
+        h.Invoices.Verify(r => r.UpdateAsync(It.IsAny<Invoice>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Correcting_The_Dentist_Reissues_The_Fiches_Ordonnance_And_Moves_Its_Note()
+    {
+        var h = new Harness();
+        var (drA, drB) = TwoDentists(h);
+        var record = RecordOf(h, drA.Id);
+        var ordonnance = new MedicalDocument(
+            Guid.NewGuid(), h.Patient.Id, ClinicId, "prescription", Intervention, "Jean Dupont", null,
+            "{\"medications\":[]}", "Cabinet", "Adresse", "71", "Dr. Amel Ben Ali", "Médecin dentiste",
+            dentalRecordId: record.Id);
+        ordonnance.SetIssuingDoctor(drA.Id, "Dr. Amel Ben Ali", "Médecin dentiste");
+        h.MedicalDocuments.Setup(r => r.GetFicheOrdonnancesForDentalRecordsAsync(
+                ClinicId, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { ordonnance });
+        var note = new Invoice(Guid.NewGuid(), ClinicId, h.Patient.Id, dentalRecordId: record.Id);
+        note.SetDoctor(drA.Id);
+        h.Invoices.Setup(r => r.GetByDentalRecordAsync(ClinicId, record.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { note });
+
+        var command = h.UpdateCommand(record.Id, Input());
+        command.DoctorId = drB.Id;
+        // No prescription sent: the paper already issued still has to follow the séance.
+        var result = await h.UpdateHandler().Handle(command, CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(drB.Id, record.DoctorId);
+        Assert.Equal(drB.Id, ordonnance.IssuingDoctorId);
+        Assert.Equal("Dr. Brahim Saïdi", ordonnance.DoctorName);
+        Assert.Equal("Orthodontiste", ordonnance.DoctorSpecialty);
+        Assert.Contains("cachet/b", ordonnance.ContentJson);
+        Assert.Equal(drB.Id, note.DoctorId);
+        h.Invoices.Verify(r => r.UpdateAsync(note, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_Foreign_Dentist_Never_Unattributes_The_Fiche()
+    {
+        var h = new Harness();
+        var (drA, _) = TwoDentists(h);
+        var record = RecordOf(h, drA.Id);
+
+        var command = h.UpdateCommand(record.Id, Input());
+        command.DoctorId = Guid.NewGuid();
+        var result = await h.UpdateHandler().Handle(command, CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(drA.Id, record.DoctorId);
+        h.Invoices.Verify(r => r.UpdateAsync(It.IsAny<Invoice>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_New_Fiche_Names_The_Dentist_It_Was_Sent()
+    {
+        var h = new Harness();
+        var (_, drB) = TwoDentists(h);
+        DentalRecord? saved = null;
+        h.Records.Setup(r => r.AddAsync(It.IsAny<DentalRecord>(), It.IsAny<CancellationToken>()))
+            .Callback<DentalRecord, CancellationToken>((r, _) => saved = r)
+            .ReturnsAsync((DentalRecord r, CancellationToken _) => r);
+
+        var command = h.CreateCommand(Input());
+        command.DoctorId = drB.Id;
+        var result = await h.CreateHandlerWithRoster().Handle(command, CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(drB.Id, saved!.DoctorId);
     }
 }

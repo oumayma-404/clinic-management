@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.Extensions.Logging;
+using ClinicManagement.Application.Common;
 using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
@@ -82,6 +83,12 @@ public class StartTreatmentCommand : IRequest<Result<TreatmentPlanDto>>
     /// </para>
     /// </summary>
     public List<TreatmentPlanItemStepRequest>? Steps { get; set; }
+
+    /// <summary>
+    /// The dentist the booking is for (cabinet de groupe A4) — the treatment, and every note later raised from
+    /// it, is credited to them. Validated against the roster; omitted or foreign, the caller's own record.
+    /// </summary>
+    public Guid? DoctorId { get; set; }
 }
 
 public class StartTreatmentCommandHandler : IRequestHandler<StartTreatmentCommand, Result<TreatmentPlanDto>>
@@ -89,6 +96,8 @@ public class StartTreatmentCommandHandler : IRequestHandler<StartTreatmentComman
     private readonly ITreatmentPlanRepository _planRepository;
     private readonly IPatientRepository _patientRepository;
     private readonly IProcedureTypeRepository _procedureTypeRepository;
+    private readonly IDoctorRepository _doctorRepository;
+    private readonly IClinicContext _clinicContext;
     private readonly ICurrentClinicResolver _clinicResolver;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<StartTreatmentCommandHandler> _logger;
@@ -97,6 +106,8 @@ public class StartTreatmentCommandHandler : IRequestHandler<StartTreatmentComman
         ITreatmentPlanRepository planRepository,
         IPatientRepository patientRepository,
         IProcedureTypeRepository procedureTypeRepository,
+        IDoctorRepository doctorRepository,
+        IClinicContext clinicContext,
         ICurrentClinicResolver clinicResolver,
         IUnitOfWork unitOfWork,
         ILogger<StartTreatmentCommandHandler> logger)
@@ -104,6 +115,8 @@ public class StartTreatmentCommandHandler : IRequestHandler<StartTreatmentComman
         _planRepository = planRepository;
         _patientRepository = patientRepository;
         _procedureTypeRepository = procedureTypeRepository;
+        _doctorRepository = doctorRepository;
+        _clinicContext = clinicContext;
         _clinicResolver = clinicResolver;
         _unitOfWork = unitOfWork;
         _logger = logger;
@@ -142,6 +155,17 @@ public class StartTreatmentCommandHandler : IRequestHandler<StartTreatmentComman
             // The act's own name is the treatment's title — the dentist named it by picking it, and asking for
             // a title as well would be a second field for one fact.
             var plan = new TreatmentPlan(Guid.NewGuid(), clinicId, request.PatientId, procedure.Name);
+
+            // Before A4 nothing set it: a treatment followed from the booking dialog credited nobody, and so did
+            // every note later raised from it (`CreateInvoiceFromTreatmentPlanCommand` copies the plan's).
+            var clinicDoctorIds = await PractitionerAttribution.LoadClinicDoctorIdsAsync(
+                _doctorRepository, clinicId, cancellationToken);
+            var userId = _clinicContext.GetUserId();
+            var callerDoctorId = string.IsNullOrEmpty(userId)
+                ? null
+                : (await _doctorRepository.GetByUserIdAsync(userId, cancellationToken))?.Id;
+            plan.SetDoctor(PractitionerAttribution.Resolve(request.DoctorId, null, callerDoctorId, clinicDoctorIds));
+
             plan.SetItems(new[]
             {
                 (procedure.Name, total, (IReadOnlyList<int>)request.ToothNumbers.Distinct().ToList()),

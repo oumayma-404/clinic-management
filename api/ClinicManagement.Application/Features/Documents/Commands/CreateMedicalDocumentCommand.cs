@@ -274,6 +274,15 @@ public class CreateMedicalDocumentCommandHandler : IRequestHandler<CreateMedical
                 fileId,
                 request.AppointmentId);
 
+            // A named practitioner prints from their own record, never from the browser's text — the cachet above
+            // is resolved from the same id, so the two halves of the identity cannot name two dentists.
+            var issuer = await DocumentIssuer.ResolveAsync(
+                request.IssuingDoctorId, patientClinicResult.Value, _doctorRepository, cancellationToken);
+            if (issuer != null)
+            {
+                DocumentIssuer.Apply(document, issuer);
+            }
+
             await _documentRepository.AddAsync(document, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 

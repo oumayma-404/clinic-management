@@ -81,6 +81,9 @@ export const FICHE_PAYLOAD_SECTION = {
   appointmentId: "derived",
   // « Terminer la séance » — an instruction for this one press, not a value of the fiche: nothing to reconcile.
   finishSeance: "derived",
+  // Cabinet de groupe A2 — an untouched « Praticien » is derived from the stored fiche on render, so « Recharger »
+  // takes a colleague's correction; a dentist picked on this screen is this screen's.
+  doctorId: "derived",
   prescription: "prescription",
 } as const satisfies Record<string, ReconciledPart | "derived">
 

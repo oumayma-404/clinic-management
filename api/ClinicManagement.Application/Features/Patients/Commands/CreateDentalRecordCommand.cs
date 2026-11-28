@@ -304,11 +304,9 @@ public class CreateDentalRecordCommandHandler : IRequestHandler<CreateDentalReco
             // L9 — who performed the séance. Derived from the documented appointment when there is one (that is the
             // most reliable source: the visit was booked with a practitioner), else the caller's own Doctor record.
             // A fiche with no attribution is a real outcome and is left null rather than guessed at.
-            var recordAppointmentDoctorId = appointmentId.HasValue
-                ? (await _appointmentRepository.GetByIdAsync(appointmentId.Value, cancellationToken))?.DoctorId
-                : null;
-            record.SetDoctor(await ResolveAttributedDoctorAsync(
-                request.DoctorId, recordAppointmentDoctorId, clinicResult.Value, cancellationToken));
+            record.SetDoctor(await FichePractitioner.ResolveAsync(
+                request.DoctorId, appointmentId, clinicResult.Value, _clinicContext.GetUserId(),
+                _doctorRepository, _appointmentRepository, cancellationToken));
 
             await _dentalRecordRepository.AddAsync(record, cancellationToken);
 
@@ -464,33 +462,6 @@ public class CreateDentalRecordCommandHandler : IRequestHandler<CreateDentalReco
             _logger.LogError(ex, "Unhandled failure creating a dental record");
             return Result<DentalRecordDto>.Failure("Erreur lors de l'enregistrement de la fiche de soins. Veuillez réessayer.");
         }
-    }
-
-    /// <summary>
-    /// The practitioner to attribute this to, through the one shared precedence rule
-    /// (<see cref="PractitionerAttribution"/>): an explicitly named one, else the visit's, else the caller's own
-    /// <c>Doctor</c> record.
-    /// <para>
-    /// The caller is the <b>last</b> resort, not the first: a secretary recording a dentist's work must not credit
-    /// themselves. In the common Tunisian single-dentist practice the owner *is* the caller, which is exactly where
-    /// the fall-back is correct.
-    /// </para>
-    /// </summary>
-    private async Task<Guid?> ResolveAttributedDoctorAsync(
-        Guid? explicitDoctorId, Guid? appointmentDoctorId, Guid clinicId, CancellationToken cancellationToken)
-    {
-        var clinicDoctorIds = await PractitionerAttribution.LoadClinicDoctorIdsAsync(
-            _doctorRepository, clinicId, cancellationToken);
-
-        Guid? callerDoctorId = null;
-        var userId = _clinicContext.GetUserId();
-        if (!string.IsNullOrEmpty(userId))
-        {
-            callerDoctorId = (await _doctorRepository.GetByUserIdAsync(userId, cancellationToken))?.Id;
-        }
-
-        return PractitionerAttribution.Resolve(
-            explicitDoctorId, appointmentDoctorId, callerDoctorId, clinicDoctorIds);
     }
 
 }

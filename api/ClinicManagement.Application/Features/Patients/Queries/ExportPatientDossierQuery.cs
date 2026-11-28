@@ -45,6 +45,7 @@ public class ExportPatientDossierQueryHandler
     private readonly IPatientRepository _patients;
     private readonly IClinicRepository _clinics;
     private readonly IAppointmentRepository _appointments;
+    private readonly IDoctorRepository _doctors;
     private readonly IDentalRecordRepository _dentalRecords;
     private readonly IToothStateRepository _toothStates;
     private readonly IMedicalDocumentRepository _documents;
@@ -60,6 +61,7 @@ public class ExportPatientDossierQueryHandler
         IPatientRepository patients,
         IClinicRepository clinics,
         IAppointmentRepository appointments,
+        IDoctorRepository doctors,
         IDentalRecordRepository dentalRecords,
         IToothStateRepository toothStates,
         IMedicalDocumentRepository documents,
@@ -74,6 +76,7 @@ public class ExportPatientDossierQueryHandler
         _patients = patients;
         _clinics = clinics;
         _appointments = appointments;
+        _doctors = doctors;
         _dentalRecords = dentalRecords;
         _toothStates = toothStates;
         _documents = documents;
@@ -110,6 +113,9 @@ public class ExportPatientDossierQueryHandler
         var teeth = (await _toothStates.GetByPatientIdAsync(request.PatientId, cancellationToken)).ToList();
         var docs = (await _documents.GetByPatientIdAsync(request.PatientId, cancellationToken)).ToList();
         var files = (await _files.GetByPatientIdAsync(request.PatientId, cancellationToken)).ToList();
+        // The roster, retired practitioners included: a past RDV names the dentist who has since left.
+        var practitionerNames = (await _doctors.GetByClinicIdAsync(clinicId.Value, cancellationToken))
+            .ToDictionary(d => d.Id, d => d.FullName);
 
         var (contents, unreadable) = await FetchWhatCanBeFetchedAsync(files, cancellationToken);
 
@@ -123,7 +129,8 @@ public class ExportPatientDossierQueryHandler
             files,
             contents,
             unreadable,
-            ClinicClock.ClinicToday());
+            ClinicClock.ClinicToday(),
+            practitionerNames);
 
         // Recorded BEFORE the archive is handed back, and not best-effort — see the class note.
         try

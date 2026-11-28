@@ -982,7 +982,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
       if (appointment.patientId) {
         try {
           const materialised = await materialiseTreatments(
-            selectedActs, procedureTypes, appointment.patientId, createdPlansRef.current,
+            selectedActs, procedureTypes, appointment.patientId, createdPlansRef.current, effectiveDoctorId,
           )
           actsToSend = materialised.acts
           freshPlanIds = materialised.planIdByItem

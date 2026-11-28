@@ -12,6 +12,7 @@ using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
 using ClinicManagement.Domain.Services;
+using System.Text.Json.Serialization;
 
 namespace ClinicManagement.Application.Features.Patients.Commands;
 
@@ -126,6 +127,23 @@ public class UpdateDentalRecordCommand : IRequest<Result<DentalRecordDto>>
     /// while its first save had already completed it.
     /// </summary>
     public bool FinishSeance { get; set; }
+
+    /// <summary>
+    /// Which practitioner performed the séance — a correction (cabinet de groupe A2). ⚠️ Tri-state: <b>absent</b>
+    /// leaves the attribution as it is (« Terminer la séance », the continuation and every older caller omit
+    /// it); <b>present</b> re-resolves it like the create path (this id › the visit's dentist › the caller). A
+    /// change re-issues the fiche's own ordonnances and moves its note's attribution.
+    /// </summary>
+    public Guid? DoctorId
+    {
+        get => _doctorId;
+        set { _doctorId = value; DoctorIdSpecified = true; }
+    }
+
+    private Guid? _doctorId;
+
+    /// <summary>Was <see cref="DoctorId"/> in the payload? Not on the wire in either direction.</summary>
+    [JsonIgnore] public bool DoctorIdSpecified { get; private set; }
 }
 
 public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalRecordCommand, Result<DentalRecordDto>>
@@ -304,6 +322,17 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
             dentalRecord.SetPayment(
                 request.PaymentMethod is null ? null : method,
                 request.ChequeNumber, request.ChequeBankName, request.ChequeDueDate);
+
+            // Cabinet de groupe A2 — the dentist is corrected only when the save names one (tri-state).
+            var doctorBefore = dentalRecord.DoctorId;
+            if (request.DoctorIdSpecified)
+            {
+                // A correction never un-attributes: a stale or foreign id that resolves to nobody keeps the dentist.
+                dentalRecord.SetDoctor(await FichePractitioner.ResolveAsync(
+                    request.DoctorId, dentalRecord.AppointmentId, clinicResult.Value, _clinicContext.GetUserId(),
+                    _doctorRepository, _appointmentRepository, cancellationToken) ?? doctorBefore);
+            }
+            var doctorChanged = dentalRecord.DoctorId != doctorBefore;
 
             // The séance's own arithmetic, checked whether or not a note bills it — the guard below runs only when
             // one does, so on an unbilled fiche this was the gap that let « payé » exceed the acts.
@@ -558,6 +587,25 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
              * /documents/prescription surfaces here as a 409 — which is exactly right, and is what the modal's
              * `useConflict` turns into a « Recharger » rather than a dead form.
              */
+            // Another dentist did this séance: the paper it issued and the note it raised follow, in this same
+            // transaction. Attribution only — the note's printed content does not change.
+            if (doctorChanged)
+            {
+                await FicheOrdonnanceEmitter.ReissueAsync(
+                    dentalRecord, clinicResult.Value, _documentRepository, _clinicRepository, _doctorRepository,
+                    cancellationToken);
+                foreach (var fichesNote in await _invoiceRepository.GetByDentalRecordAsync(
+                             clinicResult.Value, dentalRecord.Id, cancellationToken) ?? Array.Empty<Invoice>())
+                {
+                    if (fichesNote.DoctorId == dentalRecord.DoctorId)
+                    {
+                        continue;
+                    }
+                    fichesNote.SetDoctor(dentalRecord.DoctorId);
+                    await _invoiceRepository.UpdateAsync(fichesNote, cancellationToken);
+                }
+            }
+
             // Absent → skipped entirely; empty → a statement. See FicheOrdonnanceResult.None.
             var ordonnance = request.Prescription is null
                 ? FicheOrdonnanceResult.None

@@ -149,6 +149,18 @@ public class MedicalDocument : Entity<Guid>, IAuditable
         UpdatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// Issue this document in a practitioner's name: the id, and the name + spécialité printed from that same
+    /// record. One mutator for the three, so the cachet (resolved from the id) and the printed name cannot come
+    /// from two different dentists. Does not stamp <see cref="UpdatedAt"/>: it always travels with a content write.
+    /// </summary>
+    public void SetIssuingDoctor(Guid? doctorId, string doctorName, string doctorSpecialty)
+    {
+        IssuingDoctorId = doctorId == Guid.Empty ? null : doctorId;
+        DoctorName = doctorName ?? string.Empty;
+        DoctorSpecialty = doctorSpecialty ?? string.Empty;
+    }
+
     public void Update(
         DateTime documentDate,
         string contentJson,

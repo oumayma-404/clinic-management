@@ -190,6 +190,7 @@ export function PatientPlansStrip({ plans, onOpen, onChanged, onRecordVisit }: P
           presetPatientName={booking.plan.patientName ?? undefined}
           presetPlanId={booking.plan.id}
           presetPlanActs={booking.presets}
+          defaultDoctorId={booking.plan.doctorId ?? undefined}
           defaultDay={booking.defaultDay}
           onSuccess={() => {
             setBooking(null)

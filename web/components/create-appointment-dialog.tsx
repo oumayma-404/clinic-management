@@ -1001,7 +1001,7 @@ export function CreateAppointmentDialog({
       if (!isBusySlot && patientId) {
         try {
           const materialised = await materialiseTreatments(
-            selectedActs, procedureTypes, patientId, createdPlansRef.current,
+            selectedActs, procedureTypes, patientId, createdPlansRef.current, selectedDoctorId,
           )
           actsToSend = materialised.acts
           freshPlanIds = materialised.planIdByItem

@@ -59,6 +59,11 @@ export interface CreateDentalRecordRequest {
   // Optional: the appointment this record documents — completes it + dismisses its post-visit prompt.
   appointmentId?: string | null;
   /**
+   * Who did the séance (cabinet de groupe A2). ⚠️ Tri-state on update: omit it and the fiche keeps its dentist; send
+   * it and the fiche, its ordonnances and its note move to that dentist. The modal sends it only at 2+ dentists.
+   */
+  doctorId?: string | null;
+  /**
    * « Terminer la séance » — the visit becomes « Terminé » now. Absent or false, the server decides by the clock:
    * a fiche saved while its séance is still running leaves the visit « En cours » (`FicheVisitCompletion`).
    */

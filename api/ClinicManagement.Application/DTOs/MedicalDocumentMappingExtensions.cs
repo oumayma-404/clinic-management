@@ -33,6 +33,7 @@ public static class MedicalDocumentMappingExtensions
         FileId = document.FileId,
         AppointmentId = document.AppointmentId,
         DentalRecordId = document.DentalRecordId,
+        IssuingDoctorId = document.IssuingDoctorId,
         Version = document.Version,
         CreatedAt = document.CreatedAt,
         UpdatedAt = document.UpdatedAt,

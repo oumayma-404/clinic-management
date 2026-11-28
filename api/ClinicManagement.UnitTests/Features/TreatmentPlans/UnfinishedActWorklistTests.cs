@@ -116,6 +116,20 @@ public class UnfinishedActWorklistTests
         Assert.Equal("Amine Trabelsi", row.PatientName);
     }
 
+    /// <summary>Cabinet de groupe A5 — « Planifier » pre-picks the dentist who left the act unfinished.</summary>
+    [Fact]
+    public async Task A_Row_Names_The_Dentist_Of_Its_Fiche()
+    {
+        var dentist = Guid.NewGuid();
+        var record = Record(NewRecordId, new DateTime(2026, 9, 1, 9, 0, 0, DateTimeKind.Utc));
+        record.SetDoctor(dentist);
+        RecordsAre(record);
+
+        var result = await Read();
+
+        Assert.Equal(dentist, Assert.Single(result.Value!.Items).DoctorId);
+    }
+
     /// <summary>
     /// ⚠️ <b>The whole point of the class.</b> The tick stays on the act for ever — it records what the dentist
     /// saw — so a fiche a devis has since picked up must leave this list by the OTHER question. Reading the flag

@@ -169,6 +169,19 @@ public sealed class PractitionerRenderSnapshot
         };
     }
 
+    /// <summary>
+    /// This snapshot with the practitioner's own values (cachet, n° CNOMDT) removed — the fallback once a document
+    /// changes dentist, so the new dentist never inherits the previous one's cachet.
+    /// </summary>
+    public PractitionerRenderSnapshot WithoutPractitioner() => new()
+    {
+        ClinicCity = ClinicCity,
+        ClinicEmail = ClinicEmail,
+        LetterheadHeaderKey = LetterheadHeaderKey,
+        LetterheadFooterKey = LetterheadFooterKey,
+        LetterheadBodyKey = LetterheadBodyKey,
+    };
+
     private static string? ReadString(JsonObject content, string key)
         => content.TryGetPropertyValue(key, out var node) && node is JsonValue value
             && value.TryGetValue<string>(out var s)

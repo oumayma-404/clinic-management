@@ -70,3 +70,24 @@ fix — so the question is answered where it can be acted on.
 
 Privacy between associates, a « par praticien » money table, rétrocession, a dentist on the devis PDF and in reminders,
 per-dentist letterhead, refusing to retire a practitioner who still has an account.
+
+## Round 2 — WP-A: who signs, who did it
+
+- **A document is issued in ONE dentist's name** — `MedicalDocument.SetIssuingDoctor` + `DocumentIssuer`: the id, the
+  printed name and the spécialité (`DoctorSpecialtyLabels`) come from the same record as the cachet. Create and update
+  take a valid `IssuingDoctorId` (this roster, retired included); an update naming nobody keeps the stored issuer (it
+  used to fall back to the caller, re-stamping a colleague's ordonnance with the reader's cachet). The background PDF
+  job stays verbatim. ⚠️ Two name conventions, both pre-existing: the fiche's ordonnance prints « Dr. Nom », the
+  editor's documents the bare name (the certificat already says « Docteur … »).
+- **Editor « Émis par »** at 2+ dentists only: the document's own › legacy exact name › the RDV's › the signed-in ›
+  the only one › nobody; nobody → « Choisissez le praticien » on save / print / download. A legacy document no
+  roster name matches keeps its printed name.
+- **Fiche « Praticien »** (2+): `UpdateDentalRecordCommand.DoctorId` is tri-state (absent = unchanged) and never
+  un-attributes. A change re-issues the fiche's own documents (`FicheOrdonnanceEmitter.ReissueAsync`) and moves its
+  notes' attribution, in the save's transaction. `FichePractitioner` is the one rule for create, update and the
+  aperçu, which now also takes the visit.
+- **Treatments and next séances**: `StartTreatmentCommand.DoctorId` (the booking's dentist); every plan-booking door
+  passes `defaultDoctorId` — `check:responsive` **N60** derives the doors from the dialog's props.
+- **Devis / notes**: « Praticien » on create at 2+; `PUT /invoices/{id}/doctor` corrects a note on any status (the
+  devis' own shape); /factures rows name the dentist at 2+. Nothing printed changes — one matricule fiscal.
+- **Dossier export**: `rendez-vous.csv` names the dentist from the record, `fiches-de-soins.csv` gains « Praticien ».

@@ -211,6 +211,15 @@ public static class FicheOrdonnanceEmitter
              */
             unitOfWork.SetExpectedVersion(existing, expectedVersion);
             existing.Update(record.InterventionDate, composed.Document.ContentJson);
+            // The printed name follows the cachet the content was just stamped with — copying only the content
+            // left one dentist's cachet under another's name.
+            if (composed.Document.IssuingDoctorId is not null)
+            {
+                existing.SetIssuingDoctor(
+                    composed.Document.IssuingDoctorId,
+                    composed.Document.DoctorName,
+                    composed.Document.DoctorSpecialty);
+            }
             await documents.UpdateAsync(existing, cancellationToken);
             return (existing, composed.Summary);
         }
@@ -332,7 +341,63 @@ public static class FicheOrdonnanceEmitter
             appointmentId: context.AppointmentId,
             dentalRecordId: context.DentalRecordId);
 
+        // The id behind the printed name, so the editor reopens it on this dentist (cabinet de groupe A1).
+        if (doctor is not null)
+        {
+            document.SetIssuingDoctor(doctor.Id, document.DoctorName, document.DoctorSpecialty);
+        }
+
         return (document, summary);
+    }
+
+    /// <summary>
+    /// Re-issue every document this fiche emitted in the name of the fiche's (new) practitioner — the name, the
+    /// spécialité, the cachet and the n° CNOMDT from that one record, the cabinet values kept. Called when a
+    /// correction moves the séance to another dentist; it runs whether or not a prescription was sent, because the
+    /// paper already issued is what has to follow. Only the fiche's OWN documents (<c>DentalRecordId</c>), never a
+    /// legacy one shared through the appointment. Returns how many changed.
+    /// </summary>
+    public static async Task<int> ReissueAsync(
+        DentalRecord record,
+        Guid clinicId,
+        IMedicalDocumentRepository documents,
+        IClinicRepository clinics,
+        IDoctorRepository doctors,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+
+        var doctor = await DocumentIssuer.ResolveAsync(record.DoctorId, clinicId, doctors, cancellationToken);
+        if (doctor is null)
+        {
+            // Nobody to name: the documents keep the identity they were issued with.
+            return 0;
+        }
+
+        var own = (await documents.GetFicheOrdonnancesForDentalRecordsAsync(
+                clinicId, new[] { record.Id }, Array.Empty<Guid>(), cancellationToken) ?? Array.Empty<MedicalDocument>())
+            .Where(d => d.DentalRecordId == record.Id && d.IssuingDoctorId != doctor.Id)
+            .ToList();
+        if (own.Count == 0)
+        {
+            return 0;
+        }
+
+        var snapshot = await PractitionerRenderSnapshot.ResolveAsync(
+            doctor.Id, userId: null, clinicId, doctors, clinics, cancellationToken);
+
+        foreach (var document in own)
+        {
+            var content = snapshot
+                .OrElse(PractitionerRenderSnapshot.ReadFrom(document.ContentJson).WithoutPractitioner())
+                .ApplyTo(document.ContentJson);
+            document.Update(
+                document.DocumentDate, content, document.RecipientDoctorName, document.RecipientDoctorSpecialty);
+            DocumentIssuer.Apply(document, doctor);
+            await documents.UpdateAsync(document, cancellationToken);
+        }
+
+        return own.Count;
     }
 
     /// <summary>Row labels read from whichever array the document type stores its lines in.</summary>

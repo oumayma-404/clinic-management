@@ -263,6 +263,20 @@ public class InvoicesController : ApiControllerBase
         return Ok(result.Value);
     }
 
+    /// <summary>
+    /// Change which practitioner the note is credited to (cabinet de groupe A6) — attribution only, on any status.
+    /// AdminDoctorOrManager, like the devis' <c>PUT /treatment-plans/{id}/doctor</c>.
+    /// </summary>
+    [HttpPut("{id:guid}/doctor")]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
+    public async Task<ActionResult<InvoiceDto>> SetInvoiceDoctor(
+        Guid id, [FromBody] SetInvoiceDoctorCommand command, CancellationToken cancellationToken = default)
+    {
+        command.Id = id;
+        var result = await _mediator.Send(command, cancellationToken);
+        return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
+    }
+
     /// <summary>Issue a draft: assign the number and freeze VAT/stamp + totals.</summary>
     [HttpPost("{id}/issue")]
     public async Task<ActionResult<InvoiceDto>> IssueInvoice(Guid id, CancellationToken cancellationToken = default)

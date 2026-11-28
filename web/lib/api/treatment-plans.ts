@@ -104,6 +104,8 @@ export interface CreateTreatmentPlanRequest {
   notes?: string | null;
   items: TreatmentPlanItemInput[];
   installments: TreatmentPlanInstallmentInput[];
+  /** Who the devis is credited to (cabinet de groupe A6). Omitted: the caller's own record, as before. */
+  doctorId?: string | null;
 }
 
 export interface UpdateTreatmentPlanRequest {
@@ -352,12 +354,15 @@ export const treatmentPlansApi = {
      * two real answers. The key is omitted when it is undefined, which is what the server reads as « null ».
      */
     steps?: TreatmentPlanItemStepInput[]
+    /** The booking's dentist (cabinet de groupe A4). Omitted or foreign, the server falls back to the caller's record. */
+    doctorId?: string | null
   }): Promise<TreatmentPlanDto> =>
     apiPost<TreatmentPlanDto>('/treatment-plans/start', {
       patientId: data.patientId,
       procedureTypeId: data.procedureTypeId,
       agreedTotal: data.agreedTotal ?? null,
       toothNumbers: data.toothNumbers ?? [],
+      doctorId: data.doctorId ?? null,
       ...(data.steps === undefined ? {} : { steps: data.steps }),
     }),
 

@@ -140,19 +140,27 @@ public class UpdateMedicalDocumentCommandHandler : IRequestHandler<UpdateMedical
             // already-snapshotted stored ContentJson back through here, so it must be preserved verbatim
             // (ApplyTo would strip the reserved keys with no caller-doctor to re-add them).
             var contentJson = request.ContentJson;
+            Doctor? newIssuer = null;
             if (user != null)
             {
                 // Re-apply the practitioner/clinic snapshot (the structured editor rebuilds ContentJson from
-                // its own fields and drops the reserved keys). Resolution order is the named practitioner, then
-                // the caller's own doctor record — so an edit by someone with no record of their own (reception,
-                // or an admin who is not a dentist) no longer blanks the cachet + CNOMDT ordre. Then fall back
-                // per-field to the values already snapshotted on the stored document, so an edit that names
-                // nobody still never strips the issuing practitioner's identity. Client-supplied reserved keys
-                // are stripped by ApplyTo regardless (only these trusted server values are written).
+                // its own fields and drops the reserved keys). Client-supplied reserved keys are stripped by
+                // ApplyTo regardless (only these trusted server values are written).
+                //
+                // ⚠️ Cabinet de groupe A1: a NAMED practitioner re-issues the document (id, name, spécialité and
+                // cachet from that one record); NO name keeps the stored issuer. It used to fall back to the
+                // caller's own record, so a dentist reopening a colleague's ordonnance re-stamped it with their
+                // cachet under the colleague's printed name.
+                var stored = PractitionerRenderSnapshot.ReadFrom(document.ContentJson);
+                newIssuer = await DocumentIssuer.ResolveAsync(
+                    request.IssuingDoctorId, user.ClinicId, _doctorRepository, cancellationToken);
+                var issuerId = newIssuer?.Id ?? document.IssuingDoctorId;
                 var resolvedSnapshot = await PractitionerRenderSnapshot.ResolveAsync(
-                    request.IssuingDoctorId, userId, user.ClinicId,
+                    issuerId, userId: null, user.ClinicId,
                     _doctorRepository, _clinicRepository, cancellationToken);
-                var effectiveSnapshot = resolvedSnapshot.OrElse(PractitionerRenderSnapshot.ReadFrom(document.ContentJson));
+                // Another dentist never inherits the previous one's cachet or n° — only the cabinet's values.
+                var changesDentist = newIssuer != null && newIssuer.Id != document.IssuingDoctorId;
+                var effectiveSnapshot = resolvedSnapshot.OrElse(changesDentist ? stored.WithoutPractitioner() : stored);
                 contentJson = effectiveSnapshot.ApplyTo(request.ContentJson);
             }
 
@@ -269,6 +277,10 @@ public class UpdateMedicalDocumentCommandHandler : IRequestHandler<UpdateMedical
                 request.RecipientDoctorSpecialty,
                 isDraft: null, // Don't update draft status
                 fileId);
+            if (newIssuer != null)
+            {
+                DocumentIssuer.Apply(document, newIssuer);
+            }
 
             // Band B — validated against the copy the USER was editing, not the row this handler just read.
             _unitOfWork.SetExpectedVersion(document, request.Version);

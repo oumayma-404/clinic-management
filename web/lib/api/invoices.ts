@@ -20,6 +20,8 @@ export interface CreateInvoiceRequest {
   dentalRecordId?: string | null;
   appointmentId?: string | null;
   lines: InvoiceLineInput[];
+  /** Who the note is credited to (cabinet de groupe A6). Omitted: the visit's dentist, else the caller's record. */
+  doctorId?: string | null;
 }
 
 export interface RecordPaymentRequest {
@@ -118,6 +120,13 @@ export const invoicesApi = {
     id: string,
     data: CreateInvoiceRequest & { version?: number },
   ): Promise<InvoiceDto> => apiPut<InvoiceDto>(`/invoices/${id}`, data),
+
+  /**
+   * Correct who the note is credited to (cabinet de groupe A6) — attribution only, on any status, never printed.
+   * `null` clears it. Refused with `practitioner_not_found` for a dentist outside this cabinet.
+   */
+  setDoctor: async (id: string, doctorId: string | null, version?: number): Promise<InvoiceDto> =>
+    apiPut<InvoiceDto>(`/invoices/${id}/doctor`, { doctorId, version }),
 
   issue: async (id: string): Promise<InvoiceDto> =>
     apiPost<InvoiceDto>(`/invoices/${id}/issue`, {}),
