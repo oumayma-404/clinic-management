@@ -87,7 +87,43 @@ per-dentist letterhead, refusing to retire a practitioner who still has an accou
   notes' attribution, in the save's transaction. `FichePractitioner` is the one rule for create, update and the
   aperçu, which now also takes the visit.
 - **Treatments and next séances**: `StartTreatmentCommand.DoctorId` (the booking's dentist); every plan-booking door
-  passes `defaultDoctorId` — `check:responsive` **N60** derives the doors from the dialog's props.
+  passes `defaultDoctorId` — `check:responsive` **N61** derives the doors from the dialog's props.
 - **Devis / notes**: « Praticien » on create at 2+; `PUT /invoices/{id}/doctor` corrects a note on any status (the
   devis' own shape); /factures rows name the dentist at 2+. Nothing printed changes — one matricule fiscal.
 - **Dossier export**: `rendez-vous.csv` names the dentist from the record, `fiches-de-soins.csv` gains « Praticien ».
+- **A corrected fiche's PDF follows**: a re-issued ordonnance already filed as a PDF gets it re-drawn
+  (`IDocumentPdfQueue` → `PdfGenerationJob`), after the commit, best-effort.
+
+## Round 2 — WP-B: the agenda says whose RDV
+
+- **A colour per dentist**: `Doctor.AgendaColorHex` (nullable, palette-only). `DoctorAgendaColor` answers it: the
+  stored one, else by order of arrival (blue, coral, teal, violet, amber, green, rose, olive, sky, indigo, mint),
+  skipping colours a colleague shows. Slate is never offered — it means « Sans praticien ». « Taken » is the colour
+  shown today, automatic ones included, so picking never repaints anyone else. Nothing is written until somebody picks.
+- ⚠️ **Saved through `PUT /api/doctors/{id}/agenda-color`, never the roster save** (a replace-whole-list setter).
+  Refusals: `agenda_color_taken` (409), `agenda_color_off_palette` (400). `DoctorRosterProjection` is the one
+  `DoctorDto` builder.
+- **One painter**: `lib/agenda/appointment-hue.ts` — 2+ dentists → the dentist's colour (none → slate), else the lead
+  act's. Agenda block, month chip, phone dots, legend, dashboard ribbon and « Au fauteuil », RDV list, patient visits,
+  booking recap. `check:responsive` **N60** fails any other read of `procedureColorHex`.
+- **Dashboard « Aujourd'hui »** follows the « Praticien » filter (shared with « L'argent »); one « Au fauteuil » per
+  busy dentist; load % over the sum of each dentist's hours (congés not counted); « Plages libres » per dentist.
+- **Overlap warning** uses the server's own rule (`competesFor`); a cabinet-wide block reads « au cabinet ».
+
+## Round 2 — WP-C: who is told, and the totals
+
+- **Roster save retires only what the screen removed** (`retiredDoctorIds`); a dentist added meanwhile is untouched;
+  an absent field retires nobody.
+- **RDV notices at 2+ dentists**: created / cancelled / moved / 24 h reminder name the dentist, and a dentist's account
+  is told only of its own RDV and of RDV with no dentist; desk accounts (no practitioner record) of all.
+  `StaffNotificationRules.ColleaguesOf` is the one rule for the bell (`StaffNotificationRepository.ForViewer`: list,
+  unread count, « Tout effacer », popup) and the phone. The RDV's CURRENT dentist decides.
+- **End-of-visit push**: a re-queue supersedes the pending one; cancel / absent / delete withdraws it; the dispatch job
+  re-checks the visit; a dentist change in the salle d'attente follows the edit dialog's rule
+  (`AppointmentDentistNotices`) and sends « Patient arrivé » to the new dentist. The 24 h reminder now moves with a
+  reschedule.
+- **Google Calendar** names the dentist from the record and re-syncs on a reassignment. One calendar per cabinet.
+- **/factures totals and dashboard refunds** follow the dentist filter (that dentist's notes; a devis instalment names
+  no dentist, and the hint says so).
+
+QA: `qa/plan-r2.md`, `qa/r2-run-1.md` (GREEN 37/37).
