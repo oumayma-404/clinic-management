@@ -19,8 +19,9 @@ interface StepUpDialogProps {
   /** Shown above the fields, so the user knows what they are confirming. */
   purpose: string
   /**
-   * Whether this account holds a factor, when the caller already knows. Omitted → the dialog reads it itself on open.
-   * Only decides which proof is offered FIRST: the password is always accepted (`sign-in-without-authenticator`).
+   * A first guess at whether this account holds a factor, shown until the dialog's own read lands — it re-reads on
+   * every open, since the factor may have been turned off after the caller read it. Only decides which proof is
+   * offered FIRST: the password is always accepted (`sign-in-without-authenticator`).
    */
   hasTotp?: boolean
   onConfirmed: (confirmationToken: string) => void
@@ -61,9 +62,10 @@ export function StepUpDialog({
   const [totpCode, setTotpCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  // Read on open when the caller did not say. `false` until known: the password is the proof every account has.
-  const [readHasTotp, setReadHasTotp] = useState(false)
-  const accountHasTotp = hasTotp ?? readHasTotp
+  // Re-read on EVERY open; a caller's `hasTotp` is only a first guess until then — it was read when that caller
+  // mounted, and a page left open across an opt-out would otherwise ask for a code the account no longer has.
+  const [readHasTotp, setReadHasTotp] = useState<boolean | null>(null)
+  const accountHasTotp = readHasTotp ?? hasTotp ?? false
   // Which proof is on screen: the code when the account has one, until « Utiliser mon mot de passe ».
   const [usePassword, setUsePassword] = useState(false)
   const showCode = accountHasTotp && !usePassword
@@ -77,11 +79,12 @@ export function StepUpDialog({
       setError(null)
       setBusy(false)
       setUsePassword(false)
+      setReadHasTotp(null)
     }
   }, [open])
 
   useEffect(() => {
-    if (!open || hasTotp !== undefined || isDemo) return
+    if (!open || isDemo) return
     let cancelled = false
     securityApi
       .getTotpState()
@@ -94,7 +97,7 @@ export function StepUpDialog({
     return () => {
       cancelled = true
     }
-  }, [open, hasTotp, isDemo])
+  }, [open, isDemo])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()

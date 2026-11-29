@@ -35,7 +35,7 @@ Her words: « just put mail and password and you're in » · « just the one ema
 | « Rester connecté » unticked in a browser | ticked by default everywhere |
 | Sign-up wizard: « Confirmer le mot de passe » + a « Horaires » step | neither (the eye shows the password; hours are set later) |
 | « Premiers pas »: « Code de sécurité » step on hosted | never shown (`GettingStartedRules` shows it only where the deployment requires a factor) |
-| « Sécurité » → « Désactiver le second facteur » needed a current code, and signed the account out everywhere (`TokenVersion++`) | no code, nobody signed out (owner, 2026-11-29: « if user wants to opt out, he just opts out ») — `User.OptOutOfTotp`; an admin or the vendor clearing **somebody else's** factor still uses `DisableTotp`, which keeps the bump. « Régénérer les codes » still asks the code |
+| « Sécurité » → « Désactiver le second facteur » needed a current code, and signed the account out everywhere (`TokenVersion++`) | no code, nobody signed out (owner, 2026-11-29: « if user wants to opt out, he just opts out ») — `User.OptOutOfTotp`; an admin or the vendor clearing **somebody else's** factor still uses `DisableTotp`, which keeps the bump. « Régénérer les codes » still asks the code. Every step-up re-reads the factor **on open** (`StepUpDialog`), so a page left open across the opt-out asks the password, not the code |
 
 New session openers go through **one** `ISessionOpener` (`Application/Features/Auth/Sessions/SessionOpener.cs`,
 `StageAsync(user, SessionRequest, SessionProof)`) so the three new doors and the login cannot diverge — audit actor
