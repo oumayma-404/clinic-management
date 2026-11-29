@@ -601,13 +601,13 @@ public class AuthController : ApiControllerBase
     /// Removes the second factor. Refused for an administrator <b>where the deployment requires one</b> — never
     /// on the role alone, which would strand a voluntarily-enrolled admin on the other two profiles.
     /// </summary>
-    // A POST and not a DELETE: it carries a body (the current code, which is what authorises it), and DELETE
-    // with a body is unevenly supported end to end — `apiDelete` in the web client sends none at all.
+    // No code since 2026-11-29 (« he just opts out »). Still a POST: a browser on the previous bundle posts
+    // `{ totpCode }` here during a deploy, and the action ignores that body rather than refusing it.
     [OnlineOnly("FR-5 — an authenticator changes on the cloud only: it keeps signing people in during a cut (FR-11).")]
     [HttpPost("totp/disable")]
-    public async Task<IActionResult> DisableTotp([FromBody] TotpCodeRequest request)
+    public async Task<IActionResult> DisableTotp()
     {
-        var result = await _mediator.Send(new DisableTotpCommand { TotpCode = request.TotpCode });
+        var result = await _mediator.Send(new DisableTotpCommand());
         return result.IsSuccess ? Ok(new { }) : HandleFailure(result);
     }
 
