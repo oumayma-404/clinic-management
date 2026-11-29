@@ -16,7 +16,15 @@ internal static class AtomicFile
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".tmp";
-        File.WriteAllText(temporary, content);
+        // On disk before the move: a power cut after the move but before the data reached the disk left an empty or
+        // garbled file, and an unreadable lease file reads as « holding since 1970 » (one copy frozen 13 days, 2026-11-16).
+        using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (var writer = new StreamWriter(stream))
+        {
+            writer.Write(content);
+            writer.Flush();
+            stream.Flush(flushToDisk: true);
+        }
 
         for (var attempt = 1; ; attempt++)
         {

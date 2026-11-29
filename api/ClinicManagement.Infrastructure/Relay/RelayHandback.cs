@@ -161,6 +161,48 @@ public sealed class RelayHandback
     }
 
     /// <summary>
+    /// The cloud answered that the cut this PC holds was already taken back. Measured 2026-11-16: an unreadable lease file
+    /// reads as « holding since 1970 », a claim the cloud never fences for and refuses to take back (« not holding »), so
+    /// the PC retried for ever and copied nothing for 13 days. Saves are refused while the cut is read; with no work in it
+    /// the cut is let go and the copy resumes, with work it is kept for a human. True when it was let go.
+    /// </summary>
+    public async Task<bool> DropStaleCutAsync(RelayFollowerState state, RelayLocalSide local, CancellationToken cancellationToken)
+    {
+        if (local.Handback is null || _lease.IsHandingBack || (_retryAfter is { } after && _monotonic() < after))
+        {
+            return false;
+        }
+
+        var id = _lease.BeginHandback();
+        try
+        {
+            var cut = await local.Handback.ReadCutAsync(
+                _clinicId, id, state.AppliedSeq, _lease.HoldingSinceUtc ?? DateTime.UtcNow, cancellationToken);
+            if (cut.Changes.Count > 0)
+            {
+                _logger.LogWarning("PC de secours: the cloud already took back the cut this PC holds, yet it holds {Count} "
+                                   + "saves; they are kept.", cut.Changes.Count);
+                _lease.AbortHandback();
+                _retryAfter = _monotonic() + RetryAfterFailure;
+                return false;
+            }
+
+            await local.Handback.ForgetCutAsync(_clinicId, cancellationToken);
+            _lease.DropStaleCut(id);
+            _retryAfter = null;
+            _logger.LogWarning("PC de secours: the cut this PC held was already back in the cloud and held no work; the copy resumes.");
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "PC de secours: reading a cut the cloud already took back failed.");
+            _lease.AbortHandback();
+            _retryAfter = _monotonic() + RetryAfterFailure;
+            return false;
+        }
+    }
+
+    /// <summary>
     /// US-7 / AC-7.3: this PC's cut was overruled by « Reprendre la main ». Its work is sent to be listed « À reprendre »
     /// (files first, so nothing it held is lost), then its log goes and the copy restarts from the cloud. Null while it
     /// waits to try again.
