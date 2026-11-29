@@ -43,3 +43,14 @@ no dotnet / check-coverage run in this cycle; the last full API suite was 7 498 
 - Carried from run 1: the first « code requis » on `/pc-de-secours` is a red error banner; the default-ticked
   « Rester connecté » keeps its « À n'utiliser que sur un poste qui vous appartient » line; dev-server-only « Lien
   incomplet » on the reset/invitation pages.
+
+## Observations fixed afterwards (owner's request, 2026-11-29)
+
+| Observation | Root cause | Fix | Checked |
+|---|---|---|---|
+| « Spécialité » select wider than the card at 320 | `SelectTrigger` is `w-fit`, so it took the width of its long placeholder | `className="w-full"` on the wizard's four triggers (`setup-wizard.tsx`, shared with LAN `/setup`) | 320 + 390: select right edge 263/296 and 333/366 px, no page overflow |
+| `/pc-de-secours` code ask shown as a red error | the `totp_required` refusal lands on the install hook's `idle` phase with its sentence as `error` | `askingCode` quiets the banner for that refusal only; the code field carries a neutral hint | 390: no banner + hint shown; a wrong code still shows the red banner |
+| « Rester connecté » line contradicted the default tick | wording written for an unticked box | « … Décochez sur un ordinateur partagé ou public. » (first sentence kept: `idle-limit.ts` and N15 quote it) | 320: text + ticked by default, no overflow |
+
+Driven on a production build (`:3093`) with the API faked by route intercepts. Gates: check:responsive 93/93 ✅ ·
+tsc ✅ · build ✅.

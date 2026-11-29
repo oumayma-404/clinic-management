@@ -48,6 +48,8 @@ export default function RelayInstallPage() {
   const [totpCode, setTotpCode] = useState("")
   // Shown only once the server says this account holds a second factor (`totp_required`).
   const [needsCode, setNeedsCode] = useState(false)
+  // The last refusal was only the code ask: the field's hint says it, so the red banner stays quiet.
+  const [askingCode, setAskingCode] = useState(false)
   // The page never closes: its banner always says how the install ended, so no toast repeats it.
   const { phase, install } = useRelayInstall(alwaysOnScreen)
 
@@ -84,6 +86,7 @@ export default function RelayInstallPage() {
   }, [phase.kind])
 
   const issueWithCredentials = async (label: string) => {
+    setAskingCode(false)
     try {
       return await relayApi.issuePairingCodeWithCredentials({
         email: email.trim(),
@@ -92,7 +95,10 @@ export default function RelayInstallPage() {
         label,
       })
     } catch (err) {
-      if (err instanceof ApiError && err.code === TOTP_REQUIRED_CODE) setNeedsCode(true)
+      if (err instanceof ApiError && err.code === TOTP_REQUIRED_CODE) {
+        setNeedsCode(true)
+        setAskingCode(true)
+      }
       throw err
     }
   }
@@ -153,7 +159,15 @@ export default function RelayInstallPage() {
             {stage.kind === "ready" && phase.kind !== "installed" && (
               <form onSubmit={submit} className="space-y-4">
                 <FormErrorBanner
-                  message={phase.kind === "failed" ? phase.sentence : phase.kind === "idle" ? phase.error ?? null : null}
+                  message={
+                    askingCode
+                      ? null
+                      : phase.kind === "failed"
+                        ? phase.sentence
+                        : phase.kind === "idle"
+                          ? phase.error ?? null
+                          : null
+                  }
                 />
                 <div className="space-y-2">
                   <Label htmlFor="relay-email">E-mail de l&apos;administrateur</Label>
@@ -179,7 +193,14 @@ export default function RelayInstallPage() {
                   />
                 </div>
                 {needsCode && (
-                  <TotpCodeField id="relay-totp" value={totpCode} onChange={setTotpCode} disabled={busy} autoFocus />
+                  <TotpCodeField
+                    id="relay-totp"
+                    value={totpCode}
+                    onChange={setTotpCode}
+                    disabled={busy}
+                    autoFocus
+                    hint="Ce compte est protégé : saisissez le code affiché par votre application d'authentification."
+                  />
                 )}
 
                 <RelayInstallProgress phase={phase} />

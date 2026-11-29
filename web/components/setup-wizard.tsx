@@ -606,7 +606,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                       Ville / Gouvernorat <span className="text-destructive">*</span>
                     </Label>
                     <Select value={governorate} onValueChange={setGovernorate}>
-                      <SelectTrigger id="governorate">
+                      <SelectTrigger id="governorate" className="w-full">
                         <SelectValue placeholder="Sélectionner le gouvernorat" />
                       </SelectTrigger>
                       <SelectContent>
@@ -825,7 +825,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                             Spécialité <span className="text-destructive">*</span>
                           </Label>
                           <Select value={adminSpecialty} onValueChange={setAdminSpecialty}>
-                            <SelectTrigger id="admin-specialty">
+                            <SelectTrigger id="admin-specialty" className="w-full">
                               <SelectValue placeholder="Sélectionnez votre spécialité" />
                             </SelectTrigger>
                             <SelectContent>
@@ -853,7 +853,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                       Votre rôle <span className="text-destructive">*</span>
                     </Label>
                     <Select value={role} onValueChange={(value: "doctor" | "secretary") => setRole(value)}>
-                      <SelectTrigger id="role">
+                      <SelectTrigger id="role" className="w-full">
                         <SelectValue placeholder="Sélectionnez votre rôle" />
                       </SelectTrigger>
                       <SelectContent>
@@ -898,7 +898,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                           Spécialité <span className="text-destructive">*</span>
                         </Label>
                         <Select value={specialty} onValueChange={setSpecialty}>
-                          <SelectTrigger id="specialty">
+                          <SelectTrigger id="specialty" className="w-full">
                             <SelectValue placeholder="Sélectionnez votre spécialité" />
                           </SelectTrigger>
                           <SelectContent>

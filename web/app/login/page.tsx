@@ -760,8 +760,8 @@ function LocalLoginForm() {
             {/* Says what it costs as well as what it gives. « 30 jours » is the fact a user needs to decide,
                 and « votre code » names the thing they are actually trying to stop being asked for. */}
             <p className="text-xs text-muted-foreground">
-              Pendant 30 jours, cet appareil ne redemandera ni votre mot de passe ni votre code. À n&apos;utiliser
-              que sur un poste qui vous appartient.
+              Pendant 30 jours, cet appareil ne redemandera ni votre mot de passe ni votre code. Décochez sur un
+              ordinateur partagé ou public.
             </p>
           </div>
         </div>
