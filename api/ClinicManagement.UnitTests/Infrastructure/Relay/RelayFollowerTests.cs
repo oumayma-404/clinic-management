@@ -1240,6 +1240,25 @@ public sealed class RelayFollowerTests : IDisposable
         Assert.False(_cloud.Reports[^1].Holding);
     }
 
+    // The path the stuck PC really takes: it updates itself while holding (saves refused, « handing back »), restarts on
+    // the new build, its first return is refused « not holding » — and the next tick lets the empty cut go. No one acts.
+    [Fact]
+    public async Task A_Stuck_Pc_Repairs_Itself_Right_After_Its_Own_Update()
+    {
+        Seeded(seq: 40);
+        _lease.TakeOver();
+        _lease.BeginHandback();
+        _cloud.StaleCut = true;
+        _cloud.HandbackStatuses.Enqueue(RelayCallStatus.Refused);
+        var follower = HandbackFollower();
+
+        await HoldingTicksAsync(follower, 2, secondsApart: RelayHandback.RetryAfterFailure.TotalSeconds + 1);
+
+        Assert.False(_lease.IsHolding);
+        Assert.Single(_cloud.Handbacks);
+        Assert.Equal(1, _handbackStore.Forgotten);
+    }
+
     // Saves made on the PC are never thrown away on the cloud's word: the cut stays, and so do the saves it holds.
     [Fact]
     public async Task A_Pc_Told_Its_Cut_Is_Already_Back_Keeps_It_When_It_Holds_Work()
