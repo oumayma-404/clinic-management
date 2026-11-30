@@ -70,6 +70,16 @@ exits 1 with the stand-in removed and the old version still serving.
   Caddyfile would itself recreate Caddy on the deploy that ships it (`config-freshness.sh`).
 - **The stand-in is checked by the service's own healthcheck.** No second readiness probe to keep in step; a
   service without one is refused rather than swapped blind.
+- **A backfill is stop-first too, not only a drop or a rename.** The new API migrates while the old one still
+  serves, so an `UPDATE`/`INSERT`/`DELETE` (or `InsertData`…) in `Up()` passes over the rows that exist when it
+  runs and misses the ones the old code writes in the seconds after — left wrong with no error (e.g.
+  `AddInstallmentIsAutoRaised` would leave an échéance raised meanwhile marked as typed by a dentist). Missed by
+  the first version of the detector, found on review: 22 of 199 migrations carry one, 14 of them not already
+  caught by the schema rule. Held by `A_Backfill_Migration_Is_Flagged_By_The_Detector`, which reads the
+  script's own pattern.
+- **The API was already built to run twice.** `MigrationLock` (advisory, the loser waits) serialises the
+  stand-in's and the real container's migrations, and Hangfire's Postgres storage hands each job to one server.
+  The relay jobs run only on the PC de secours.
 - **Compose decides « changed »** (`up --dry-run` → « Recreate »). A dry run that cannot answer is treated as
   « swap »: a needless swap costs a boot, a skipped one costs the gap.
 - **A failed real container leaves the stand-in RUNNING** and fails the deploy — it is the only thing still

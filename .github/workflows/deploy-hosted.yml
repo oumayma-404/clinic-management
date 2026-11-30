@@ -44,7 +44,7 @@ on:
         required: false
         type: string
       stop_first:
-        description: "Stop the old version before starting the new one (the app freezes ~30 s). Chosen automatically when a migration drops, renames or alters a column; tick only to force it."
+        description: "Stop the old version before starting the new one (the app freezes a few seconds). Chosen automatically when a migration drops, renames or alters a column, or backfills data; tick only to force it."
         required: false
         type: boolean
         default: false
@@ -414,8 +414,8 @@ jobs:
       # ⚠️ **Old and new overlap for a few seconds, unless this step says they must not.** The swap below starts the
       # new API beside the old one, and the new one migrates the database at startup — so the OLD code briefly runs
       # against the NEW schema. Harmless for an added table or column; every query of the old code fails for a
-      # dropped, renamed or retyped one. A release carrying such a migration is deployed stop-first instead: the old
-      # ~30 s freeze, once, rather than errors.
+      # dropped, renamed or retyped one, and a data backfill misses the rows the old code writes meanwhile. A release
+      # carrying such a migration is deployed stop-first instead: a short freeze, once, rather than errors or wrong rows.
       #
       # The live commit is read off the running API's image tag, which the previous deploy pinned to a full SHA.
       # « Cannot tell » means stop-first too — a freeze is the cheaper of the two mistakes.
@@ -442,10 +442,10 @@ jobs:
           case "$code" in
             0)
               echo "STOP_FIRST=false" >> "$GITHUB_ENV"
-              echo "No migration between ${live:0:12} and ${CLINIC_IMAGE_TAG:0:12} drops or renames anything — the new version starts beside the old one." ;;
+              echo "No migration between ${live:0:12} and ${CLINIC_IMAGE_TAG:0:12} drops, renames or backfills anything — the new version starts beside the old one." ;;
             1)
               echo "STOP_FIRST=true" >> "$GITHUB_ENV"
-              echo "::warning title=Stop-first deploy::a migration in this release drops, renames or alters something the running version still reads, so the app freezes ~30 s while the API restarts — $(echo "$found" | paste -sd ';' -)" ;;
+              echo "::warning title=Stop-first deploy::a migration in this release drops, renames or alters something the running version still reads, or backfills data it still writes, so the app freezes a few seconds while the API restarts — $(echo "$found" | paste -sd ';' -)" ;;
             *)
               echo "STOP_FIRST=true" >> "$GITHUB_ENV"
               echo "::warning title=Stop-first deploy::could not compare the live version (${live:-unknown}) with ${CLINIC_IMAGE_TAG} — deploying stop-first to be safe." ;;

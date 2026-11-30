@@ -167,7 +167,8 @@ chaque déploiement redémarrait aussi **la base** (voir plus bas). Ce qui le re
 
 ⚠️ **Pendant quelques secondes, l'ancienne et la nouvelle version répondent ensemble — et la nouvelle a déjà
 migré la base.** Sans danger pour une colonne ou une table *ajoutée* ; fatal pour une colonne supprimée,
-renommée ou modifiée, que l'ancien code lit encore. Le workflow détecte ces migrations
+renommée ou modifiée, que l'ancien code lit encore ; et un rattrapage de données (`UPDATE`, `INSERT`…) rate les
+lignes que l'ancien code écrit pendant ces secondes. Le workflow détecte ces migrations
 (`.github/scripts/breaking-migrations.sh`) et déploie alors **stop-first** : l'ancien gel de ~30 s, une seule
 fois. La case `stop_first` du workflow force ce mode. Pour garder un déploiement sans coupure, supprimer une
 colonne se fait **une version après** que le code a cessé de la lire.

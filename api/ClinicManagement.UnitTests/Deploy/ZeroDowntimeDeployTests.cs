@@ -67,6 +67,23 @@ public class ZeroDowntimeDeployTests
         Assert.Matches(@"\*\)\s*\n\s*echo ""STOP_FIRST=true""", code);
     }
 
+    [Theory] // a backfill runs while the old code still writes rows it will never see — those deploys must be stop-first
+    [InlineData("20260907092318_AddInstallmentIsAutoRaised.cs")]      // UPDATE "Installments"
+    [InlineData("20260807125150_AddClinicIdToClinicalChildren.cs")]   // UPDATE "{table}" in a loop
+    [InlineData("20260814213551_BackfillDentalRecordAppointmentLinks.cs")]
+    public void A_Backfill_Migration_Is_Flagged_By_The_Detector(string migration)
+    {
+        var script = Read(".github/scripts/breaking-migrations.sh").Replace("\r\n", "\n");
+        var data = Regex.Match(script, @"^data='(?<p>[^'\n]+)'$", RegexOptions.Multiline);
+        Assert.True(data.Success, "breaking-migrations.sh no longer declares its data pattern");
+
+        var source = Read($"api/ClinicManagement.Infrastructure/Migrations/{migration}");
+        var up = Regex.Match(source, @"void Up\((?<body>.*?)void Down\(", RegexOptions.Singleline).Groups["body"].Value;
+        Assert.False(string.IsNullOrWhiteSpace(up), $"no Up() read from {migration}");
+
+        Assert.Matches(new Regex(data.Groups["p"].Value), up);
+    }
+
     [Fact] // the scripts the workflow calls are shipped with deploy/ (the tar of deploy/) and exist
     public void The_Scripts_The_Deploy_Calls_Exist()
     {

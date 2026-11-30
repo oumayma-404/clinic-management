@@ -317,8 +317,8 @@ touching the area.
   `DropColumn` placed *above* a backfill that reads the column it drops.
 - **A hosted deploy runs the OLD and the NEW API side by side for a few seconds, after the new one has migrated.**
   `deploy/swap-service.sh` keeps a stand-in answering while each app container is recreated, so a migration whose
-  `Up()` drops, renames or alters a column breaks the old version for those seconds;
-  `.github/scripts/breaking-migrations.sh` spots it and that one deploy falls back to stop-first (~30 s freeze).
+  `Up()` drops, renames or alters a column breaks the old version for those seconds, and a backfill misses the
+  rows the old version writes meanwhile; `.github/scripts/breaking-migrations.sh` spots both and that one deploy falls back to stop-first (~30 s freeze).
   Drop a column in the release *after* the code stops reading it. ⚠️ And never `docker compose build` the infra
   images by hand on the server: an unchanged rebuild gets a new image ID and **restarts postgres** — which every
   deploy did until 2026-11-30. [`features/zero-downtime-deploy/notes.md`](features/zero-downtime-deploy/notes.md)
