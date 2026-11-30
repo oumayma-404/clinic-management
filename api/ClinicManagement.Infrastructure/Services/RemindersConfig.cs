@@ -13,7 +13,7 @@ namespace ClinicManagement.Infrastructure.Services;
 /// </summary>
 public static class RemindersConfig
 {
-    private static readonly int[] DefaultLeadTimesHours = { 24, 6 };
+    private static readonly int[] DefaultLeadTimesHours = { 24 };
     private const int DefaultMinLeadHours = 1;
     private const int DefaultMaxRetries = 3;
 

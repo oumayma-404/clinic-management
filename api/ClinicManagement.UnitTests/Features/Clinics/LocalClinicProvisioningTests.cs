@@ -37,7 +37,6 @@ public class LocalClinicProvisioningTests
         public Mock<IClinicSubscriptionRepository> Subscriptions { get; } = new();
         public Mock<ISubscriptionPolicy> SubscriptionPolicy { get; } = new();
         public Mock<IMessagingAllowanceRepository> MessagingAllowances { get; } = new();
-        public Mock<IMessagingAllowancePolicy> MessagingPolicy { get; } = new();
         public Mock<IUnitOfWork> UnitOfWork { get; } = new();
         public Mock<IClinicCatalogSeeder> CatalogSeeder { get; } = new();
 
@@ -53,12 +52,11 @@ public class LocalClinicProvisioningTests
         /// <summary>Saves observed, so a test can pin that the entitlement rode the clinic's own save (FR-4).</summary>
         public int SaveCount { get; private set; }
 
-        public Harness(bool requiresSubscription = true, int trialDays = 30, int messagesPerMonth = 200)
+        public Harness(bool requiresSubscription = true, int trialDays = 30)
         {
             SubscriptionPolicy.SetupGet(p => p.RequiresSubscription).Returns(requiresSubscription);
             SubscriptionPolicy.SetupGet(p => p.TrialDays).Returns(trialDays);
 
-            MessagingPolicy.SetupGet(p => p.DefaultMessagesPerMonth).Returns(messagesPerMonth);
 
             MessagingAllowances
                 .Setup(r => r.AddEntryAsync(It.IsAny<MessagingAllowanceEntry>(), It.IsAny<CancellationToken>()))
@@ -111,7 +109,6 @@ public class LocalClinicProvisioningTests
                 Subscriptions.Object,
                 SubscriptionPolicy.Object,
                 MessagingAllowances.Object,
-                MessagingPolicy.Object,
                 UnitOfWork.Object,
                 CatalogSeeder.Object,
                 NullLogger.Instance);

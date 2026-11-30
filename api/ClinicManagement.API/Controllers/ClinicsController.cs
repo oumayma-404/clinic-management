@@ -385,7 +385,7 @@ public class ClinicsController : ApiControllerBase
     /// save checks against one SMS. A POST because the draft is a body, not a query string; it writes nothing.
     /// </summary>
     [HttpPost("reminder-settings/preview")]
-    [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
+    [Authorize(Policy = AuthorizationPolicies.AdminOrManager)]
     public async Task<IActionResult> PreviewReminderText(
         [FromBody] PreviewReminderTextRequest request, CancellationToken cancellationToken = default)
     {

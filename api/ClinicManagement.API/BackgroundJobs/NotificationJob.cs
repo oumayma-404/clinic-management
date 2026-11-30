@@ -480,7 +480,9 @@ public class NotificationJob
             await BlockAsync(
                 notification,
                 OutboxBlockReason.ChannelDisabled,
-                $"Canal « {ChannelLabel(notification.Type)} » désactivé pour ce cabinet");
+                settings.NotIncludedByVendor
+                    ? "Rappels non inclus dans l'abonnement de ce cabinet"
+                    : $"Canal « {ChannelLabel(notification.Type)} » désactivé pour ce cabinet");
             return;
         }
 
@@ -687,14 +689,16 @@ public class NotificationJob
             return;
         }
 
+        // Against what the cabinet can spend this month — forfait plus carried-over messages — so a cabinet with a
+        // large unused balance is not warned at 80 % of a figure it is nowhere near.
         foreach (var threshold in MessagingAllowanceThresholds.Crossed(
-                     countingRow.ConsumedMessages, countingRow.AllowanceMessages))
+                     countingRow.ConsumedMessages, countingRow.AvailableMessages))
         {
             await _notificationGenerator.EnsureMessagingAllowanceWarningAsync(
                 id,
                 countingRow.MonthKey,
                 threshold,
-                countingRow.AllowanceMessages,
+                countingRow.AvailableMessages,
                 renewsOn);
         }
     }
@@ -746,7 +750,8 @@ public class NotificationJob
         // standing allowance must not have the configured number written back over it, and the snapshot has to equal
         // the fold or `monthly-allowance-matches-ledger` reports drift the moment this row is created.
         var entries = await _allowances.GetEntriesAsync(clinicId);
-        if (MessagingAllowanceLedger.Fold(entries.Select(e => e.ToLedgerEntry()), monthKey) is not { } allowance)
+        var ledger = entries.Select(e => e.ToLedgerEntry()).ToList();
+        if (MessagingAllowanceLedger.Fold(ledger, monthKey) is not { } allowance)
         {
             // AC-4.3: no allowance record reaches this month. Deliberately creates nothing — a zeroed row would turn
             // our own bookkeeping gap into a statement that the vendor allowed this practice nothing, and it would
@@ -754,7 +759,10 @@ public class NotificationJob
             return null;
         }
 
-        var row = ClinicMessagingMonth.For(clinicId, monthKey, allowance, DateTime.UtcNow);
+        // What last month left over rides in with it — unused messages never expire (MessagingCarryOver).
+        var previous = await _allowances.GetMonthBeforeAsync(clinicId, monthKey);
+        var carried = MessagingCarryOver.CarriedInto(monthKey, previous, ledger);
+        var row = ClinicMessagingMonth.For(clinicId, monthKey, allowance, DateTime.UtcNow, carried);
 
         try
         {

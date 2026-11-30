@@ -142,10 +142,15 @@ public sealed record InternalCertificateFact(
 /// <c>messaging-month-covers-every-clinic</c>, whose writer — the daily pass — is registered nowhere else, so
 /// without it that check would go permanently red on the two kinds the feature is absent from (EC-16).
 /// </param>
+/// <param name="CarriedInPresent">
+/// Whether <c>ClinicMessagingMonths.CarriedInMessages</c> exists yet — false on a database the roll-over migration has
+/// not reached, where <c>carried-in-matches-chain</c> is « not applicable » rather than « nothing carried ».
+/// </param>
 public sealed record MessagingAllowanceFacts(
     string CurrentMonthKey,
     bool SellsVendorMessaging,
-    IReadOnlyList<ClinicMessagingLedgerFact> Cabinets);
+    IReadOnlyList<ClinicMessagingLedgerFact> Cabinets,
+    bool CarriedInPresent = false);
 
 /// <summary>
 /// One cabinet's whole allocation ledger beside the counting rows that are supposed to be a fold of it (FR-1a, FR-2).
@@ -166,7 +171,8 @@ public sealed record ClinicMessagingLedgerFact(
     IReadOnlyList<StoredMessagingMonth> Months);
 
 /// <summary>One <c>ClinicMessagingMonths</c> row, reduced to what the fold is compared against.</summary>
-public sealed record StoredMessagingMonth(string MonthKey, int AllowanceMessages, int ConsumedMessages);
+public sealed record StoredMessagingMonth(
+    string MonthKey, int AllowanceMessages, int ConsumedMessages, int? CarriedInMessages = null);
 
 /// <summary>
 /// One cabinet's stored entitlement date beside the ledger it is supposed to be a fold of

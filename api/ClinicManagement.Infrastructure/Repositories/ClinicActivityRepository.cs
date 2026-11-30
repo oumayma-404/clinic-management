@@ -174,13 +174,17 @@ public class ClinicActivityRepository : IClinicActivityRepository
     private static Expression<Func<PortfolioJoin, bool>> MessagingPredicate(PlatformMessagingFilter messaging) =>
         messaging switch
         {
+            // Measured against what the cabinet can spend this month — its forfait plus what last month left over —
+            // which is `ClinicMessagingMonth.AvailableMessages` spelled in SQL (a computed property has no translation).
             PlatformMessagingFilter.Exhausted => x =>
                 x.messagingMonth != null
-                && x.messagingMonth.ConsumedMessages >= x.messagingMonth.AllowanceMessages,
+                && x.messagingMonth.ConsumedMessages
+                    >= x.messagingMonth.AllowanceMessages + (x.messagingMonth.CarriedInMessages ?? 0),
             _ => x =>
                 x.messagingMonth != null
                 && x.messagingMonth.ConsumedMessages * 100
-                    >= x.messagingMonth.AllowanceMessages * PlatformPortfolioFilter.MessagingNearExhaustedPercent
+                    >= (x.messagingMonth.AllowanceMessages + (x.messagingMonth.CarriedInMessages ?? 0))
+                        * PlatformPortfolioFilter.MessagingNearExhaustedPercent
         };
 
     /// <summary>
@@ -316,11 +320,16 @@ public class ClinicActivityRepository : IClinicActivityRepository
             // for an absent row exactly as they would for a quiet month, which are opposite facts (AC-8.3). Nothing
             // downstream may look at them without looking at this first.
             x.messagingMonth != null,
-            x.messagingMonth != null ? x.messagingMonth.AllowanceMessages : 0,
+            // What can be spent this month — the forfait plus what last month left over (AvailableMessages, in SQL).
+            x.messagingMonth != null
+                ? x.messagingMonth.AllowanceMessages + (x.messagingMonth.CarriedInMessages ?? 0)
+                : 0,
             x.messagingMonth != null ? x.messagingMonth.ConsumedMessages : 0,
             x.clinic.Phone,
             x.hostedBytes,
-            x.clinic.StorageQuotaBytes);
+            x.clinic.StorageQuotaBytes,
+            x.messagingMonth != null ? x.messagingMonth.CarriedInMessages ?? 0 : 0,
+            x.subscription != null && x.subscription.RemindersIncluded);
 
     public async Task<PlatformPortfolioTotals> GetPortfolioTotalsAsync(
         DateTime clinicToday, int expiringWithinDays, CancellationToken cancellationToken = default)

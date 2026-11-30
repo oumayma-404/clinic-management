@@ -364,7 +364,9 @@ public class GetPlatformClinicDetailQueryHandler
             // this feature is defined against).
             TemplateCategory: settings?.WhatsAppTemplateCategory,
             TemplateCategoryLabel: MessagingAllowanceLabels.TemplateCategory(settings?.WhatsAppTemplateCategory),
-            Entries: history);
+            Entries: history,
+            CarriedIn: row.HasMessagingMonth ? row.MessagingCarriedIn : null,
+            RemindersIncluded: row.RemindersIncluded);
     }
 
     /// <summary>
@@ -393,7 +395,10 @@ public class GetPlatformClinicDetailQueryHandler
             .Select(e => e.Id == entryId ? e with { IsCancelled = true } : e)
             .ToList();
 
-        var allowance = MessagingAllowanceLedger.Fold(without, monthKey);
+        // What last month left over stays whatever this entry becomes — the carry is last month's, not this one's.
+        var allowance = MessagingAllowanceLedger.Fold(without, monthKey) is { } folded
+            ? folded + (row.HasMessagingMonth ? row.MessagingCarriedIn : 0)
+            : (int?)null;
         var consumed = row.HasMessagingMonth ? row.MessagingConsumed : (int?)null;
 
         return new PlatformMessagingCancellationPreviewDto(

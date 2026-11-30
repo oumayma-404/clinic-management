@@ -69,7 +69,7 @@ META_APP_SECRET=...          # from step 1 — secret, never shared
 META_WEBHOOK_VERIFY_TOKEN=... # invent one: `openssl rand -hex 24`
 META_GRAPH_API_VERSION=v21.0
 
-MESSAGING_DEFAULT_MESSAGES_PER_MONTH=100   # what each NEW cabinet starts with
+MESSAGING_DEFAULT_MESSAGES_PER_MONTH=200   # recorded when you switch a cabinet's reminders on
 MESSAGING_CONTACT_EMAIL=votre@email.tn     # shown to a cabinet that runs out
 MESSAGING_CONTACT_PHONE=+216 ...           # same
 ```

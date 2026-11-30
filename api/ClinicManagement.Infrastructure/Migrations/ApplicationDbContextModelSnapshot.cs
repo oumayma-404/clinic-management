@@ -976,6 +976,9 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<int>("AllowanceMessages")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("CarriedInMessages")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("ClinicId")
                         .HasColumnType("uuid");
 
@@ -1510,6 +1513,16 @@ namespace ClinicManagement.Infrastructure.Migrations
 
                     b.Property<int?>("Plan")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("RemindersIncluded")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("RemindersIncludedChangedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RemindersIncludedChangedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<DateTime?>("SuspendedAtUtc")
                         .HasColumnType("timestamp with time zone");

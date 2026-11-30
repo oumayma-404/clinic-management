@@ -96,10 +96,11 @@ public class GetReminderAllowanceHistoryQueryHandler
     private static ReminderAllowanceMonthDto ToDto(string monthKey, Domain.Entities.ClinicMessagingMonth? row) => new(
         monthKey,
         ClinicClock.MonthLabelFr(monthKey),
-        row?.AllowanceMessages,
+        row?.AvailableMessages,
         // A measured 0 stays 0 and reads « 0 rappel envoyé » (AC-2.4). Only an absent row is null.
         row?.ConsumedMessages,
-        row is not null);
+        row is not null,
+        row is null ? null : row.CarriedInMessages ?? 0);
 
     /// <summary>
     /// D-5's floor: the <b>later</b> of the cabinet's creation month and its earliest counting row, or null when

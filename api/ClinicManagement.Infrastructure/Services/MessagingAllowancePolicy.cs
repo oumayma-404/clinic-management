@@ -15,11 +15,11 @@ namespace ClinicManagement.Infrastructure.Services;
 public sealed class MessagingAllowancePolicy : IMessagingAllowancePolicy
 {
     /// <summary>
-    /// The owner's figure since 2026-10-21: 100 reminders (SMS) per cabinet per month — it was R-12's provisional 200.
-    /// Public so the migrations' backfills and this fallback cannot disagree — the scaffolded-default trap
-    /// `backup-schedule-backfill` exists to catch.
+    /// The owner's figure (promised to customers, 2026-11-30): 200 messages per cabinet per month, recorded when the
+    /// vendor switches a cabinet's reminders on. Public so a migration and this fallback cannot disagree — the
+    /// scaffolded-default trap `backup-schedule-backfill` exists to catch.
     /// </summary>
-    public const int DefaultMonthlyAllowance = 100;
+    public const int DefaultMonthlyAllowance = 200;
 
     /// <summary>A guard on the operator's value, not a policy: a million messages is a typo, and 0 is a real choice.</summary>
     private const int MaxMessagesPerMonth = 1_000_000;

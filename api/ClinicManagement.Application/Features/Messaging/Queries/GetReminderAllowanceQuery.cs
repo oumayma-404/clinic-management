@@ -87,7 +87,9 @@ public class GetReminderAllowanceQueryHandler
             {
                 Month = monthKey,
                 MonthLabel = ClinicClock.MonthLabelFr(monthKey),
-                Allowance = month?.AllowanceMessages,
+                Allowance = month?.AvailableMessages,
+                CarriedIn = month is null ? null : month.CarriedInMessages ?? 0,
+                RemindersIncluded = !resolved.NotIncludedByVendor,
                 Consumed = month?.ConsumedMessages,
                 Remaining = month?.RemainingMessages,
                 // False where nothing was measured: an unknown is not an exhaustion, and telling a practice its

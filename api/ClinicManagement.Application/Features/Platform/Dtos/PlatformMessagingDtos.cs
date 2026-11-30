@@ -27,6 +27,9 @@ namespace ClinicManagement.Application.Features.Platform.Dtos;
 /// <c>false</c> where nothing was measured — an unknown is not an exhaustion.
 /// </param>
 /// <param name="Entries">Newest first, cancelled ones included and marked (AC-6.2).</param>
+/// <param name="Allowance">What can be spent this month: the month's forfait plus <paramref name="CarriedIn"/>.</param>
+/// <param name="CarriedIn">What last month left over (unused messages roll over), or null where nothing is measured.</param>
+/// <param name="RemindersIncluded">Whether the vendor switched this cabinet's reminders option on.</param>
 public record PlatformMessagingDto(
     string Month,
     string MonthLabel,
@@ -42,7 +45,20 @@ public record PlatformMessagingDto(
     string? TemplateStatusLabel,
     string? TemplateCategory,
     string? TemplateCategoryLabel,
-    IReadOnlyList<PlatformMessagingEntryDto> Entries);
+    IReadOnlyList<PlatformMessagingEntryDto> Entries,
+    int? CarriedIn = null,
+    bool RemindersIncluded = false);
+
+/// <summary>
+/// What the console gets back after switching a cabinet's reminders option (owner, 2026-11-30).
+/// </summary>
+/// <param name="StandingAllowance">The monthly forfait in force after the switch, or null where none is recorded.</param>
+/// <param name="Allowance">What the cabinet can spend this month after the switch, or null where nothing is measured.</param>
+public record PlatformRemindersSwitchedDto(
+    Guid ClinicId,
+    bool RemindersIncluded,
+    int? StandingAllowance,
+    int? Allowance);
 
 /// <summary>
 /// One entry of a cabinet's allocation ledger, as the console shows it (AC-6.2, AC-8.1).

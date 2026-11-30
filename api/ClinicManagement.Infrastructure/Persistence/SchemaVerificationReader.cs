@@ -1406,8 +1406,12 @@ public class SchemaVerificationReader : ISchemaVerificationReader
             }
         }
 
-        const string monthsSql = """
-            SELECT "ClinicId", "MonthKey", "AllowanceMessages", "ConsumedMessages"
+        // The roll-over column is read only once its migration has run; before that every row reads « pre-roll-over ».
+        var carriedInPresent =
+            await ColumnExistsAsync(connection, "ClinicMessagingMonths", "CarriedInMessages", cancellationToken);
+        var monthsSql = $"""
+            SELECT "ClinicId", "MonthKey", "AllowanceMessages", "ConsumedMessages",
+                   {(carriedInPresent ? "\"CarriedInMessages\"" : "NULL::integer")}
             FROM "ClinicMessagingMonths"
             ORDER BY "ClinicId", "MonthKey"
             """;
@@ -1419,7 +1423,10 @@ public class SchemaVerificationReader : ISchemaVerificationReader
                 if (monthsByClinic.TryGetValue(reader.GetGuid(0), out var months))
                 {
                     months.Add(new StoredMessagingMonth(
-                        reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3)));
+                        reader.GetString(1),
+                        reader.GetInt32(2),
+                        reader.GetInt32(3),
+                        reader.IsDBNull(4) ? null : reader.GetInt32(4)));
                 }
             }
         }
@@ -1429,7 +1436,8 @@ public class SchemaVerificationReader : ISchemaVerificationReader
             _vendorMessaging.SellsVendorMessaging,
             cabinets
                 .Select(id => new ClinicMessagingLedgerFact(id, entriesByClinic[id], monthsByClinic[id]))
-                .ToList());
+                .ToList(),
+            carriedInPresent);
     }
 
     /// <summary>

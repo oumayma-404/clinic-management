@@ -21,6 +21,13 @@ public sealed record ResolvedReminderSettings
 {
     public required IReadOnlyList<NotificationType> EnabledChannels { get; init; }
 
+    /// <summary>
+    /// True where the vendor sells messaging and has <b>not</b> switched this cabinet's reminders option on — which is
+    /// why <see cref="EnabledChannels"/> is empty. Carried so a held row can say so instead of « canal désactivé »,
+    /// which would send a practice looking for a switch it does not have.
+    /// </summary>
+    public bool NotIncludedByVendor { get; init; }
+
     public string? SmsApiUrl { get; init; }
     public string? SmsSenderId { get; init; }
     public string? SmsApiKey { get; init; }

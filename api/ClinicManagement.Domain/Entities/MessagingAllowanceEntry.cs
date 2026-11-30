@@ -169,7 +169,9 @@ public class MessagingAllowanceEntry : AggregateRoot<Guid>
             messagesPerMonth,
             effectiveMonth,
             recordedAtUtc,
-            note: $"Forfait de rappels à l'ouverture du cabinet : {messagesPerMonth} par mois.",
+            note: messagesPerMonth == 0
+                ? "Rappels non inclus à l'ouverture du cabinet."
+                : $"Forfait de rappels à l'ouverture du cabinet : {messagesPerMonth} par mois.",
             recordedBy: recordedBy);
 
     /// <summary>

@@ -229,11 +229,14 @@ public class MessagingAllowanceJob
     private async Task<ClinicMessagingMonth?> ProvisionMonthAsync(Guid clinicId, string monthKey)
     {
         var entries = await _allowances.GetEntriesAsync(clinicId);
-        var folded = MessagingAllowanceLedger.Fold(entries.Select(e => e.ToLedgerEntry()), monthKey);
+        var ledger = entries.Select(e => e.ToLedgerEntry()).ToList();
+        var folded = MessagingAllowanceLedger.Fold(ledger, monthKey);
+        var previous = await _allowances.GetMonthBeforeAsync(clinicId, monthKey);
 
         var existing = await _allowances.GetMonthAsync(clinicId, monthKey);
         if (existing is not null)
         {
+            var changed = false;
             if (folded is { } current && current != existing.AllowanceMessages)
             {
                 _logger.LogInformation(
@@ -241,6 +244,18 @@ public class MessagingAllowanceJob
                     clinicId, monthKey, existing.AllowanceMessages, current);
 
                 existing.SetAllowance(current, DateTime.UtcNow);
+                changed = true;
+            }
+
+            // The carried-in balance is reconciled too: a send counted on last month's row after this one was created,
+            // or a missed refold, would otherwise leave this month's report wrong for the rest of the month.
+            if (MessagingCarryOver.Rechain(previous, [existing], ledger, DateTime.UtcNow).Count > 0)
+            {
+                changed = true;
+            }
+
+            if (changed)
+            {
                 await _allowances.UpdateMonthAsync(existing);
                 await _unitOfWork.SaveChangesAsync();
             }
@@ -256,7 +271,8 @@ public class MessagingAllowanceJob
             return null;
         }
 
-        var row = ClinicMessagingMonth.For(clinicId, monthKey, allowance, DateTime.UtcNow);
+        var row = ClinicMessagingMonth.For(
+            clinicId, monthKey, allowance, DateTime.UtcNow, MessagingCarryOver.CarriedInto(monthKey, previous, ledger));
         await _allowances.AddMonthAsync(row);
         await _unitOfWork.SaveChangesAsync();
         return row;
@@ -281,7 +297,7 @@ public class MessagingAllowanceJob
             // No counting row: nothing is measured, so no threshold is met. The rows of a *past* month still have to
             // be withdrawn, which is why this is a reconciliation with an empty set rather than an early return.
             ? Array.Empty<int>()
-            : MessagingAllowanceThresholds.Crossed(month.ConsumedMessages, month.AllowanceMessages);
+            : MessagingAllowanceThresholds.Crossed(month.ConsumedMessages, month.AvailableMessages);
 
         await _notificationGenerator.ClearMessagingAllowanceWarningsAsync(clinicId, monthKey, crossed);
 
@@ -293,7 +309,7 @@ public class MessagingAllowanceJob
         foreach (var threshold in crossed)
         {
             await _notificationGenerator.EnsureMessagingAllowanceWarningAsync(
-                clinicId, monthKey, threshold, month.AllowanceMessages, renewsOn);
+                clinicId, monthKey, threshold, month.AvailableMessages, renewsOn);
         }
     }
 
