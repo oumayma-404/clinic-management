@@ -1,69 +1,20 @@
 #!/usr/bin/env bash
-# PC de secours × « Désactiver le second facteur » (optout-relay-plan.md). Needs the harness stack left up by:
+# PC de secours × « Désactiver le second facteur » (optout-relay-plan.md, R1–R8). Needs a harness stack whose cloud
+# and PC both run this branch, left up by:
 #   RT_PREFIX=rso RT_IMAGE=clinic-api-relay-siwa RT_STOP_AFTER=paired RT_KEEP=1 bash e2e/relay-roundtrip/run.sh
-# Collects every result and keeps going; prints a summary. Mutates only the throwaway rso-* stack.
-export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+# (or by optout-relay-off.sh, which ends with both on this branch). RT_OUT = the folder holding that run's
+# bootstrap.txt when it is not this tree's. Collects every result and keeps going; mutates only the throwaway stack.
 P=${RT_PREFIX:-rso}
-HERE=$(cd "$(dirname "$0")" && pwd -W)   # C:/… — docker.exe cannot read a /c/… path
+HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
-OUT=$ROOT/e2e/relay-roundtrip/.out-$P
-CLINIC_EMAIL=$(sed -n 's/^CLINIC_EMAIL=//p' "$OUT/bootstrap.txt" | tail -1)
-CLINIC_PASSWORD=$(sed -n 's/^CLINIC_PASSWORD=//p' "$OUT/bootstrap.txt" | tail -1)
-PASS=0; FAILS=(); SKIPS=()
-
-docker cp "$HERE/optout-relay.mjs" $P-driver:/tmp/optout-relay.mjs >/dev/null || { echo "cannot copy optout-relay.mjs into $P-driver"; exit 1; }
+OUT=${RT_OUT:-$ROOT/e2e/relay-roundtrip/.out-$P}
+source "$HERE/optout-relay-lib.sh"
+copy_driver_script
 docker exec $P-driver rm -f /tmp/optout-state.json
-
-ok()   { echo "  ✅ [$1] $2"; PASS=$((PASS+1)); }
-bad()  { echo "  ❌ [$1] $2 $3"; FAILS+=("$1 — $2 $3"); }
-skip() { echo "  ⏭  [$1] not exercised — $2"; SKIPS+=("$1 — $2"); }
-api()  { # api <id> <args…> — one optout-relay.mjs command; every OK/FAIL line becomes a result
-  local id=$1; shift
-  local out rc
-  out=$(docker exec -e CLOUD_API=http://$P-cloud:5000/api -e PC_API=https://$P-pc:5096/api \
-    -e CLINIC_EMAIL="$CLINIC_EMAIL" -e CLINIC_PASSWORD="$CLINIC_PASSWORD" -e OPTOUT_STATE=/tmp/optout-state.json \
-    -e NODE_TLS_REJECT_UNAUTHORIZED=0 -e NODE_NO_WARNINGS=1 $P-driver node /tmp/optout-relay.mjs "$@" 2>&1); rc=$?
-  while IFS= read -r line; do
-    case "$line" in
-      "OK   "*) ok "$id" "${line#OK   }" ;;
-      "FAIL "*) bad "$id" "${line#FAIL }" ;;
-      "") ;;
-      *) echo "     $line" ;;
-    esac
-  done <<< "$out"
-  # a crash before any OK/FAIL line (module not found, a throw) is a failure too, never silence
-  [ $rc -ne 0 ] && ! grep -q "^FAIL " <<< "$out" && bad "$id" "optout-relay.mjs $* exited $rc" "$(tail -3 <<< "$out" | tr '\n' ' ')"
-  return 0
-}
-drive() {
-  docker exec -e CLOUD_API=http://$P-cloud:5000/api -e PC_API=https://$P-pc:5096/api \
-    -e RT_STATE=/e2e/relay-roundtrip/.out-$P/state.json -e NODE_TLS_REJECT_UNAUTHORIZED=0 -e NODE_NO_WARNINGS=1 \
-    -e CLINIC_EMAIL="$CLINIC_EMAIL" -e CLINIC_PASSWORD="$CLINIC_PASSWORD" $P-driver node /e2e/relay-roundtrip/drive.mjs "$@"
-}
-sql() { docker exec $P-pg-$1 psql -U clinic -d "$1" -tAc "$2"; }
-user_row() { # user_row <cloud|pc> → enrolled|secret|codes|tokenversion
-  sql "$1" "SELECT (u.\"TotpEnrolledAt\" IS NOT NULL)::text||'|'||(u.\"ProtectedTotpSecret\" IS NOT NULL)::text||'|'||(SELECT count(*) FROM \"UserRecoveryCodes\" c WHERE c.\"UserId\"=u.\"Id\")||'|'||u.\"TokenVersion\" FROM \"Users\" u WHERE lower(u.\"Email\")=lower('$CLINIC_EMAIL')"
-}
-caught_up() {
-  [ "$(sql cloud 'SELECT (r."AppliedSeq" >= c."LastSeq")::text FROM "ClinicRelays" r JOIN "ClinicChangeCursors" c USING ("ClinicId") WHERE r."Status" = 2')" = "true" ]
-}
-wait_until() { # wait_until <seconds> <command…>
-  local until=$(( $(date +%s) + $1 )); shift
-  while [ "$(date +%s)" -lt "$until" ]; do "$@" >/dev/null 2>&1 && return 0; sleep 3; done
-  return 1
-}
-pc_row_is() { [ "$(user_row pc | cut -d'|' -f1-3)" = "$1" ]; }
-lease() { docker exec $P-pc cat /app/.local/relay-lease.json 2>/dev/null; }
-pc_holding() { lease | grep -q '"holdingSinceUtc": "'; }
-pc_not_holding() { lease | grep -q '"holdingSinceUtc": null'; }
-returned_at() { sql cloud 'SELECT coalesce("ReturnedAtUtc"::text, '"''"') FROM "ClinicRelays" WHERE "Status" = 2'; }
-returned_since() { local now; now=$(returned_at); [ -n "$now" ] && [ "$now" != "$1" ]; }   # a NEW return, not an old one
-net_cut()  { docker network disconnect $P-cabinet $P-cloud; }   # never name this `cut`: it shadows coreutils
-net_back() { docker network connect --alias $P-cloud $P-cabinet $P-cloud; }
 
 echo "account: $CLINIC_EMAIL"
 # start from a joined cabinet, the PC in standby and caught up — whatever an earlier run left
-docker inspect $P-cloud --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' | grep -q "$P-cabinet" || net_back
+cloud_joined || net_back
 wait_until 120 pc_not_holding && wait_until 180 caught_up || { echo "the stack is not in standby + caught up; stopping"; exit 1; }
 echo "start: cloud $(user_row cloud) · pc $(user_row pc)"
 
@@ -94,7 +45,7 @@ api R4 stepup pc
 RETURNED_BEFORE=$(returned_at)
 net_cut
 api R5 login pc nocode
-if drive login pc >/dev/null 2>&1 && drive offered 120 >/dev/null 2>&1 && drive take-over >/dev/null 2>&1 && pc_holding; then
+if drive offered 120 >/dev/null 2>&1 && drive take-over >/dev/null 2>&1 && pc_holding; then   # both anonymous
   ok R5 "the PC took over the cabinet's saves (« Travailler sur le PC de secours »)"
   api R5 login pc nocode
   api R5 stepup pc
@@ -131,9 +82,34 @@ fi
 api R8 login pc nocode
 api R8 login cloud nocode
 
-echo
-echo "──────── summary ────────"
-echo "$PASS passed · ${#FAILS[@]} failed · ${#SKIPS[@]} not exercised"
-for f in "${FAILS[@]}"; do echo "FAIL $f"; done
-for s in "${SKIPS[@]}"; do echo "SKIP $s"; done
-[ ${#FAILS[@]} -eq 0 ] && echo GREEN || echo RED
+# ── R9 — opt out on the cloud DURING a cut, then the PC takes over with its stale copy: the code and a recovery code
+#        work there, and the return must NOT bring the factor back to the cloud (User + UserRecoveryCode are handed back)
+api R9 enrol
+wait_until 180 caught_up && wait_until 60 pc_row_is "true|true|8" \
+  && ok R9 "the PC holds the factor" || bad R9 "the PC never received the factor" "pc=$(user_row pc)"
+T=$(date -u +%s)
+wait_until 120 pc_armed_after "$T" || bad R9 "the PC never said « Prêt » before the cut" "$(lease | tr -d '\r\n' | cut -c1-120)"
+RETURNED_BEFORE=$(returned_at)
+net_cut
+api R9 disable cloud 200
+if drive offered 120 >/dev/null 2>&1 && drive take-over >/dev/null 2>&1 && pc_holding; then
+  ok R9 "the PC took over with its stale copy ($(user_row pc))"
+  api R9 login pc code
+  api R9 recovery pc 200
+else
+  skip R9 "the PC did not offer / accept the take-over in 120 s — stale-copy session checks not run"
+fi
+net_back
+if pc_holding; then
+  wait_until 480 returned_since "$RETURNED_BEFORE" && wait_until 120 pc_not_holding && ok R9 "the cut returned to the cloud" \
+    || bad R9 "the cut did not return to the cloud within 10 min" "lease=$(lease | tr -d '\r\n' | cut -c1-160)"
+fi
+wait_until 240 caught_up || bad R9 "the PC did not catch up after the return"
+[ "$(row3 cloud)" = "false|false|0" ] \
+  && ok R9 "cloud: still off after the return — no secret, no recovery code brought back by the PC ($(user_row cloud))" \
+  || bad R9 "the return brought the factor back to the cloud" "cloud=$(user_row cloud)"
+if wait_until 60 pc_row_is "false|false|0"; then ok R9 "the PC dropped the factor: $(user_row pc)"; else bad R9 "the PC kept the factor" "pc=$(user_row pc)"; fi
+api R9 login pc nocode
+api R9 login cloud nocode
+
+summary

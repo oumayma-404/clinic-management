@@ -5,6 +5,8 @@
 //   node optout-relay.mjs login <cloud|pc> <code|nocode>   sign in; asserts whether a code is asked, and that it works
 //   node optout-relay.mjs disable <cloud|pc> <status>       « Désactiver » on that side; asserts the HTTP status
 //   node optout-relay.mjs stepup <cloud|pc>                 a step-up with the PASSWORD; asserts it is accepted
+//   node optout-relay.mjs seed <secret>                     adopt an authenticator secret enrolled elsewhere
+//   node optout-relay.mjs recovery <cloud|pc> <status>      sign in with a recovery code; asserts the HTTP status
 //
 // Env: CLOUD_API, PC_API, CLINIC_EMAIL, CLINIC_PASSWORD, OPTOUT_STATE, NODE_TLS_REJECT_UNAUTHORIZED=0 (the PC's cert).
 // Prints `OK <what>` or `FAIL <what>` lines and exits 1 on the first FAIL, so the shell can count.
@@ -104,6 +106,23 @@ if (cmd === 'enrol') {
   const r = await call(side, 'POST', '/auth/step-up', { action: 'export-patient-list', password: PASSWORD }, token)
   if (r.status !== 200 || !r.json?.confirmationToken) fail(`${side}: a step-up with the password → ${r.status} ${r.text.slice(0, 200)}`)
   ok(`${side}: a step-up is confirmed with the password alone`)
+} else if (cmd === 'seed') {
+  // An account enrolled by somebody else (the old harness's bootstrap): its secret becomes this state's.
+  // Its owner may have just spent the current window (the harness signs in at the end of its setup): skip it.
+  state.secret = args[0]; state.lastStep = Math.floor(Date.now() / 30000); state.recovery = []; save()
+  ok(`state seeded with the bootstrap's authenticator secret`)
+} else if (cmd === 'recovery') {
+  // Sign in with one of the recovery codes the last `enrol` returned; asserts the HTTP status.
+  const [side, want] = args
+  const code = (state.recovery ?? [])[0]
+  if (!code) fail(`${side}: no recovery code left in the state file`)
+  const r = await call(side, 'POST', '/auth/recovery', { email: EMAIL, password: PASSWORD, recoveryCode: code })
+  if (String(r.status) !== want) fail(`${side}: a recovery code should answer ${want}, got ${r.status} ${r.text.slice(0, 200)}`)
+  if (r.status === 200) {
+    if (!r.json?.accessToken) fail(`${side}: the recovery code answered 200 with no session ${r.text.slice(0, 160)}`)
+    state.recovery = state.recovery.slice(1); save()
+  }
+  ok(`${side}: a recovery code answered ${r.status}${r.raw?.error ? ` — « ${r.raw.error} »` : ''}`)
 } else {
   fail(`unknown command ${cmd}`)
 }
