@@ -53,6 +53,34 @@ before the walk.
 | D3 | #30, #37 | web `/rappels` counters + log | still render | browser | 1440 |
 | D4 | #39 | verify-schema after the walk | `monthly-allowance-matches-ledger` and `carried-in-matches-chain` green | cli | — |
 
+## Run 2 additions — « test it thoroughly » (2026-11-30)
+
+Stack change: Tunisie SMS points at a local fake gateway (`:5959`, answers `{"status_code":"200"}` and logs every
+request), so a reminder really leaves through `TunisieSmsSender` and is counted.
+
+| ID | Surface | Steps | Expected (observable) | Layer |
+|----|---------|-------|-----------------------|-------|
+| G1 | scheduling | book 2 visits while the option is off (B4a, B4), then « Activer » (B5) | both visits now have their 24 h SMS row | sql |
+| E13 | `/settings` card | tick « 12 h avant » + save; book; untick + save; book | 2 SMS rows, then 1 | browser + sql |
+| E18 | `/settings` card | switch off + save; book; switch on + save | « Désactivés », no SMS row; « Activés » again | browser + sql |
+| E4 | console list / fiche / `/rappels` | arrange 540 sent, 450 + 140 carried | « presque épuisé » lists « 540 / 590 », « épuisé » does not; fiche Ce mois-ci 590 · Reportés 140 · Restants 50; `/rappels` « 50 restants sur 590 » | browser |
+| E1 | dispatcher + gateway | book a visit whose reminder is due in 2 min | row Sent; gateway got `to=21695330214`, sender APEXA, ≤ 157 GSM-7 chars naming the patient and the date; sent 541; warnings 80 % only | sql + gateway log |
+| E7 | console cancel preview | open « Annuler » on the 450 entry | « 400 rappels » and « épuisé » (400 + 140 < 541) | browser |
+| E3 | `/rappels` + dispatcher + console | arrange sent = forfait + carried; book a due visit; « Ajouter chaque mois » +10 | « Votre forfait est épuisé … un nouveau forfait s'ajoute le 01/12/2026 »; row held « épuisé »; then sent | browser + sql |
+| E2 | console + dispatcher + `/rappels` | book a due visit, « Couper »; then double-click « Activer » | row parked « Rappels non inclus dans l'abonnement de ce cabinet », shown on `/rappels`; one journal row + one entry; then sent | browser + sql |
+| E8 | console sheet | « Remplacer le forfait mensuel » 300 | forfait of this month unchanged; « Prend effet en décembre 2026 » | browser |
+| E9 | console sheet | « Complément ponctuel » 30 for 2026-11, double-click save | Ce mois-ci +30, forfait mensuel unchanged, one entry | browser + sql |
+| E6 | console `/journal` | open | « Rappels inclus » and « Rappels retirés » | browser |
+| E10 | web as the secretary | `/rappels`, `/settings` | figures shown; no « Rappels SMS » card | browser |
+| E11 | web as a doctor | `/settings`, `/rappels` | no card; figures shown | browser |
+| E15 | web + console | `/rappels`, `/settings` card, console fiche at 390×844, 820×1180, 1180×820 | no horizontal overflow | browser |
+| E19 | `/rappels` history | 320 px | « (dont 140 reportés) » fits | browser |
+| E16 | CLI `messaging-report --clinic` | run | « 140 carried over » | cli |
+
+Also re-checked outside the browser: 10 new unit tests (daily pass and dispatcher carry, warnings on what can be
+spent, the cabinet read, the console preview with carry, signup at 0) and the migration's data rules on crafted
+cabinets (12 rules) plus its rollback.
+
 ## Not covered, and why
 
 | Area | Why not |
