@@ -50,6 +50,55 @@ public class RelayAlertRulesTests
         ClinicRelay? relay, DateTime now, IReadOnlyCollection<RelayAlert>? shown = null, string? hours = Hours) =>
         RelayAlertRules.Wanted(relay, hours, shown ?? None, now).Select(r => r.Alert).ToList();
 
+    private static RelayHeartbeat Holding(DateTime since, DateTime? stuck) =>
+        new(10, 100, true, 0, 0, null, false, "1.0.0", null, null, null, null,
+            Holding: true, HoldingSinceUtc: since, ReturnStuckSinceUtc: stuck);
+
+    /// <summary>A PC whose one cut (Monday 9:00) was handed back at 10:00.</summary>
+    private static ClinicRelay PcAfterAReturnedCut()
+    {
+        var start = Tunis(5, 7);
+        var (relay, _) = ClinicRelay.BeginPairing(ClinicId, "PC-ACCUEIL", "local|admin", start);
+        relay.Pair("PC-ACCUEIL", "key", null, null, null, start);
+        relay.RecordHeartbeat(Holding(Tunis(5, 9), null), 10, Tunis(5, 9, 1));
+        var id = Guid.NewGuid();
+        relay.RecordHandbackApplied(id, Tunis(5, 9), Tunis(5, 10));
+        relay.ConfirmReturn(id, Tunis(5, 10));
+        return relay;
+    }
+
+    // 2026-11-16 (Dr Hamdane): a PC still claiming a cut the cloud already took back, with saves it cannot hand back,
+    // read only « en retard » for days. It is named now — and the sentence says the cabinet works on the cloud.
+    [Fact]
+    public void A_Pc_Stuck_On_A_Cut_Already_Taken_Back_Is_Told_As_A_Blocked_Return()
+    {
+        var relay = PcAfterAReturnedCut();
+        var stuck = Tunis(6, 0, 1);
+        relay.RecordHeartbeat(Holding(DateTime.UnixEpoch, stuck), 10, Tunis(6, 0, 2));
+
+        Assert.Null(relay.PcHoldingSinceUtc);
+        Assert.False(RelayAlertRules.IsReturnStuck(relay, stuck + RelayAlertRules.ReturnStuckAfter - TimeSpan.FromMinutes(1)));
+        Assert.True(RelayAlertRules.IsReturnStuck(relay, stuck + RelayAlertRules.ReturnStuckAfter));
+        var row = RelayAlertRules.Wanted(relay, Hours, None, stuck + RelayAlertRules.ReturnStuckAfter)
+            .Single(r => r.Alert == RelayAlert.ReturnStuck);
+        Assert.Contains("déjà reprise", row.Message);
+        Assert.Contains("travaille normalement sur le cloud", row.Message);
+    }
+
+    // The echo of the cut just handed back (stuck before the return) and a cut « Reprendre la main » overruled raise nothing.
+    [Fact]
+    public void A_Stuck_Moment_From_Before_The_Return_Or_A_Reclaim_Is_No_Blocked_Return()
+    {
+        var echo = PcAfterAReturnedCut();
+        echo.RecordHeartbeat(Holding(Tunis(5, 9), Tunis(5, 9, 30)), 10, Tunis(5, 10, 1));
+        Assert.False(RelayAlertRules.IsReturnStuck(echo, Tunis(5, 12)));
+
+        var overruled = PcAfterAReturnedCut();
+        overruled.RecordHeartbeat(Holding(Tunis(5, 11), Tunis(5, 11, 30)), 10, Tunis(5, 11, 31));
+        overruled.Reclaim("local|admin", Tunis(5, 12));
+        Assert.False(RelayAlertRules.IsReturnStuck(overruled, Tunis(5, 14)));
+    }
+
     [Fact]
     public void A_Ready_Pc_And_No_Pc_Raise_Nothing()
     {

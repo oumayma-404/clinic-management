@@ -1221,6 +1221,61 @@ public sealed class RelayFollowerTests : IDisposable
         Assert.True(state.ReseedNeeded);
     }
 
+    // 2026-11-16 (Dr Hamdane): an unreadable lease file read as « holding since 1970 »; the cloud refused that return as
+    // « not holding » for 13 days and the copy froze. Told the cut is already back, an empty one is let go.
+    [Fact]
+    public async Task A_Pc_Told_Its_Empty_Cut_Is_Already_Back_Lets_It_Go_And_Copies_Again()
+    {
+        Seeded(seq: 40);
+        _lease.TakeOver();
+        _cloud.StaleCut = true;
+        var follower = HandbackFollower();
+
+        await HoldingTicksAsync(follower, 1);
+
+        Assert.False(_lease.IsHolding);
+        Assert.False(_lease.HoldsUnreturnedWork);
+        Assert.Equal(1, _handbackStore.Forgotten);
+        Assert.Empty(_cloud.Handbacks);
+        Assert.False(_cloud.Reports[^1].Holding);
+    }
+
+    // The path the stuck PC really takes: it updates itself while holding (saves refused, « handing back »), restarts on
+    // the new build, its first return is refused « not holding » — and the next tick lets the empty cut go. No one acts.
+    [Fact]
+    public async Task A_Stuck_Pc_Repairs_Itself_Right_After_Its_Own_Update()
+    {
+        Seeded(seq: 40);
+        _lease.TakeOver();
+        _lease.BeginHandback();
+        _cloud.StaleCut = true;
+        _cloud.HandbackStatuses.Enqueue(RelayCallStatus.Refused);
+        var follower = HandbackFollower();
+
+        await HoldingTicksAsync(follower, 2, secondsApart: RelayHandback.RetryAfterFailure.TotalSeconds + 1);
+
+        Assert.False(_lease.IsHolding);
+        Assert.Single(_cloud.Handbacks);
+        Assert.Equal(1, _handbackStore.Forgotten);
+    }
+
+    // Saves made on the PC are never thrown away on the cloud's word: the cut stays, and so do the saves it holds.
+    [Fact]
+    public async Task A_Pc_Told_Its_Cut_Is_Already_Back_Keeps_It_When_It_Holds_Work()
+    {
+        Seeded(seq: 40);
+        _lease.TakeOver();
+        _cloud.StaleCut = true;
+        _handbackStore.Changes = new[] { new RelayHandbackChange(1, "Patient", "p1", false, null, T0) };
+        var follower = HandbackFollower();
+
+        await HoldingTicksAsync(follower, 1);
+
+        Assert.True(_lease.IsHolding);
+        Assert.True(_lease.AcceptsSaves);
+        Assert.Equal(0, _handbackStore.Forgotten);
+    }
+
     // [US-7] Not listed (the cloud refused, or did not answer): the copy stays stopped and keeps the cut, and tries later.
     [Fact]
     public async Task An_Overruled_Pc_That_Could_Not_List_Its_Cut_Keeps_It()
@@ -1337,6 +1392,7 @@ public sealed class RelayFollowerTests : IDisposable
     private sealed class FakeHandbackStore : IRelayHandbackStore
     {
         public IReadOnlyList<string> Files { get; set; } = Array.Empty<string>();
+        public IReadOnlyList<RelayHandbackChange> Changes { get; set; } = Array.Empty<RelayHandbackChange>();
         public List<(bool AcceptsSaves, bool HandingBack)> LeaseWhileReading { get; } = new();
         public Func<(bool, bool)>? ReadProbe { get; set; }
         public int Forgotten { get; private set; }
@@ -1350,7 +1406,7 @@ public sealed class RelayFollowerTests : IDisposable
             }
 
             return Task.FromResult(new RelayHandbackRequest(handbackId, baseAppliedSeq, cutSinceUtc,
-                Array.Empty<RelayHandbackChange>(), Array.Empty<RelayRow>(), Array.Empty<RelayHandbackJournalEntry>(),
+                Changes, Array.Empty<RelayRow>(), Array.Empty<RelayHandbackJournalEntry>(),
                 Array.Empty<RelaySignInTrace>(), Array.Empty<RelayRecoveryCodeUse>()));
         }
 
@@ -1467,6 +1523,7 @@ public sealed class RelayFollowerTests : IDisposable
 
         /// <summary>An admin took the cloud back: a holding PC is answered « Reclaimed » (D19).</summary>
         public bool Reclaimed { get; set; }
+        public bool StaleCut { get; set; }
 
         public long AcksIssued { get; private set; }
         public string AckEpoch { get; set; } = "e1";
@@ -1505,7 +1562,8 @@ public sealed class RelayFollowerTests : IDisposable
                 new RelayHeartbeatAck(T0, HighWater, AckEpoch, false, UpdateNeeded, CloudBuild,
                     AckSeq: 1000 + AcksIssued, Armed: ArmsThePc && !report.WantsToStandDown && !(Reclaimed && report.Holding),
                     Reclaimed: Reclaimed && report.Holding,
-                    ReturnReleased: ReleasesReturn && !report.Holding && report.ReturnedHandbackId is not null)));
+                    ReturnReleased: ReleasesReturn && !report.Holding && report.ReturnedHandbackId is not null,
+                    StaleCut: StaleCut && report.Holding)));
         }
 
         // ---- D18 ----

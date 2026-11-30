@@ -467,6 +467,14 @@ public class ClinicRelay : AggregateRoot<Guid>
     public bool IsOverruledHolding(RelayHeartbeat heartbeat) =>
         heartbeat.Holding && ReclaimedAtUtc is not null && heartbeat.HoldingUnderAckSeq <= ReclaimedAtAckSeq;
 
+    /// <summary>
+    /// A PC still saying it holds a cut this cloud already took back — it never fenced for it, so it refuses that return as
+    /// « not holding » forever while the PC follows nothing. Measured 2026-11-16: an unreadable lease file reads back as
+    /// « holding since 1970 ». Read after <see cref="RecordHeartbeat"/>.
+    /// </summary>
+    public bool IsStaleHolding(RelayHeartbeat heartbeat) =>
+        heartbeat.Holding && PcHoldingSinceUtc is null && !IsOverruledHolding(heartbeat) && IsReturnedCut(heartbeat);
+
     /// <summary>What the PC reports on each heartbeat; true when this one completed the first copy (FR-8).</summary>
     public bool RecordHeartbeat(RelayHeartbeat heartbeat, long highWater, DateTime nowUtc)
     {

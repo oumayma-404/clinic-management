@@ -352,7 +352,7 @@ public sealed class RelayUpdater
         try
         {
             return File.Exists(ResultPath)
-                ? File.ReadAllLines(ResultPath, Encoding.UTF8).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l))?.Trim()
+                ? AtomicFile.ReadAllLines(ResultPath, Encoding.UTF8).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l))?.Trim()
                 : null;
         }
         catch (IOException)

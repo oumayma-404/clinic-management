@@ -5,6 +5,7 @@
 # `reconcile-money` exit 0 on both. Then two endings a cut can have besides the return (review findings 9, 10):
 #   · the PC retired while it holds the cabinet's saves — the cloud takes them back first and the PC keeps the cut's
 #     work (erase, uninstall and re-pairing all refuse);
+#   · the PC restarting on an unreadable lease file after a returned cut — it lets that stale cut go by itself;
 #   · a second PC, then the cloud restored from a backup taken before that PC was paired — the PC stops and keeps its
 #     copy (same three refusals).
 #
@@ -265,6 +266,24 @@ docker exec $P-cloud dotnet ClinicManagement.API.dll reconcile-money > "$OUT/rec
 docker exec $P-pc dotnet ClinicManagement.API.dll reconcile-money > "$OUT/reconcile-pc.txt" 2>&1 \
   || { cat "$OUT/reconcile-pc.txt"; fail "reconcile-money found drift on the PC de secours"; }
 echo "  ✓ both clean"
+
+# ── an unreadable lease file after a returned cut (2026-11-16, Dr Hamdane: the copy froze 13 days) ─────────────────
+# An unreadable lease reads « holding since 1970 » — older than the cut the cloud already took back, so the cloud
+# ignored it and refused its return for ever. Now the cloud says « stale » and the PC lets an empty cut go by itself.
+step "the PC restarts on an unreadable lease file: it repairs itself, the cloud never locks"
+docker stop $P-pc >/dev/null
+docker run --rm -v $P-pc-local:/l --entrypoint sh node:22-bookworm-slim -c \
+  'printf "{ not json" > /l/relay-lease.json && chown --reference=/l /l/relay-lease.json'
+docker start $P-pc >/dev/null
+pc_link
+pc_let_go() { alive $P-pc && docker logs $P-pc 2>&1 | grep -q "already back in the cloud and held no work"; }
+wait_for 240 "the PC let go of a cut the cloud already had" pc_let_go
+pc_not_holding || fail "the PC still holds the cabinet's saves after letting the stale cut go"
+[ "$(sql cloud 'SELECT ("PcHoldingSinceUtc" IS NULL)::text FROM "ClinicRelays" WHERE "Status" = 2')" = "true" ] \
+  || fail "the cloud locked for a cut it had already taken back"
+drive work cloud apres-bail
+wait_for 180 "the PC holds the cloud's latest change again" pc_caught_up
+wait_for 180 "both copies equal after the repair" digests_equal
 
 # ── retired while it holds the cabinet's saves (review finding 10, AC-8.6) ───────────────────────────────────────
 step "retire the PC while it holds the cabinet's saves and the cloud knows it"
