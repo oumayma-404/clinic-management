@@ -37,3 +37,19 @@ Written before the first edit (`.claude/rules/regression-safety.md` § 1).
 | 26 | `MessagingAllowancePolicy.DefaultMonthlyAllowance` 200 → 100 | fallback default | `LocalClinicProvisioning` (both doors), the rollout migration's SQL (fresh DB only, no clinics then) | unaffected — tests mock the policy |
 | 27 | `MESSAGING_DEFAULT_MESSAGES_PER_MONTH` | operator config | `docker-compose.hosted.yml`, `.env.hosted.example`, `deploy/README.md`, SETUP.md | must change — and the server's own `.env` if it pins 200 |
 | 28 | new data migration (existing cabinets → 100 from next month) | ledger append | `MessagingAllowanceJob` (folds next month's row), `verify-schema` `monthly-allowance-matches-ledger` | must re-test — the current month's snapshot is untouched, so no drift |
+
+## 2026-11-30 — what was promised: 200 a month that roll over, the vendor's switch, « Ajouter chaque mois »
+
+| # | Touching | What it is | Other consumers | Verdict |
+|---|----------|------------|-----------------|---------|
+| 29 | 100/month (rows 26–28) | reverted: default 200, migration `LowerDefaultMessagingAllowance` deleted | dev DB had it applied | must change — reverted on the dev DB too (its 6 entries cancelled, history row removed) |
+| 30 | `ClinicMessagingMonth.RemainingMessages` / `IsExhausted` now include `CarriedInMessages` | shared predicate | `OutboxMessagingGate`, `ReminderScheduler` (recall refusal), `MessagingReportService`, cancel results, `GetReminderAllowanceQuery` | must re-test — the `/rappels` strip figures |
+| 31 | every « allowance − consumed » outside the entity | hand-written copies | `ClinicActivityRepository` SQL (filter + projection), `PlatformClinicRowMapper`, `GetPlatformClinicDetailQuery`, thresholds in `NotificationJob` + `MessagingAllowanceJob` | must change — all read the available figure; console list + « presque épuisé » must re-test |
+| 32 | `MessagingAllowanceRefold` | shared write | grant, cancel, console grant/cancel, the new switch | must change — rechains every month from the change |
+| 33 | `ReminderSettingsProvider.ResolveEnabledChannels` | channel gate | scheduler (enqueue), dispatcher (park + un-park), `GetReminderAllowanceQuery`, both settings handlers | must re-test — no reminder while the option is off, one at 24 h once on |
+| 34 | `LocalClinicProvisioning.StageMessagingAllowanceAsync` opening figure 200 → 0 | provisioning | signup, `provision-clinic`, `CreateClinicCommand` (both branches), demo rebuilder | unaffected in UI — unit-covered |
+| 35 | `RemindersConfig.DefaultLeadTimesHours` [24, 6] → [24] | install default | a cabinet that never saved the card | must re-test — one SMS per appointment |
+| 36 | `PlatformClinicRow` + DTOs (`RemindersIncluded`, `CarriedIn`) | wire | console list, console cabinet file, `PlatformReadShape` | must re-test — console list + file |
+| 37 | `ReminderSettingsDto.RemindersIncluded` / `ReminderAllowanceDto.CarriedIn` + `RemindersIncluded` | wire | `/settings` card, `/rappels` strip + history | must re-test |
+| 38 | `PreviewReminderText` policy AdminOnly → AdminOrManager | merge clash with main's « Gestionnaire » | `ManagerRoleAccessTests` | must change — done |
+| 39 | migration `AddRemindersOptionAndCarryOver` | schema + data | verify-schema | must re-test — before/after diff on a DB copy |

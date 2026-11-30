@@ -63,19 +63,41 @@ Blueprint: [`blueprint.md`](blueprint.md) · impact list: [`blast-radius.md`](bl
 
 ## Money: one SMS = one message of the forfait
 
-- **100 a month per cabinet** (owner, 2026-10-21) — `MessagingAllowancePolicy.DefaultMonthlyAllowance` and
-  `MESSAGING_DEFAULT_MESSAGES_PER_MONTH`, was 200. ⚠️ The env value is read at **provisioning**, so a server whose
-  `.env` pins 200 keeps giving new cabinets 200. Existing cabinets: migration `LowerDefaultMessagingAllowance` appends
-  a standing 100 **effective next month** (a lowering waits, `MessagingAllowancePlan`'s rule) for every cabinet whose
-  standing figure is still the one the system provisioned — a figure the vendor recorded is left alone. The current
-  month's snapshot is untouched, so `monthly-allowance-matches-ledger` stays green. The vendor still raises any cabinet
-  with `messaging-grant` or the console.
+What was promised to customers (owner, 2026-11-30) — this replaces the 2026-10-21 « 100 a month », which was undone
+(its migration `LowerDefaultMessagingAllowance` deleted, its rows cancelled on the dev database):
+
+- **200 a month per cabinet** — `MessagingAllowancePolicy.DefaultMonthlyAllowance` / `MESSAGING_DEFAULT_MESSAGES_PER_MONTH`.
+  It is what « Rappels inclus » records, **not** what signup records: a new cabinet opens at a standing **0**.
+- **Unused messages roll over and never expire.** `ClinicMessagingMonth.CarriedInMessages`, computed by
+  **`MessagingCarryOver`** only (dispatcher ensure-create, daily pass, refold): carried = what the previous row left
+  (`RemainingMessages`, floored at 0) + the whole forfait of any month in between with no row. `AvailableMessages` =
+  forfait + carried, and every « reste », « épuisé », threshold and console figure reads it. ⚠️ **Null = written
+  before roll-over** and carries nothing, and is never rewritten into the chain — or the first refold would bank every
+  unused forfait since the cabinet opened. verify-schema `carried-in-matches-chain` re-derives it (drift only for the
+  current month — a closed month is never rewritten).
+- **Reminders are an option the vendor switches on per cabinet** — `ClinicSubscription.RemindersIncluded`, console
+  « Rappels inclus » (`SetClinicRemindersIncludedFromConsoleCommand`, journaled `RemindersIncluded`/`RemindersExcluded`).
+  Off: `ReminderSettingsProvider` resolves **no channel** (nothing scheduled; queued rows parked « Rappels non inclus
+  dans l'abonnement de ce cabinet »). On: SMS defaults ON (`SmsEnabled` null = on), the cabinet's switch is a pause.
+  « On » records the last figure above 0, else 200, this month; « off » records a standing 0 **this month** (not next —
+  sending stops anyway, and a deferred 0 could not be superseded by a later « on » in the same month). Banked messages stay.
+  ⚠️ On `ClinicSubscription`, never `ClinicReminderSettings`, whose PUT replaces every field.
+- **« Ajouter chaque mois »** — `MessagingAllowancePlan.Decide(addPerMonth:)`: standing in force + N, this month, one
+  ordinary Standing entry with the note « Ajout de N par mois (a → b). ». Console default kind; verb `messaging-grant --add N`.
+- **One SMS per appointment by default** — `RemindersConfig.DefaultLeadTimesHours` = [24]; the card says « 2 envois :
+  chaque rendez-vous compte pour 2 messages » when two are ticked.
+- Migration `AddRemindersOptionAndCarryOver`: the columns; a standing 0 this month for every cabinet still on the
+  system-provisioned figure; the option ON for a cabinet whose figure the vendor recorded; the current month's rows
+  start the chain at 0. Verified on a DB copy with verify-schema before/after (only the expected lines moved).
 
 - Reverses `vendor-whatsapp-messaging-quota` AC-4.6. `OutboxMessagingGate.IsMetered` covers SMS and WhatsApp; the
   template term stays WhatsApp-only and the gate's cache is keyed **(clinic, channel)** so a WhatsApp template under
   review never holds the same cabinet's SMS rows. The counter (`EnsureCountingRowAsync`) counts SMS.
 - The recall path refuses a « Relancer » whenever every sendable channel is metered and the forfait is spent.
-- Screen wording: « Forfait de rappels », « Chaque SMS et chaque message WhatsApp envoyé compte pour un rappel. »
+- Screen wording: « Forfait de rappels », « Chaque SMS et chaque message WhatsApp envoyé compte pour un rappel. Les
+  rappels non utilisés passent au mois suivant. », « N restants sur M · dont X reportés », « nouveau forfait le … »;
+  not included: « Les rappels ne sont pas inclus dans votre abonnement » (`/rappels`) and « Non inclus » + a link to
+  « Abonnement » (the card). QA: `qa/promises/` (run 1 GREEN, 23 scenarios).
 
 ## Screens
 
