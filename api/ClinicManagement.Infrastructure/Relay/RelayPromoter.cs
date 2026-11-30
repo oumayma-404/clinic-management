@@ -103,7 +103,7 @@ public sealed class RelayPromoter
         var path = Path.Combine(localDir ?? LocalInstallPaths.LocalDir, RecordFileName);
         try
         {
-            return File.Exists(path) ? JsonSerializer.Deserialize<RelayPromotionRecord>(File.ReadAllText(path), Json) : null;
+            return File.Exists(path) ? JsonSerializer.Deserialize<RelayPromotionRecord>(AtomicFile.ReadAllText(path), Json) : null;
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {
@@ -186,7 +186,7 @@ public static class RelayInstallLayer
         error = null;
         try
         {
-            var root = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions
+            var root = JsonNode.Parse(AtomicFile.ReadAllText(path), documentOptions: new JsonDocumentOptions
             {
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,

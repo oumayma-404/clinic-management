@@ -286,7 +286,7 @@ public sealed class RelayInstallerDownloader : IRelayInstallerSource
                     return null;
                 }
 
-                var lines = File.ReadAllLines(path);
+                var lines = AtomicFile.ReadAllLines(path);
                 var done = new SortedSet<int>(lines.Length > 4 && lines[4].Length > 0
                     ? lines[4].Split(',').Select(int.Parse)
                     : Enumerable.Empty<int>());

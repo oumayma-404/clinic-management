@@ -92,8 +92,6 @@ public sealed class RelayLease
 {
     public const string FileName = "relay-lease.json";
 
-    private const int ReadAttempts = 5;
-
     /// <summary>A heartbeat is a few hundred bytes: one not answered in this long is a cloud that is not answering.</summary>
     public static readonly TimeSpan ExchangeTimeout = TimeSpan.FromSeconds(15);
 
@@ -668,22 +666,14 @@ public sealed class RelayLease
             return new RelayLeaseState();
         }
 
-        // A file held for a moment (an antivirus scanning it at service start) is read again before it counts as unreadable:
-        // « unreadable » means « holding since 1970 », and that stopped one cabinet's copy for 13 days (2026-11-16).
-        for (var attempt = 1; ; attempt++)
+        // A file held for a moment is read again first (AtomicFile): « unreadable » means « holding since 1970 ».
+        try
         {
-            try
-            {
-                return JsonSerializer.Deserialize<RelayLeaseState>(File.ReadAllText(path), Json) ?? Unreadable();
-            }
-            catch (IOException) when (attempt < ReadAttempts)
-            {
-                Thread.Sleep(50 * attempt);
-            }
-            catch (Exception ex) when (ex is JsonException or IOException)
-            {
-                return Unreadable();
-            }
+            return JsonSerializer.Deserialize<RelayLeaseState>(AtomicFile.ReadAllText(path), Json) ?? Unreadable();
+        }
+        catch (Exception ex) when (ex is JsonException or IOException)
+        {
+            return Unreadable();
         }
 
         static RelayLeaseState Unreadable() => new() { HoldingSinceUtc = DateTime.UnixEpoch };

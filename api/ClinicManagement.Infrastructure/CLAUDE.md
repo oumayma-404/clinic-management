@@ -610,7 +610,9 @@ no consent flag and no audit of which patient was sent.
   good — it is never re-seeded toward), `RelayCloudClient`, `RelayCredentialStore` (`.local/relay.json`, key-ring
   encrypted) and `RelayFollowerStateStore` (`.local/relay-state.json` — ⚠️ never in the DB, which a re-seed replaces;
   an unreadable file reads as stopped). Small files go through `AtomicFile`, which retries the move (Windows refuses
-  replacing a just-written file). Driven by the API's `RelayFeedJob`. Reasoning: `features/clinic-pc-copy/`.
+  replacing a just-written file), writes to disk before the move, and **every read of a PC file goes through
+  `AtomicFile.ReadAllText`** (retries a file held a moment — a held read was turning into « stopped » or « holding
+  since 1970 »; `RelayFileReadCoverageTests`). Driven by the API's `RelayFeedJob`. Reasoning: `features/clinic-pc-copy/`.
   ⚠️ A stopped copy reports **`CopyStopped`** on every heartbeat — a flag, never the French reason — so the cloud
   reads it as « Copie arrêtée » instead of « Prêt » (its copy holds *more* than the cloud).
 - **Watching (cloud)**: the API's `RelayWatchJob` (minutely, `PublishesChangeFeed` only) syncs each cabinet's admin

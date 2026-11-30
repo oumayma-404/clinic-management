@@ -35,3 +35,15 @@ Cabinet du Dr Khaireddine Hamdane, relais `554a0a7d`. Lu sur la prod en lecture 
 - **Le fichier ne se casse plus** : `AtomicFile` écrit sur le disque avant le remplacement ; `RelayLease.Load` relit un
   fichier tenu un instant avant de le croire illisible.
 - Le PC du Dr Hamdane se répare seul à la mise à jour qui suit le déploiement de ce correctif.
+
+## Durcissement (même PR)
+
+- **Même piège, autre fichier** : `relay-state.json` illisible un instant au démarrage se lisait « copie arrêtée par
+  précaution » — arrêt définitif, une personne doit agir. **Toute lecture d'un fichier du PC** passe maintenant par
+  `AtomicFile.ReadAllText`/`ReadAllLines` (relit un fichier tenu un instant) ; `RelayFileReadCoverageTests` échoue sur
+  un `File.ReadAll…` direct dans `Infrastructure/Relay`.
+- **Une coupure gardée avec du travail ne reste plus muette** : `RelayAlertRules.IsStuckOnAReturnedCut` → « Retour au
+  cloud bloqué » (cloche + incident console), avec une phrase qui dit que le cabinet travaille sur le cloud.
+- **Preuve de bout en bout** : `e2e/relay-roundtrip/run.sh` arrête le PC après un retour, casse `relay-lease.json`,
+  le redémarre, et exige qu'il se répare seul, que le cloud ne se verrouille jamais et que les deux copies redeviennent
+  égales.
