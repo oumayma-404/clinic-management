@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
+import Link from "next/link"
 import { ChevronDown, Loader2, MessageSquareText } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -73,7 +74,8 @@ export function ReminderSmsCard({ chipClassName }: ReminderSmsCardProps) {
 
   const hydrate = (dto: ReminderSettingsDto) => {
     setSettings(dto)
-    setEnabled(dto.smsEnabled === true)
+    // Where the vendor switched the option on, an unset switch means ON — the server reads it the same way.
+    setEnabled(dto.smsEnabled ?? dto.remindersIncluded === true)
     setLeadTimes(dto.leadTimeHours?.length ? dto.leadTimeHours : DEFAULT_LEAD_TIMES)
     setMessage(dto.messageTemplateBody ?? dto.defaultMessageTemplate)
   }
@@ -168,6 +170,9 @@ export function ReminderSmsCard({ chipClassName }: ReminderSmsCardProps) {
   const overLimit = preview !== null && preview.usedLength > preview.maxLength
   const refusal = preview?.refusal ?? null
   const isDefaultWording = settings !== null && message.trim() === settings.defaultMessageTemplate
+  // Reminders are an option the vendor switches on (owner, 2026-11-30); off, the card offers nothing to set.
+  const notIncluded = settings?.remindersIncluded === false
+  const savedEnabled = settings ? (settings.smsEnabled ?? settings.remindersIncluded === true) : false
 
   return (
     <Card id={REMINDER_SMS_ANCHOR} className="scroll-mt-20">
@@ -186,7 +191,7 @@ export function ReminderSmsCard({ chipClassName }: ReminderSmsCardProps) {
           </CardTitle>
           {settings && (
             <Badge variant="outline" className="font-normal">
-              {settings.smsEnabled === true ? "Activés" : "Désactivés"}
+              {notIncluded ? "Non inclus" : savedEnabled ? "Activés" : "Désactivés"}
             </Badge>
           )}
           <ChevronDown
@@ -206,6 +211,14 @@ export function ReminderSmsCard({ chipClassName }: ReminderSmsCardProps) {
             </div>
           ) : !settings ? (
             <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Chargement" />
+          ) : notIncluded ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Les rappels SMS ne sont pas inclus dans votre abonnement. Pour les activer, contactez-nous depuis{" "}
+              <Link href="/abonnement" className="underline coarse:inline-flex coarse:min-h-11 coarse:items-center">
+                Abonnement
+              </Link>
+              .
+            </p>
           ) : (
             <>
               <div className="flex items-center justify-between gap-4">
@@ -249,6 +262,11 @@ export function ReminderSmsCard({ chipClassName }: ReminderSmsCardProps) {
                 {leadTimes.length === 0 && (
                   <p role="alert" className="text-xs text-destructive">
                     Choisissez au moins un moment d&apos;envoi.
+                  </p>
+                )}
+                {leadTimes.length > 1 && (
+                  <p className="text-xs text-muted-foreground">
+                    {leadTimes.length} envois : chaque rendez-vous compte pour {leadTimes.length} messages.
                   </p>
                 )}
               </fieldset>

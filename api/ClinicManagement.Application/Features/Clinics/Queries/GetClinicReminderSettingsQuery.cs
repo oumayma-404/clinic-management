@@ -79,6 +79,7 @@ public class GetClinicReminderSettingsQueryHandler
                 EmailEffectiveStatus = resolved.EmailConfigured
                     ? ReminderEffectiveStatus.Configured
                     : ReminderEffectiveStatus.NotConfigured,
+                RemindersIncluded = _vendorMessaging.SellsVendorMessaging ? !resolved.NotIncludedByVendor : null,
             };
 
             return Result<ReminderSettingsDto>.Success(dto);

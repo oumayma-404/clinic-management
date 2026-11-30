@@ -58,12 +58,15 @@ export interface PlatformClinicRow {
    * that case, and the exhausted/near filters match neither state. Read this before rendering any of them.
    */
   messagingMeasured: boolean;
+  /** What the cabinet can spend this month: its forfait plus what last month left over (unused messages roll over). */
   messagingAllowance: number | null;
   messagingConsumed: number | null;
   /** Floored at zero server-side: a cancelled allocation can put consumption above the forfait. */
   messagingRemaining: number | null;
   /** The server's own verdict, false where nothing was measured — an unknown is not an exhaustion. */
   messagingExhausted: boolean;
+  /** Whether the vendor switched this cabinet's reminders option on (owner, 2026-11-30). Off, nothing is sent. */
+  remindersIncluded: boolean;
   /**
    * The cabinet's PC de secours (`clinic-pc-copy` AC-9.1) — `none` · `ready` · `late` · `off` · `mismatch` ·
    * `stopped` · `retired` · … — from the predicate the cabinet's own card and bell read. Branch on this, never on
@@ -263,7 +266,12 @@ export interface PlatformClinicDetail {
 export interface PlatformMessaging {
   month: string;
   monthLabel: string;
+  /** What can be spent this month: the month's forfait plus `carriedIn`. */
   allowance: number | null;
+  /** What last month left over — unused messages roll over and never expire. Null where nothing is measured. */
+  carriedIn: number | null;
+  /** « Rappels inclus » — the vendor's switch. Off, the cabinet sends nothing and accrues nothing. */
+  remindersIncluded: boolean;
   consumed: number | null;
   remaining: number | null;
   measured: boolean;
@@ -359,6 +367,16 @@ export interface PlatformMessagingRecorded {
   allowanceThisMonth: number | null;
   consumedThisMonth: number | null;
   alreadyRecorded: boolean;
+}
+
+/** What switching a cabinet's « Rappels inclus » answers with. */
+export interface PlatformRemindersSwitched {
+  clinicId: string;
+  remindersIncluded: boolean;
+  /** The monthly forfait in force after the switch, or null where none is recorded. */
+  standingAllowance: number | null;
+  /** What the cabinet can spend this month after the switch, or null where nothing is measured. */
+  allowance: number | null;
 }
 
 /**
@@ -618,6 +636,19 @@ export async function setStorageQuota(
     method: "PUT",
     token,
     body: { quotaBytes, reason },
+  });
+}
+
+/** « Rappels inclus » — a PUT with the state rather than a toggle, so a retried request cannot flip it back. */
+export async function setRemindersIncluded(
+  token: string,
+  clinicId: string,
+  included: boolean,
+): Promise<PlatformRemindersSwitched> {
+  return consoleFetch<PlatformRemindersSwitched>(`/platform/clinics/${clinicId}/reminders`, {
+    method: "PUT",
+    token,
+    body: { included },
   });
 }
 

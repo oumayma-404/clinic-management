@@ -59,6 +59,11 @@ export interface ReminderSettingsDto {
    * fields are absent from the form and the server refuses them (`messaging_sms_is_vendor_managed`).
    */
   smsVendorManaged: boolean;
+  /**
+   * Where the vendor sends: whether it switched this cabinet's reminders option on. Null where the cabinet runs its
+   * own gateway. When true, an unset `smsEnabled` means ON — the cabinet's switch is a pause.
+   */
+  remindersIncluded: boolean | null;
   /** One SMS. Served so the editor restates no number. */
   smsMaxLength: number;
   /** The send times a cabinet may pick between, in hours before the appointment. */

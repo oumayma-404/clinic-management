@@ -130,8 +130,11 @@ function consumedLabel(m: ReminderAllowanceMonthDto): string {
   return `${m.consumed.toLocaleString("fr-TN")} ${m.consumed === 1 ? "rappel" : "rappels"}`
 }
 
+/** What could be spent that month — its forfait plus what the month before left over, which is named when there is any. */
 function allowanceLabel(m: ReminderAllowanceMonthDto): string {
-  return m.measured && m.allowance !== null ? m.allowance.toLocaleString("fr-TN") : "—"
+  if (!m.measured || m.allowance === null) return "—"
+  const total = m.allowance.toLocaleString("fr-TN")
+  return m.carriedIn ? `${total} (dont ${m.carriedIn.toLocaleString("fr-TN")} reportés)` : total
 }
 
 /** Derived here rather than sent: the server already floors it for the current month, and this is the same rule. */

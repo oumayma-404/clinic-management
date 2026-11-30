@@ -75,6 +75,11 @@ export function MessagingAllowanceCard({
   const allowance = data?.allowance ?? 0
   const consumed = data?.consumed ?? 0
   const remaining = data?.remaining ?? 0
+  const carriedIn = data?.carriedIn ?? 0
+
+  // Reminders are an option the vendor switches on per cabinet (owner, 2026-11-30). Off, there are no figures to show:
+  // a meter at « 0 sur 0 · épuisé » would read as a forfait spent rather than one never bought.
+  const notIncluded = data !== null && !data.remindersIncluded
 
   /*
    * The bar fills as the forfait is SPENT, so a nearly-full bar reads as « il ne reste presque rien » without a
@@ -133,7 +138,7 @@ export function MessagingAllowanceCard({
               {/* Present tense: `resetsOn` is a date in the FUTURE, so « renouvelé le » claimed the renewal had
                   already happened — and the « épuisé » paragraph three lines below already said « se renouvelle
                   le », so the same fact was on screen twice in two tenses. */}
-              {data && ` · se renouvelle le ${formatCalendarDay(data.resetsOn)}`}
+              {data && !notIncluded && ` · nouveau forfait le ${formatCalendarDay(data.resetsOn)}`}
             </p>
           </div>
 
@@ -161,7 +166,7 @@ export function MessagingAllowanceCard({
               <span className="block h-5 w-40 animate-pulse rounded bg-muted" />
               <span className="mt-2 block h-1.5 w-full animate-pulse rounded-full bg-muted" />
             </div>
-          ) : measured ? (
+          ) : measured && !notIncluded ? (
             <div className="basis-full sm:min-w-56 sm:flex-1 sm:basis-auto">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3" aria-live="polite">
                 <p className="text-sm text-muted-foreground">
@@ -179,6 +184,8 @@ export function MessagingAllowanceCard({
                 </p>
                 <p className="font-mono text-2xs tabular-nums text-muted-foreground">
                   {consumedLabel(consumed)}
+                  {/* Unused messages roll over and never expire: say how much of « sur M » came from last month. */}
+                  {carriedIn > 0 && ` · dont ${carriedIn.toLocaleString("fr-TN")} reportés`}
                 </p>
               </div>
               {/*
@@ -201,7 +208,11 @@ export function MessagingAllowanceCard({
             detail="Aucun chiffre n'est affiché pour ne pas vous induire en erreur."
             onRetry={onRetry}
           />
-        ) : loading || !data ? null : !data.measured ? (
+        ) : loading || !data ? null : notIncluded ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Les rappels ne sont pas inclus dans votre abonnement : aucun SMS n&apos;est envoyé à vos patients.
+          </p>
+        ) : !data.measured ? (
           /*
             AC-2.4 — « non mesuré » is a statement about US, so it must never be dressed as a zero and must not be
             an alert either: nothing is wrong at the cabinet. `status`, not `alert` — the distinction this
@@ -214,8 +225,8 @@ export function MessagingAllowanceCard({
         ) : data.exhausted ? (
           <p role="status" className="text-sm text-warning-ink">
             Votre forfait est épuisé pour ce mois-ci. Vos rendez-vous et vos dossiers continuent
-            normalement. Les rappels en attente partiront dès que nous augmentons votre forfait ; votre forfait se
-            renouvelle le {formatCalendarDay(data.resetsOn)}.{" "}
+            normalement. Les rappels en attente partiront dès que nous augmentons votre forfait ; un nouveau
+            forfait s&apos;ajoute le {formatCalendarDay(data.resetsOn)}.{" "}
             Consultez le journal ci-dessous pour savoir quels patients n&apos;ont pas été prévenus.
           </p>
         ) : null}
@@ -223,15 +234,18 @@ export function MessagingAllowanceCard({
         {/* What counts, and FR-1's duplicate disclosure beside it. Both are read once and then never again, which
             is why they are quiet text rather than a callout. SMS counts since sms-rappels-tunisie-sms. */}
         <div className="flex flex-col gap-2 border-t pt-3">
-          <p className="text-xs text-muted-foreground">
-            Chaque SMS et chaque message WhatsApp envoyé compte pour un rappel.{" "}
-            {data?.measured && (
-              <>
-                Un rappel envoyé deux fois — c&apos;est rare — compte deux fois, parce qu&apos;il nous est facturé
-                deux fois.
-              </>
-            )}
-          </p>
+          {!notIncluded && (
+            <p className="text-xs text-muted-foreground">
+              Chaque SMS et chaque message WhatsApp envoyé compte pour un rappel. Les rappels non utilisés passent au mois
+              suivant.{" "}
+              {data?.measured && (
+                <>
+                  Un rappel envoyé deux fois — c&apos;est rare — compte deux fois, parce qu&apos;il nous est facturé
+                  deux fois.
+                </>
+              )}
+            </p>
+          )}
 
           {/*
             AC-2.7's contact route. Absent entirely where the operator published nothing — not an empty `mailto:`.
@@ -244,7 +258,7 @@ export function MessagingAllowanceCard({
           */}
           {data && (data.contactEmail || data.contactPhone) && (
             <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              <span>Besoin de plus de rappels ?</span>
+              <span>{notIncluded ? "Pour activer les rappels :" : "Besoin de plus de rappels ?"}</span>
               {data.contactEmail && (
                 <a
                   className="inline-flex items-center underline coarse:min-h-11"
