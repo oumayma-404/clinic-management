@@ -143,6 +143,13 @@ What was promised to customers (owner, 2026-11-30) — this replaces the 2026-10
   2 send times from 48/24/12/6/3/2 h, the message with variable buttons, a live server preview and « 112 / 157
   caractères ». Hidden while the vendor has not included reminders (the strip says so). `/settings` keeps only a link
   card « Rappels aux patients ».
+- **The page is two columns from `xl:`** (owner, 2026-11-30: « the messages sent table next to it, optimise space »):
+  the log left — three columns (patient + masked number · rendez-vous + « SMS prévu » · statut + sent time + reason),
+  table/cards hinged on the log's own `@container` (512 px) — and a 22 rem panel right: forfait, « Rappel SMS », the
+  history folded. Below `xl:` the panel comes first and each card folds to one line (the message card: send time +
+  what the patient reads + « Modifier », folded by CSS so a rotation keeps the typing). Not sticky — taller than a
+  730 px window once open. The log's default period now ends **30 days ahead**: the window is on the send date, so
+  ending it today showed « En attente · 5 » above « 0 sur la période ».
 - **« Configurer les canaux » (the channels sheet) is shown only where the cabinet runs its own gateway** — the forfait
   read 404s (`available === false`). Where we send, it held only the e-mail (SMTP) block, which the install provides.
 - The channels sheet (`reminder-settings.tsx`) no longer edits SMS on/off, the times or the wording, and has no SMS

@@ -105,8 +105,8 @@ export function MessagingAllowanceCard({
         : "positive"
 
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-3 p-4 sm:p-5">
+    <Card className="gap-0 py-0">
+      <CardContent className="flex flex-col gap-3 p-4">
         {/*
           One wrapping flex row, and the `basis-full` on the last two children is what makes it a *strip* on a desk
           and a stack on a phone **without rendering anything twice**.
@@ -131,7 +131,9 @@ export function MessagingAllowanceCard({
 
           {/* `flex-1` below `sm:` so it claims the rest of its line; `sm:flex-none` so the meter — not the title —
               takes the slack once they share a row. No `truncate`: nothing here should ever be clipped. */}
-          <div className="min-w-0 flex-1 sm:flex-none">
+          {/* In the side panel (22 rem from `xl:`, full width below) the strip never has room for the meter beside
+              the title, so the title takes its line and the meter the next — whatever the viewport says (§ 10.2). */}
+          <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold">Forfait de rappels</h2>
             <p className="mt-0.5 font-mono text-2xs text-muted-foreground">
               {data ? data.monthLabel : "Ce mois-ci"}
@@ -149,7 +151,7 @@ export function MessagingAllowanceCard({
           {data?.canConnect && data.whatsAppOffered && (
             <span
               className={cn(
-                "shrink-0 basis-full rounded-full border px-2.5 py-1 text-xs font-medium sm:basis-auto",
+                "shrink-0 basis-full rounded-full border px-2.5 py-1 text-xs font-medium",
                 // `positive` only when the sender is genuinely ready; every other state is something waiting on
                 // Meta or on us, which `active` is the amber tone for. `negative` is not used here on purpose —
                 // nothing is broken at the cabinet and none of these is the practice's fault.
@@ -163,12 +165,12 @@ export function MessagingAllowanceCard({
           {/* The meter, or its skeleton. Absent entirely on a failed read and on an unmeasured month — see the
               component's ⚠️ notes: a bar at 0 % is a measured zero drawn as a picture. */}
           {error ? null : loading ? (
-            <div aria-hidden="true" className="basis-full sm:min-w-56 sm:flex-1 sm:basis-auto">
+            <div aria-hidden="true" className="basis-full">
               <span className="block h-5 w-40 animate-pulse rounded bg-muted" />
               <span className="mt-2 block h-1.5 w-full animate-pulse rounded-full bg-muted" />
             </div>
           ) : measured && !notIncluded ? (
-            <div className="basis-full sm:min-w-56 sm:flex-1 sm:basis-auto">
+            <div className="basis-full">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3" aria-live="polite">
                 <p className="text-sm text-muted-foreground">
                   <span

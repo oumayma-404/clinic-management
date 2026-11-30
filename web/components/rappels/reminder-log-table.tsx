@@ -3,7 +3,7 @@
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { CardList, CARDS_ONLY_LG, TABLE_ONLY_LG } from "@/components/ui/card-list"
+import { CardList } from "@/components/ui/card-list"
 import { EmptyState } from "@/components/ui/empty-state"
 import { BellOff, SearchX, Send } from "lucide-react"
 import { STATUS_TONE_CLASS, STATUS_TONE_INK, STATUS_TONE_RAIL } from "@/components/ui/status-tone"
@@ -53,6 +53,8 @@ interface ReminderLogTableProps {
    */
   loadFailed?: boolean
   onRetry?: () => void
+  /** Name the channel on each row — only worth a word when there is more than one it could be. */
+  showChannel?: boolean
 }
 
 export function ReminderLogTable({
@@ -65,6 +67,7 @@ export function ReminderLogTable({
   onConfigure,
   loadFailed = false,
   onRetry,
+  showChannel = false,
 }: ReminderLogTableProps) {
   // Before the empty states AND before the skeleton: a failed read is neither loading nor empty.
   if (loadFailed) {
@@ -149,9 +152,14 @@ export function ReminderLogTable({
   }
 
   return (
+    /*
+      ⚠️ `@container`, and both trees hinge on IT, not on the viewport (§ 10.2): beside the 22 rem panel from `xl:`
+      this box is ~580 px on a 1280 px screen and ~740 px on a 1440 px one, while below `xl:` it is the page's width.
+      Three columns — patient · rendez-vous · statut — fit from a 512 px box; under that, cards.
+    */
     <div
       className={cn(
-        "overflow-hidden rounded-xl border transition-opacity duration-200",
+        "@container overflow-hidden rounded-xl border bg-card transition-opacity duration-200",
         refreshing && "opacity-60",
       )}
       aria-busy={refreshing || undefined}
@@ -160,7 +168,7 @@ export function ReminderLogTable({
           a failure actionable, and the comment below records that a tooltip is unreachable on the tablet a
           dentist actually holds. A card list would have been an easy place to lose it. */}
       <CardList
-        className={CARDS_ONLY_LG}
+        className="@lg:hidden"
         ariaLabel="Journal des rappels"
         items={rows}
         getKey={(r) => r.id}
@@ -187,19 +195,19 @@ export function ReminderLogTable({
           r.failureReason ? <span className={reasonClass(r.status)}>{r.failureReason}</span> : null
         }
         fields={(r) => [
-          { label: "Canal", value: <span className="font-mono text-2xs">{r.channel}</span> },
-          { label: "Destinataire", value: <span className="font-mono text-xs">{r.recipientMasked}</span> },
           { label: "Rendez-vous", value: r.appointmentAt ? formatDateTime(r.appointmentAt) : null },
-          { label: "Prévu", value: formatDateTime(r.scheduledAt) },
+          { label: "SMS prévu", value: formatDateTime(r.scheduledAt) },
           { label: "Envoyé", value: r.sentAt ? formatDateTime(r.sentAt) : null },
+          { label: "Destinataire", value: <span className="font-mono text-xs">{r.recipientMasked}</span> },
+          ...(showChannel ? [{ label: "Canal", value: <span className="font-mono text-2xs">{r.channel}</span> }] : []),
         ]}
       />
-      <Table containerClassName={TABLE_ONLY_LG}>
+      <Table containerClassName="hidden @lg:block">
         <TableHeader>
           {/* Headers a step quieter than the data: mono, uppercase, muted. In the stock primitive they are
               `text-foreground`, i.e. as black as the values, so the eye cannot tell which is the content. */}
           <TableRow>
-            {["Patient", "Canal", "Destinataire", "Rendez-vous", "Prévu", "Statut"].map((h) => (
+            {["Patient", "Rendez-vous", "Statut"].map((h) => (
               <TableHead
                 key={h}
                 className="whitespace-nowrap font-mono text-2xs font-medium uppercase tracking-[0.07em] text-muted-foreground"
@@ -212,6 +220,12 @@ export function ReminderLogTable({
         <TableBody>
           {rows.map((row) => (
             <TableRow key={row.id} className="relative">
+              {/*
+                Three columns, each a fact with its detail under it, instead of six thin ones: the masked number
+                (and the channel, where there is more than one) under the patient, the planned send under the visit,
+                the send time and the reason under the status. Same facts, half the scanning, and it fits beside the
+                message panel.
+              */}
               <TableCell className="relative">
                 <span
                   aria-hidden="true"
@@ -232,11 +246,11 @@ export function ReminderLogTable({
                     relance
                   </Badge>
                 )}
+                <span className="mt-0.5 block font-mono text-xs text-muted-foreground">
+                  {row.recipientMasked}
+                  {showChannel && <span className="tracking-[0.04em]"> · {row.channel}</span>}
+                </span>
               </TableCell>
-              <TableCell>
-                <span className="font-mono text-2xs tracking-[0.04em] text-muted-foreground">{row.channel}</span>
-              </TableCell>
-              <TableCell className="font-mono text-xs text-muted-foreground">{row.recipientMasked}</TableCell>
               <TableCell className="whitespace-nowrap tabular-nums">
                 {row.appointmentAt ? (
                   formatDateTime(row.appointmentAt)
@@ -244,9 +258,9 @@ export function ReminderLogTable({
                   // A faded dash, not a black one: the absence of an appointment is not a value to read.
                   <span className="text-muted-foreground/60">—</span>
                 )}
-              </TableCell>
-              <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
-                {formatDateTime(row.scheduledAt)}
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  SMS prévu {formatDateTime(row.scheduledAt)}
+                </span>
               </TableCell>
               <TableCell>
                 <span className="flex flex-wrap items-center gap-2">
@@ -267,10 +281,6 @@ export function ReminderLogTable({
                 {/*
                   The reason lives IN the row, not in a tooltip. It is the only thing that makes a failure
                   actionable, and a tooltip is unreachable on the tablet a dentist actually holds.
-
-                  `whitespace-normal` is redundant now that `ui/table.tsx` wraps every cell by default, and is
-                  kept only because it is what `max-w-[38ch]` means to do — this box is deliberately narrower
-                  than its column.
                 */}
                 {row.failureReason && (
                   <p className={cn("mt-1 max-w-[38ch] whitespace-normal text-xs", reasonClass(row.status))}>

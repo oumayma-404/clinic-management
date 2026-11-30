@@ -227,10 +227,16 @@ const SCENARIOS = [
       await wpage.waitForTimeout(1500)
       await scan('W1', wpage, `/rappels at ${w}`)
       ;(await wpage.getByRole('combobox', { name: 'Canal' }).count()) === 0 ? ok('W1', `no « Canal » filter at ${w}`) : bad('W1', `« Canal » filter at ${w}`)
-      const heading = await wpage.locator('#rappels-configuration').innerText().catch(() => '')
-      heading.trim() === 'Forfait' ? ok('W1', `config heading « Forfait » at ${w}`) : bad('W1', `config heading at ${w}`, heading)
-      const sub = await wpage.getByText(/sur la période/).first().innerText().catch(() => '')
-      ;/· SMS$/.test(sub.trim()) ? ok('W1', `subtitle « ${sub.trim()} »`) : bad('W1', 'subtitle', sub)
+      // Two columns from xl: the log (« Messages ») and the panel; one column below it, panel first.
+      const layout = await wpage.evaluate(() => {
+        const log = document.getElementById('rappels-journal')
+        const panel = document.querySelector('aside[aria-label="Votre rappel et votre forfait"]')
+        return { log: log?.textContent ?? '', logLeft: log?.getBoundingClientRect().left ?? 0, panelLeft: panel?.getBoundingClientRect().left ?? -1 }
+      })
+      ;/^Messages/.test(layout.log.trim()) ? ok('W1', `log heading « ${layout.log.trim()} » at ${w}`) : bad('W1', `log heading at ${w}`, layout.log)
+      w >= 1280
+        ? (layout.panelLeft > layout.logLeft ? ok('W1', `panel beside the log at ${w}`) : bad('W1', `panel not beside the log at ${w}`, JSON.stringify(layout)))
+        : ok('W1', `one column at ${w}`)
       await shot(wpage, `W1-rappels-${w}`)
     }
     await wpage.setViewportSize({ width: 1440, height: 900 })

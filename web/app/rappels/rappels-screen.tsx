@@ -38,12 +38,19 @@ import { useSession } from "@/lib/auth/session"
 import { useClinicRealtime } from "@/lib/realtime/use-clinic-realtime"
 import { RealtimeResource } from "@/lib/realtime/clinic-hub"
 import { showErrorToast } from "@/lib/errors"
-import { quoteFr, todayLocalIso } from "@/lib/format"
+import { quoteFr } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { replaceUrl } from "@/lib/history"
 
 /** How far back the log looks by default. Wide enough that last week's failure is on the first screen. */
 const DEFAULT_WINDOW_DAYS = 14
+
+/**
+ * How far AHEAD it looks (owner, 2026-11-30: « make the best ui »). The window is on the send date, so ending it
+ * today hid every reminder still queued — « En attente · 5 » above a list reading « 0 sur la période ». A month
+ * ahead covers the 48 h send time with room; the list is newest-first, so the queued ones lead.
+ */
+const DEFAULT_AHEAD_DAYS = 30
 
 type ChannelFilter = "all" | "SMS" | "WhatsApp"
 
@@ -71,9 +78,10 @@ const MESSAGE_CHIP = `flex size-8 shrink-0 items-center justify-center rounded-l
  * <p>Reading the log is open to all staff — it is the secretary fielding « je n'ai rien reçu » who needs it, and a
  * row carries a patient name and a phone masked to two digits. <b>Writing</b> the channel settings stays admin.</p>
  *
- * <p>Rendered by `app/rappels/page.tsx` again since sms-rappels-tunisie-sms put a real SMS sender behind it; it was
- * parked behind « Bientôt disponible » while nothing could be sent. The SMS switch, the send times and the wording
- * live in « Paramètres » (`reminder-sms-card.tsx`), linked from the header.</p>
+ * <p>⚠️ <b>Superseded layout notes above, kept for their reasons</b> (owner, 2026-11-30): the page is now TWO columns
+ * from `xl:` — the log on the left, and on the right a 22 rem panel holding the message itself
+ * (`reminder-sms-card.tsx` — the switch, the send time, the text and its preview, no longer in « Paramètres »),
+ * the forfait and its history. Below `xl:` the panel comes first, each card folded to one line.</p>
  */
 export function RappelsScreen() {
   const { user } = useSession()
@@ -82,7 +90,7 @@ export function RappelsScreen() {
   const [status, setStatus] = useState<StatusFilter>("all")
   const [channel, setChannel] = useState<ChannelFilter>("all")
   const [from, setFrom] = useState(() => isoDaysAgo(DEFAULT_WINDOW_DAYS))
-  const [to, setTo] = useState(() => todayLocalIso())
+  const [to, setTo] = useState(() => isoDaysAgo(-DEFAULT_AHEAD_DAYS))
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
   const [configOpen, setConfigOpen] = useState(false)
@@ -223,7 +231,7 @@ export function RappelsScreen() {
     setStatus("all")
     setChannel("all")
     setFrom(isoDaysAgo(DEFAULT_WINDOW_DAYS))
-    setTo(todayLocalIso())
+    setTo(isoDaysAgo(-DEFAULT_AHEAD_DAYS))
     setPage(1)
   }
 
@@ -256,32 +264,29 @@ export function RappelsScreen() {
 
   // Owner, 2026-11-30: WhatsApp is not offered for now. Until the log answers, nothing names it either.
   const whatsAppOffered = data?.whatsAppOffered ?? false
-  const channelsLabel = whatsAppOffered ? "SMS et WhatsApp" : "SMS"
+  // The channel is worth a word on a row only when there is more than one it could be.
+  const showChannel = whatsAppOffered || rows.some((row) => row.channel !== "SMS")
+
+  /** « Activer les rappels SMS » from the empty log: the message panel is on this page — open it and go there. */
+  const openMessagePanel = () => {
+    window.location.hash = REMINDER_SMS_ANCHOR
+    document.getElementById(REMINDER_SMS_ANCHOR)?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }
 
   return (
     <ClinicGuard>
-      <AppShell contentClassName="flex flex-col gap-6">
+      <AppShell contentClassName="flex flex-col gap-5">
         {/*
-          The shared `PageHeader`, which this page used to hand-roll — and lost three things by doing so: the
-          zone's 44 px icon chip, the 128 px band that carries the hue behind the title, and the `font-semibold`
-          every other page's title uses (this one had drifted to `font-[650]`). Its eyebrow is the zone's own
-          label from `lib/zones.ts`, so it now reads « Gestion » — the rail's group heading for this route —
-          rather than the « Opérations » that was typed here and matched nothing.
+          The shared `PageHeader` — the zone's icon chip, the band behind the title and the « Gestion » eyebrow come
+          from the route. « Configurer les canaux » is offered only where the cabinet runs its own gateway
+          (`available === false`: no vendor messaging here); where we send, that sheet held nothing to set.
         */}
         <PageHeader
           title="Rappels"
-          subtitle={
-            data
-              ? `${data.page.totalCount.toLocaleString("fr-TN")} message${data.page.totalCount === 1 ? "" : "s"} sur la période · ${channelsLabel}`
-              : "Messages envoyés aux patients."
-          }
+          subtitle="Le SMS envoyé à vos patients avant leur rendez-vous, et le journal des envois."
           actions={
-            /*
-              The message, its send time and the switch are ON this page now (owner, 2026-11-30) — no detour through
-              « Paramètres ». « Configurer les canaux » is only where the cabinet runs its own gateway (`available` is
-              false: no vendor messaging here); where we send, that sheet held nothing a cabinet should touch.
-            */
-            isAdmin && available === false && (
+            isAdmin &&
+            available === false && (
               <Button variant="outline" className="gap-2" onClick={() => setConfigOpen(true)}>
                 <SlidersHorizontal className="h-4 w-4" />
                 Configurer les canaux
@@ -290,240 +295,188 @@ export function RappelsScreen() {
           }
         />
 
-        {/* The counters, which are also the filter — see `reminder-counters.tsx` for why the status chips that
-            used to sit under them are gone. */}
-        <ReminderCounters data={data} status={status} onPick={setFilter(setStatus)} />
-
-        {heldByAllowance > 0 && (
-          <p role="status" className="-mt-2 text-sm text-warning-ink">
-            {heldByAllowance === 1
-              ? "1 rappel est en attente de forfait"
-              : `${heldByAllowance.toLocaleString("fr-TN")} rappels sont en attente de forfait`}{" "}
-            — ils partiront dès que nous augmentons votre forfait.{" "}
-            <button
-              type="button"
-              onClick={() => setFilter(setStatus)("blocked")}
-              className="touch-target underline"
-            >
-              Voir lesquels
-            </button>
-          </p>
-        )}
-
-        {whatsAppOffered && heldBySender > 0 && (
-          <p role="status" className="-mt-2 text-sm text-warning-ink">
-            {heldBySender === 1
-              ? "1 rappel WhatsApp est bloqué par la connexion"
-              : `${heldBySender.toLocaleString("fr-TN")} rappels WhatsApp sont bloqués par la connexion`}{" "}
-            — le modèle de message n'est pas encore validé, ou le numéro a été suspendu. Ce n'est pas une question
-            de forfait&nbsp;: nous nous en occupons.{" "}
-            <button
-              type="button"
-              onClick={() => setFilter(setStatus)("blocked")}
-              className="touch-target underline"
-            >
-              Voir lesquels
-            </button>
-          </p>
-        )}
-
         {/*
-          US-2 — the forfait, still above the log because « combien me reste-t-il ? » is the question a secretary
-          arrives with. It is one line with a meter now instead of three big figures in a card; the connection
-          (US-1) and the monthly history moved to « Configuration » at the foot of the page, which is what let the
-          log come up.
+          Two columns from `xl:` (owner, 2026-11-30: « the messages sent table next to it, optimise space »): the
+          log, which is what the page is opened for, and beside it a 22 rem panel saying what is sent and how much is
+          left. Below `xl:` one column, the panel FIRST and folded to one line each — the message card collapses to
+          its summary (`reminder-sms-card.tsx`), the history to its heading — so the log still starts high on a phone.
 
-          ⚠️ Rendered only where the deployment answered something other than 404 (AC-1.6, EC-16): on a clinic's own
-          PC and on the Auth0 deployment there is no strip, no button and no message at all — absent, not
-          present-and-refusing. `available === null` still renders, so it shows its own skeleton on first paint
-          instead of appearing a beat late.
+          ⚠️ `minmax(0,1fr)` and `min-w-0` on both children: a grid item's default `min-width: auto` refuses to
+          shrink below its content, and the log's date inputs alone would push the page sideways at 1280 px.
+          ⚠️ Not sticky: the panel is taller than a 730 px window once the message is open, and a sticky column
+          taller than the viewport hides its own « Enregistrer » until the log beside it has been scrolled through.
         */}
-        {available !== false && (
-          <MessagingAllowanceCard
-            data={allowance}
-            loading={allowanceLoading}
-            error={allowanceError}
-            onRetry={() => void loadAllowance()}
-          />
-        )}
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <aside aria-label="Votre rappel et votre forfait" className="flex min-w-0 flex-col gap-4 xl:order-2">
+            {/* ⚠️ Rendered only where the deployment answered something other than 404 (AC-1.6, EC-16): on a clinic's
+                own PC there is no forfait at all — absent, not present-and-refusing. `available === null` still
+                renders, so it shows its own skeleton on first paint. */}
+            {available !== false && (
+              <MessagingAllowanceCard
+                data={allowance}
+                loading={allowanceLoading}
+                error={allowanceError}
+                onRetry={() => void loadAllowance()}
+              />
+            )}
 
-        {/*
-          The message itself — the switch, the send time, the text and what a patient receives — open on arrival,
-          right under the forfait it spends. It used to be a card in « Paramètres » this page linked to. Not shown
-          while the vendor has not included reminders: the strip above already says so, and there is nothing to set.
-        */}
-        {isAdmin && allowance?.remindersIncluded !== false && (
-          <ReminderSmsCard chipClassName={MESSAGE_CHIP} defaultExpanded />
-        )}
+            {/* Not shown while the vendor has not included reminders: the forfait card above says so, and there is
+                nothing to set. The read behind it is AdminOnly too. */}
+            {isAdmin && allowance?.remindersIncluded !== false && <ReminderSmsCard chipClassName={MESSAGE_CHIP} />}
 
-        {/* ListToolbar: only what NARROWS the list, which is now the channel and the period. The status chips
-            moved into the counters above; what remains of them here is the one pill that says a status filter is
-            on and takes it off again. */}
-        <div className="flex flex-wrap items-center gap-2 border-b pb-3">
-          {/* The shared primitives, not a raw `<select>` and two raw `<input type="date">`. These were the only
-              controls in the app rendering with browser-default chrome — a native dropdown arrow and a native
-              date widget sitting beside shadcn fields — and they carried neither the focus ring nor the 44px
-              coarse-pointer floor the primitives already own. */}
-          {/* One channel offered is nothing to narrow: the control comes back with WhatsApp. */}
-          {whatsAppOffered && (
-            <Select value={channel} onValueChange={(v) => setFilter(setChannel)(v as ChannelFilter)}>
-              <SelectTrigger size="sm" className="w-44" aria-label="Canal">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Tous les canaux</SelectItem>
-                <SelectItem value="SMS">SMS</SelectItem>
-                <SelectItem value="WhatsApp">WhatsApp</SelectItem>
-              </SelectContent>
-            </Select>
-          )}
-
-          {/* ⚠️ `flex-wrap` on the pair, not just on the toolbar around it. A `type="date"` field has a native
-              intrinsic width (~170 px in Chrome) it will not go below, so the two of them plus « au » measure
-              ~366 px — wider than the 343 px content box of a 390 px phone. As one unwrappable group the span
-              could neither shrink nor break, and the whole page scrolled sideways. Wrapping lets the second
-              field drop to its own line; `max-w-full` is the floor for the narrowest case (320 px), where even
-              one field is close to the full width. */}
-          <span className="flex flex-wrap items-center gap-1.5">
-            <Input
-              type="date"
-              value={from}
-              onChange={(e) => setFilter(setFrom)(e.target.value)}
-              aria-label="Du"
-              className="h-8 w-auto max-w-full tabular-nums"
-            />
-            <span className="text-xs text-muted-foreground">au</span>
-            <Input
-              type="date"
-              value={to}
-              onChange={(e) => setFilter(setTo)(e.target.value)}
-              aria-label="Au"
-              className="h-8 w-auto max-w-full tabular-nums"
-            />
-          </span>
-
-          {/*
-            The active status filter, in its own tone, with the only way to clear it. The pressed tile above says
-            the same thing — but a counter says « voici combien », and this says « et c'est ce que vous regardez
-            en ce moment », which is the part that has to be undoable from where the list is.
-
-            `aria-label` overrides the visible text on purpose: the label alone would announce « Bloqués » on a
-            control whose job is to remove that filter.
-          */}
-          {status !== "all" && (
-            <button
-              type="button"
-              aria-label={`Retirer le filtre ${quoteFr(DELIVERY_LABEL_PLURAL[status])}`}
-              onClick={() => setFilter(setStatus)("all")}
-              className={cn(
-                "touch-target inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium",
-                STATUS_TONE_CLASS[DELIVERY_TONE[status]],
-              )}
-            >
-              {DELIVERY_LABEL_PLURAL[status]}
-              <X aria-hidden="true" className="size-3.5" />
-            </button>
-          )}
-        </div>
-
-        <ReminderLogTable
-          rows={rows}
-          loading={loading}
-          refreshing={refreshing}
-          isFiltered={isFiltered}
-          onResetFilters={resetFilters}
-          noChannelConfigured={noChannelSending}
-          onConfigure={
-            isAdmin
-              ? () => document.getElementById(REMINDER_SMS_ANCHOR)?.scrollIntoView({ behavior: "smooth", block: "start" })
-              : undefined
-          }
-          loadFailed={logFailed}
-          onRetry={load}
-        />
-
-        {data && data.page.totalCount > 0 && (
-          <DataTablePagination page={data.page} onPageChange={setPage} onPageSizeChange={setPageSize} />
-        )}
-
-        {/*
-          « Configuration » — the two surfaces that are set up once and then consulted rarely, which is exactly
-          why they are last. They were above the log, where they pushed it off the first screen every day for the
-          sake of a question asked twice a year.
-
-          The eyebrow is deliberately `text-muted-foreground` and **not** a zone hue: `lib/zones.ts` lists the
-          five places a zone colour may appear and a section heading is not one of them. Nothing is lost — the
-          Configuration zone's own hue is near-neutral by design (chroma 0.02), so this is the colour it would
-          have been anyway.
-
-          Gated as a whole on `available !== false`: with no vendor messaging here there is nothing inside it, and
-          a heading over an empty grid reads as a failure to load. The « Configurer les canaux » button lives in
-          the page header at every width, so nothing is out of reach when this section is absent.
-        */}
-        {available !== false && (
-          <section aria-labelledby="rappels-configuration" className="flex flex-col gap-4 border-t pt-6">
-            <div>
-              <p className="flex items-center gap-1.5 font-mono text-2xs font-medium uppercase tracking-[0.1em] text-muted-foreground">
-                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />
-                Configuration
-              </p>
-              <h2 id="rappels-configuration" className="mt-1 text-base font-semibold">
-                {whatsAppOffered ? "Canaux et forfait" : "Forfait"}
-              </h2>
-              <p className="mt-0.5 max-w-[56ch] text-sm text-muted-foreground">
-                Réglé une fois, consulté rarement — d&apos;où sa place sous le journal.
-              </p>
-            </div>
-
-            {/*
-              `items-start` matters: the connection card is three lines and the history is a twelve-row table, so
-              stretching them to a common height would leave the short one with a lake of empty card under it.
-            */}
-            <div className={cn("grid items-start gap-4", whatsAppOffered && "lg:grid-cols-2")}>
-              {/*
-                US-1 — the connection. It renders its own five states in words and offers the button only to an
-                admin (AC-1.1/1.4), and returns nothing at all while `allowance` is still null, which is why it
-                needs no skeleton of its own here.
-              */}
-              {whatsAppOffered && (
-                <WhatsAppConnectCard data={allowance} isAdmin={isAdmin} onConnected={() => void loadAllowance()} />
-              )}
+            {available !== false && (
               <MessagingAllowanceHistory
                 data={allowanceHistory}
                 loading={allowanceLoading}
                 error={allowanceError}
                 onRetry={() => void loadAllowance()}
               />
+            )}
+
+            {/* US-1 — the connection, only where WhatsApp is offered (owner, 2026-11-30: not for now). */}
+            {whatsAppOffered && available !== false && (
+              <WhatsAppConnectCard data={allowance} isAdmin={isAdmin} onConnected={() => void loadAllowance()} />
+            )}
+          </aside>
+
+          <section aria-labelledby="rappels-journal" className="flex min-w-0 flex-col gap-4 xl:order-1">
+            {/* The counters, which are also the status filter — see `reminder-counters.tsx`. */}
+            <ReminderCounters data={data} status={status} onPick={setFilter(setStatus)} />
+
+            {heldByAllowance > 0 && (
+              <p role="status" className="-mt-2 text-sm text-warning-ink">
+                {heldByAllowance === 1
+                  ? "1 rappel est en attente de forfait"
+                  : `${heldByAllowance.toLocaleString("fr-TN")} rappels sont en attente de forfait`}{" "}
+                — ils partiront dès que nous augmentons votre forfait.{" "}
+                <button
+                  type="button"
+                  onClick={() => setFilter(setStatus)("blocked")}
+                  className="touch-target underline"
+                >
+                  Voir lesquels
+                </button>
+              </p>
+            )}
+
+            {whatsAppOffered && heldBySender > 0 && (
+              <p role="status" className="-mt-2 text-sm text-warning-ink">
+                {heldBySender === 1
+                  ? "1 rappel WhatsApp est bloqué par la connexion"
+                  : `${heldBySender.toLocaleString("fr-TN")} rappels WhatsApp sont bloqués par la connexion`}{" "}
+                — le modèle de message n&apos;est pas encore validé, ou le numéro a été suspendu. Ce n&apos;est pas une
+                question de forfait&nbsp;: nous nous en occupons.{" "}
+                <button
+                  type="button"
+                  onClick={() => setFilter(setStatus)("blocked")}
+                  className="touch-target underline"
+                >
+                  Voir lesquels
+                </button>
+              </p>
+            )}
+
+            {/*
+              The log's own heading row: what it is, how many, and only what NARROWS it — the period, the channel
+              where there is more than one, and the pill naming an active status filter with the way to clear it.
+            */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <h2 id="rappels-journal" className="me-auto flex flex-wrap items-baseline gap-x-2 text-base font-semibold">
+                Messages
+                {data && (
+                  <span className="text-sm font-normal tabular-nums text-muted-foreground">
+                    {data.page.totalCount.toLocaleString("fr-TN")} sur la période
+                  </span>
+                )}
+              </h2>
+
+              {whatsAppOffered && (
+                <Select value={channel} onValueChange={(v) => setFilter(setChannel)(v as ChannelFilter)}>
+                  <SelectTrigger size="sm" className="w-40" aria-label="Canal">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Tous les canaux</SelectItem>
+                    <SelectItem value="SMS">SMS</SelectItem>
+                    <SelectItem value="WhatsApp">WhatsApp</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+
+              {/* ⚠️ `flex-wrap` on the pair: a `type="date"` field has a ~170 px intrinsic width it will not go
+                  below, so the two plus « au » are wider than a 390 px phone's content box. */}
+              <span className="flex flex-wrap items-center gap-1.5">
+                <Input
+                  type="date"
+                  value={from}
+                  onChange={(e) => setFilter(setFrom)(e.target.value)}
+                  aria-label="Du"
+                  className="h-8 w-auto max-w-full tabular-nums"
+                />
+                <span className="text-xs text-muted-foreground">au</span>
+                <Input
+                  type="date"
+                  value={to}
+                  onChange={(e) => setFilter(setTo)(e.target.value)}
+                  aria-label="Au"
+                  className="h-8 w-auto max-w-full tabular-nums"
+                />
+              </span>
+
+              {status !== "all" && (
+                <button
+                  type="button"
+                  aria-label={`Retirer le filtre ${quoteFr(DELIVERY_LABEL_PLURAL[status])}`}
+                  onClick={() => setFilter(setStatus)("all")}
+                  className={cn(
+                    "touch-target inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium",
+                    STATUS_TONE_CLASS[DELIVERY_TONE[status]],
+                  )}
+                >
+                  {DELIVERY_LABEL_PLURAL[status]}
+                  <X aria-hidden="true" className="size-3.5" />
+                </button>
+              )}
             </div>
+
+            <ReminderLogTable
+              rows={rows}
+              loading={loading}
+              refreshing={refreshing}
+              isFiltered={isFiltered}
+              onResetFilters={resetFilters}
+              noChannelConfigured={noChannelSending}
+              onConfigure={isAdmin ? openMessagePanel : undefined}
+              loadFailed={logFailed}
+              onRetry={load}
+              showChannel={showChannel}
+            />
+
+            {data && data.page.totalCount > 0 && (
+              <DataTablePagination page={data.page} onPageChange={setPage} onPageSizeChange={setPageSize} />
+            )}
           </section>
-        )}
+        </div>
 
         {/*
-        The configuration, unchanged in substance — the existing `ReminderSettings` component, moved rather than
-        rewritten. It carries working logic for two channels, secret handling, lead times, the message template
-        and the WhatsApp Embedded-Signup flow; reimplementing 768 lines to change where it lives would be a
-        second implementation of all of it, which is how the two would drift.
+          The channels sheet — only reachable where the cabinet runs its own gateway (see the header). The existing
+          `ReminderSettings` component, moved rather than rewritten.
+          ⚠️ The scroll belongs to an INNER wrapper, never to `SheetContent`: `ui/sheet.tsx` pins its ✕ against the
+          content element, so scrolling the content would scroll the close button out of the viewport.
         */}
         <Sheet open={configOpen} onOpenChange={setConfigOpen}>
-        {/*
-          ⚠️ The scroll belongs to an INNER wrapper, never to `SheetContent` itself. `ui/sheet.tsx` pins its ✕ at
-          `absolute top-4 right-4` against the content element, so scrolling the content scrolls the close button
-          out of the viewport — and `ReminderSettings` is a 768-line form. On a phone, with no Escape key, that
-          leaves an overlay tap as the only way out of a full-height sheet. `min-h-0` is what lets a flex child
-          actually shrink and scroll instead of growing past its parent.
-        */}
-        <SheetContent side="right" className="w-full sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>Canaux de rappel</SheetTitle>
-            <SheetDescription>
-              Réglages propres à ce cabinet. Les champs laissés vides héritent de la configuration de
-              l&apos;installation.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
-            <ReminderSettings />
-          </div>
-        </SheetContent>
+          <SheetContent side="right" className="w-full sm:max-w-xl">
+            <SheetHeader>
+              <SheetTitle>Canaux de rappel</SheetTitle>
+              <SheetDescription>
+                Réglages propres à ce cabinet. Les champs laissés vides héritent de la configuration de
+                l&apos;installation.
+              </SheetDescription>
+            </SheetHeader>
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
+              <ReminderSettings />
+            </div>
+          </SheetContent>
         </Sheet>
       </AppShell>
     </ClinicGuard>

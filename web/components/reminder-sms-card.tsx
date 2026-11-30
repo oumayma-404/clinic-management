@@ -24,8 +24,6 @@ import { cn } from "@/lib/utils"
 interface ReminderSmsCardProps {
   /** The settings page's own icon-chip classes, so this card reads as one of its sections. */
   chipClassName: string
-  /** Open on arrival — on « Rappels », where the message is the page's subject, rather than one card among many. */
-  defaultExpanded?: boolean
 }
 
 /** The anchor « Rappels » links to, which also opens the card. */
@@ -60,8 +58,14 @@ const DEFAULT_LEAD_TIMES = [24]
  * <p>⚠️ The PUT replaces every field it is given, so a save starts from `updateRequestFrom(settings)` and overrides
  * only the three fields this card owns — the channels sheet on « Rappels » does the mirror image.</p>
  */
-export function ReminderSmsCard({ chipClassName, defaultExpanded = false }: ReminderSmsCardProps) {
-  const [collapsed, setCollapsed] = useState(!defaultExpanded)
+export function ReminderSmsCard({ chipClassName }: ReminderSmsCardProps) {
+  /*
+   * The panel on « Rappels » (owner, 2026-11-30): always open from `xl:`, where it is the page's right-hand column;
+   * below it folded to ONE line — the send time and what the patient reads — with « Modifier », so a phone meets
+   * the log and not a form. Folding is CSS (`hidden xl:block`), never a viewport read in JS, so rotating a tablet
+   * changes the presentation and keeps the typing.
+   */
+  const [expanded, setExpanded] = useState(false)
   const [settings, setSettings] = useState<ReminderSettingsDto | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -93,8 +97,14 @@ export function ReminderSmsCard({ chipClassName, defaultExpanded = false }: Remi
   }
 
   useEffect(() => {
-    if (window.location.hash === `#${REMINDER_SMS_ANCHOR}`) setCollapsed(false)
+    // Arriving on — or being sent to — `#rappels-sms` opens it (the empty log's « Activer les rappels SMS »).
+    const openOnHash = () => {
+      if (window.location.hash === `#${REMINDER_SMS_ANCHOR}`) setExpanded(true)
+    }
+    openOnHash()
+    window.addEventListener("hashchange", openOnHash)
     void load()
+    return () => window.removeEventListener("hashchange", openOnHash)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once; `load` is stable in intent
   }, [])
 
@@ -175,35 +185,68 @@ export function ReminderSmsCard({ chipClassName, defaultExpanded = false }: Remi
   // Reminders are an option the vendor switches on (owner, 2026-11-30); off, the card offers nothing to set.
   const notIncluded = settings?.remindersIncluded === false
   const savedEnabled = settings ? (settings.smsEnabled ?? settings.remindersIncluded === true) : false
+  const leadText = leadTimes.map((hours) => LEAD_TIME_LABELS[hours] ?? `${hours} h avant`).join(" et ")
+  // The folded card's one line: when it goes, and what the patient reads — the two things a glance is for.
+  const summary = !enabled ? "Aucun SMS n'est envoyé aux patients." : `${leadText} · ${preview?.text ?? message}`
+  // Below `xl:` the body folds only once there is something to fold — a load, a failure or a refusal stays visible.
+  const foldable = settings !== null && !notIncluded && !loadFailed
 
   return (
-    <Card id={REMINDER_SMS_ANCHOR} className="scroll-mt-20">
-      <CardHeader className="pb-3">
-        <button
-          type="button"
-          onClick={() => setCollapsed((value) => !value)}
-          aria-expanded={!collapsed}
-          className="touch-target flex w-full flex-wrap items-center gap-2.5 py-2 text-left transition-opacity hover:opacity-70"
-        >
-          <CardTitle className="flex min-w-0 flex-1 items-center gap-2.5 text-base leading-snug">
-            <span aria-hidden="true" className={chipClassName}>
-              <MessageSquareText className="size-4" strokeWidth={1.75} />
-            </span>
-            Rappels SMS
-          </CardTitle>
+    <Card id={REMINDER_SMS_ANCHOR} className="scroll-mt-20 gap-0 py-0">
+      {/* ⚠️ `grid-cols-1` (= `minmax(0,1fr)`): `CardHeader` is a grid whose implicit track sizes to its widest
+          child's min-content, and the folded summary is a `truncate` line — so without it the track took the whole
+          message's width and the PAGE scrolled sideways (measured: 489 px at 390). */}
+      <CardHeader className="grid-cols-1 gap-2 px-4 pt-4 pb-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span aria-hidden="true" className={chipClassName}>
+            <MessageSquareText className="size-4" strokeWidth={1.75} />
+          </span>
+          <CardTitle className="min-w-0 flex-1 text-base leading-snug">Rappel SMS</CardTitle>
           {settings && (
-            <Badge variant="outline" className="font-normal">
+            <Badge
+              variant="outline"
+              className={cn(
+                "font-normal",
+                !notIncluded && savedEnabled && "border-success/40 bg-success-wash text-success",
+              )}
+            >
               {notIncluded ? "Non inclus" : savedEnabled ? "Activés" : "Désactivés"}
             </Badge>
           )}
-          <ChevronDown
-            className={cn("size-4 shrink-0 text-muted-foreground transition-transform", collapsed && "-rotate-90")}
-          />
-        </button>
+          {foldable && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-expanded={expanded}
+              aria-controls="sms-reminder-body"
+              aria-label={expanded ? "Fermer les réglages du rappel SMS" : "Modifier le rappel SMS"}
+              onClick={() => setExpanded((value) => !value)}
+              className="size-8 xl:hidden"
+            >
+              <ChevronDown aria-hidden="true" className={cn("size-4 transition-transform", expanded && "rotate-180")} />
+            </Button>
+          )}
+        </div>
+
+        {/* Folded: one line — when it goes and what the patient reads — and the whole line opens it. */}
+        {foldable && !expanded && (
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            className="flex min-w-0 items-center gap-3 rounded-md text-start text-sm text-muted-foreground transition-colors hover-hover:hover:text-foreground coarse:min-h-11 xl:hidden"
+          >
+            <span className="min-w-0 flex-1 truncate">{summary}</span>
+            <span className="shrink-0 font-medium text-primary">Modifier</span>
+          </button>
+        )}
       </CardHeader>
 
-      {!collapsed && (
-        <CardContent className="space-y-5">
+      {
+        <CardContent
+          id="sms-reminder-body"
+          className={cn("space-y-4 border-t px-4 pt-4 pb-4", foldable && !expanded && "hidden xl:block")}
+        >
           {loadFailed ? (
             <div className="flex flex-wrap items-center gap-3 text-sm" role="alert">
               <span>Les réglages des rappels n&apos;ont pas pu être chargés.</span>
@@ -343,12 +386,12 @@ export function ReminderSmsCard({ chipClassName, defaultExpanded = false }: Remi
 
               <div className="space-y-1.5">
                 <p className="text-sm font-medium" id="sms-reminder-preview-label">
-                  Aperçu
+                  Ce que reçoit le patient
                 </p>
                 <div
                   role="status"
                   aria-labelledby="sms-reminder-preview-label"
-                  className="max-w-sm rounded-2xl rounded-ss-sm bg-muted px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-line break-words"
+                  className="rounded-2xl rounded-ss-sm bg-muted px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-line break-words"
                 >
                   {previewFailed && !preview ? "Aperçu indisponible." : (preview?.text ?? "…")}
                 </div>
@@ -363,7 +406,7 @@ export function ReminderSmsCard({ chipClassName, defaultExpanded = false }: Remi
                 <Button
                   onClick={() => void save()}
                   disabled={saving || refusal !== null || leadTimes.length === 0}
-                  className="coarse:min-h-11"
+                  className="w-full coarse:min-h-11"
                 >
                   {saving && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
                   Enregistrer
@@ -372,7 +415,7 @@ export function ReminderSmsCard({ chipClassName, defaultExpanded = false }: Remi
             </>
           )}
         </CardContent>
-      )}
+      }
     </Card>
   )
 }

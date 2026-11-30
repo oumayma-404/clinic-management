@@ -1,7 +1,11 @@
 "use client"
 
+import { useState } from "react"
+import { ChevronDown } from "lucide-react"
+
 import { Card, CardContent } from "@/components/ui/card"
-import { CardList, CARDS_ONLY, TABLE_ONLY } from "@/components/ui/card-list"
+import { CardList } from "@/components/ui/card-list"
+import { cn } from "@/lib/utils"
 import { LoadFailureNotice } from "@/components/ui/load-failure"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { ReminderAllowanceHistoryDto, ReminderAllowanceMonthDto } from "@/lib/api/reminder-allowance"
@@ -35,18 +39,33 @@ export function MessagingAllowanceHistory({
   onRetry: () => void
 }) {
   const months = data?.months ?? []
+  /*
+   * Folded on arrival (owner, 2026-11-30: « optimise space »): it is the side panel's last card, consulted to
+   * reconcile a bill, and thirteen open rows pushed everything else down. A failure opens it, so the retry is seen.
+   */
+  const [open, setOpen] = useState(false)
+  const showBody = open || error !== null
 
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
-        <div>
-          <h2 className="text-base font-semibold">Historique mensuel</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Ce mois-ci et les douze précédents, du plus récent au plus ancien.
-          </p>
-        </div>
+    <Card className="gap-0 py-0">
+      <CardContent className="@container flex flex-col gap-4 p-4">
+        <button
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={showBody}
+          className="-m-2 flex items-center gap-2 rounded-md p-2 text-start transition-colors hover-hover:hover:bg-accent/40 coarse:min-h-11"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">Historique du forfait</span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">Ce mois-ci et les douze précédents</span>
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn("size-4 shrink-0 text-muted-foreground transition-transform", showBody && "rotate-180")}
+          />
+        </button>
 
-        {error ? (
+        {!showBody ? null : error ? (
           <LoadFailureNotice
             message="L'historique du forfait n'a pas pu être lu."
             detail="Aucun chiffre n'est affiché — un tableau vide se lirait comme « rien envoyé »."
@@ -54,9 +73,9 @@ export function MessagingAllowanceHistory({
           />
         ) : (
           <>
-            {/* Cards below `md:`, the four-column table above it. Four columns fit a tablet portrait comfortably,
-                so this is the ordinary hinge rather than `lg:`. */}
-            <div className={CARDS_ONLY}>
+            {/* Cards below a 448 px BOX, the four-column table above it — a container hinge, not a viewport one
+                (§ 10.2): in the 22 rem side panel the viewport says « desktop » while the box is a phone's. */}
+            <div className="@md:hidden">
               <CardList
                 items={months}
                 getKey={(m) => m.month}
@@ -73,7 +92,7 @@ export function MessagingAllowanceHistory({
               />
             </div>
 
-            <div className={TABLE_ONLY}>
+            <div className="hidden @md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
