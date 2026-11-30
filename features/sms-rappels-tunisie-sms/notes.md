@@ -64,7 +64,8 @@ Blueprint: [`blueprint.md`](blueprint.md) · impact list: [`blast-radius.md`](bl
   Information. `TunisieSmsSenderTests.The_Registered_Client_Never_Logs_The_Url_That_Holds_The_Key` proves it against
   an ordinary client that does log it.
 - **First real send, 2026-11-30**: one reminder through the whole product (booking → outbox → forfait gate →
-  sender) to the owner's phone, sender APEXA — row `Sent`, forfait 1/1, key absent from the log. The test copy was
+  sender) to the owner's phone, sender APEXA — row `Sent`, forfait 1/1, key absent from the log. **Received about
+  6 minutes after the provider accepted it** — a delay on their side, not a failure; « Envoyé » means accepted, not delivered. The test copy was
   locked first (every other patient's consent Refused, one cabinet included, forfait capped at 1).
 - Still unknown: how a line break and non-GSM accents (ê, ç, ô) are encoded — check on a phone before a template uses them.
 - It **replaced** `HttpSmsSender`: `NotificationJob` keys senders by channel, so two SMS senders throw.
