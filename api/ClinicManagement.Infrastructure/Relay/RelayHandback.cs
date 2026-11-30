@@ -178,24 +178,32 @@ public sealed class RelayHandback
         {
             var cut = await local.Handback.ReadCutAsync(
                 _clinicId, id, state.AppliedSeq, _lease.HoldingSinceUtc ?? DateTime.UtcNow, cancellationToken);
-            if (cut.Changes.Count > 0)
+            // Only a person's saves keep it. While it believes it holds, the PC runs the agenda job every minute (« En
+            // cours », « Séance passée »): 13 days of those kept Dr Hamdane's cut « not empty » (2026-11-30). The cloud's
+            // own job does the same writes, and the hourly check corrects whatever they left on this copy.
+            var saves = cut.Changes.Count(c => !c.Automatic);
+            if (saves > 0)
             {
                 _logger.LogWarning("PC de secours: the cloud already took back the cut this PC holds, yet it holds {Count} "
-                                   + "saves; they are kept.", cut.Changes.Count);
+                                   + "saves; they are kept.", saves);
                 _lease.AbortHandback();
                 _retryAfter = _monotonic() + RetryAfterFailure;
                 return false;
             }
 
+            // The safety net: never let go without a whole copy on disk. Throws when it cannot be written and read back,
+            // and the cut is kept.
+            var kept = RelayDroppedCuts.Keep(_lease.LocalDir, cut, DateTime.UtcNow);
             await local.Handback.ForgetCutAsync(_clinicId, cancellationToken);
             _lease.DropStaleCut(id);
             _retryAfter = null;
-            _logger.LogWarning("PC de secours: the cut this PC held was already back in the cloud and held no work; the copy resumes.");
+            _logger.LogWarning("PC de secours: the cut this PC held was already back in the cloud and held no work; the copy "
+                               + "resumes. {Count} change(s) let go, a copy is kept at {Path}.", cut.Changes.Count, kept);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "PC de secours: reading a cut the cloud already took back failed.");
+            _logger.LogError(ex, "PC de secours: reading, or keeping a copy of, a cut the cloud already took back failed; it is kept.");
             _lease.AbortHandback();
             _retryAfter = _monotonic() + RetryAfterFailure;
             return false;
