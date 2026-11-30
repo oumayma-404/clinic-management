@@ -82,6 +82,15 @@ What was promised to customers (owner, 2026-11-30) — this replaces the 2026-10
   « On » records the last figure above 0, else 200, this month; « off » records a standing 0 **this month** (not next —
   sending stops anyway, and a deferred 0 could not be superseded by a later « on » in the same month). Banked messages stay.
   ⚠️ On `ClinicSubscription`, never `ClinicReminderSettings`, whose PUT replaces every field.
+- **The visits already booked follow every switch** — `IReminderScheduler.ResyncUpcomingForClinicAsync`, post-commit,
+  called by « Activer » (console) and by the cabinet's « Rappels SMS » save when on/off or the send times change.
+  Reminders are otherwise enqueued only when a visit is booked or edited, so a cabinet switched on had no SMS for its
+  whole agenda (QA run 2, F1). Each future scheduled/confirmed visit: unsent rows voided, re-enqueued by today's rule.
+  ⚠️ A visit that already got a reminder (any row not Pending/Blocked) is **skipped**: re-enqueueing would add the
+  « send now » fallback beside it — a second SMS paid from the forfait. « Couper » needs nothing (the dispatcher parks).
+- **Every sentence about the forfait names both channels as counted** — the bell (« Forfait de rappels — 80 %
+  utilisés », « … rappels (SMS et WhatsApp) … »), the console cancel dialog and its filter legend. The old « Vos rappels
+  SMS ne sont pas concernés » was false once the vendor sends SMS; `MessagingAllowanceWarningTests` now fails on it.
 - **« Ajouter chaque mois »** — `MessagingAllowancePlan.Decide(addPerMonth:)`: standing in force + N, this month, one
   ordinary Standing entry with the note « Ajout de N par mois (a → b). ». Console default kind; verb `messaging-grant --add N`.
 - **One SMS per appointment by default** — `RemindersConfig.DefaultLeadTimesHours` = [24]; the card says « 2 envois :

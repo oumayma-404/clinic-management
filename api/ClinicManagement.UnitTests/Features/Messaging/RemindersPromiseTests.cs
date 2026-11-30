@@ -27,6 +27,7 @@ public class RemindersPromiseTests
 
     private readonly MessagingVendorHarness _harness = new();
     private readonly RecordingAccessLedger _journal = new();
+    private readonly Mock<IReminderScheduler> _scheduler = new();
     private readonly Mock<IClinicSubscriptionRepository> _subscriptions = new();
     private readonly ClinicSubscription _subscription =
         ClinicSubscription.For(MessagingVendorHarness.ClinicId, new DateTime(2026, 1, 5, 9, 0, 0, DateTimeKind.Utc));
@@ -218,7 +219,7 @@ public class RemindersPromiseTests
 
         return new SetClinicRemindersIncludedFromConsoleCommandHandler(
             _harness.Clinics.Object, _subscriptions.Object, _harness.Allowances, policy.Object, availability.Object,
-            _journal, session.Object, _harness.UnitOfWork.Object, scope,
+            _journal, session.Object, _harness.UnitOfWork.Object, scope, _scheduler.Object,
             NullLogger<SetClinicRemindersIncludedFromConsoleCommandHandler>.Instance);
     }
 
@@ -241,6 +242,8 @@ public class RemindersPromiseTests
         Assert.Equal(200, month.AllowanceMessages);
         Assert.Equal(PlatformAccessAction.RemindersIncluded, Assert.Single(_journal.Entries).Action);
         Assert.Equal(1, _harness.Saves);
+        // F1: the visits already booked get their reminders too.
+        _scheduler.Verify(s => s.ResyncUpcomingForClinicAsync(MessagingVendorHarness.ClinicId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -267,6 +270,7 @@ public class RemindersPromiseTests
         Assert.Equal(0, month.AllowanceMessages);
         Assert.Equal(90, month.CarriedInMessages);
         Assert.Equal(PlatformAccessAction.RemindersExcluded, Assert.Single(_journal.Entries).Action);
+        _scheduler.Verify(s => s.ResyncUpcomingForClinicAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // Off then on gives back a forfait the vendor had raised, not the default.
@@ -297,6 +301,7 @@ public class RemindersPromiseTests
         Assert.Empty(_journal.Entries);
         Assert.Equal(entriesBefore, _harness.Allowances.Entries.Count);
         Assert.Equal(0, _harness.Saves);
+        _scheduler.Verify(s => s.ResyncUpcomingForClinicAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

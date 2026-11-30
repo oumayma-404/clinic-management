@@ -564,6 +564,8 @@ no consent flag and no audit of which patient was sent.
   **post-commit** from the appointment handlers (swallow-and-log; never fails the core op). Also
   `ScheduleRecallAsync` (patient recall nudge — `Notification` with null appointmentId, distinct subject). French
   wording, Tunisia-local time formatting, per-clinic message template placeholders (`{patient}/{date}/{clinic}`).
+  `ResyncUpcomingForClinicAsync` re-enqueues every future visit after « Activer » or a cabinet's on/off / send-time
+  save, and **skips a visit already reminded** (else the « send now » fallback is a second SMS).
 - **`ReminderSettingsProvider`** (`IReminderSettingsProvider`, scoped) — resolves effective per-clinic settings
   (`ClinicReminderSettings` override ?? per-install `RemindersConfig`): channel toggles (`bool?` = inherit),
   identity, endpoint URLs, lead-time tiers, wording. Secrets decrypted in-process; a broken/rotated key ⇒

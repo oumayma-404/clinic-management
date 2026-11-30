@@ -343,7 +343,8 @@ public class WhatsAppTemplateLifecycleTests
 
         return new UpdateClinicReminderSettingsCommandHandler(
             settings.Object, users.Object, Mock.Of<IClinicRepository>(), context.Object, Mock.Of<IReminderSecretProtector>(),
-            provider.Object, Mock.Of<IOutboundEndpointPolicy>(), availability.Object, Mock.Of<IUnitOfWork>());
+            provider.Object, Mock.Of<IOutboundEndpointPolicy>(), availability.Object, Mock.Of<IUnitOfWork>(),
+            Mock.Of<IReminderScheduler>());
     }
 
     /// <summary>

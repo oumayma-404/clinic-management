@@ -319,6 +319,46 @@ public class ReminderAllowanceQueryTests
         Assert.Equal(500, dto.Months.Single(m => m.Month == current).Allowance);
     }
 
+    // ---- Roll-over and the vendor's option (owner, 2026-11-30) ------------------------------------
+
+    [Fact]
+    public async Task What_Can_Be_Spent_Includes_What_Was_Carried()
+    {
+        var month = ClinicMessagingMonth.For(ClinicId, ClinicClock.CurrentMonthKey(), 200, DateTime.UtcNow, carriedInMessages: 140);
+        for (var i = 0; i < 40; i++)
+        {
+            month.RecordSend(DateTime.UtcNow);
+        }
+
+        var dto = await new Harness(month).Read();
+
+        Assert.Equal(340, dto.Allowance);
+        Assert.Equal(140, dto.CarriedIn);
+        Assert.Equal(300, dto.Remaining);
+        Assert.True(dto.RemindersIncluded);
+    }
+
+    [Fact]
+    public async Task A_Cabinet_Without_The_Option_Is_Told_So()
+    {
+        var dto = await new Harness(Month(allowance: 0, consumed: 0), notIncludedByVendor: true).Read();
+
+        Assert.False(dto.RemindersIncluded);
+    }
+
+    [Fact]
+    public async Task The_History_Names_What_Each_Month_Carried()
+    {
+        var current = ClinicClock.CurrentMonthKey();
+        var month = ClinicMessagingMonth.For(ClinicId, current, 200, DateTime.UtcNow, carriedInMessages: 140);
+        var harness = new Harness(new List<ClinicMessagingMonth> { month }, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        var line = (await harness.ReadHistory()).Months.Single(m => m.Month == current);
+
+        Assert.Equal(340, line.Allowance);
+        Assert.Equal(140, line.CarriedIn);
+    }
+
     // ---- Fixtures ----------------------------------------------------------------------------------
 
     private static ClinicMessagingMonth Month(int allowance, int consumed, string? monthKey = null)
@@ -357,10 +397,11 @@ public class ReminderAllowanceQueryTests
             string? contactEmail = "forfait@example.tn",
             string? contactPhone = "+216 70 000 000",
             WhatsAppConnectionStatus connectionStatus = WhatsAppConnectionStatus.Connected,
-            bool failReads = false)
+            bool failReads = false,
+            bool notIncludedByVendor = false)
             : this(
                 month is null ? new List<ClinicMessagingMonth>() : new List<ClinicMessagingMonth> { month },
-                DateTime.UtcNow, contactEmail, contactPhone, connectionStatus, failReads)
+                DateTime.UtcNow, contactEmail, contactPhone, connectionStatus, failReads, notIncludedByVendor)
         {
         }
 
@@ -376,7 +417,8 @@ public class ReminderAllowanceQueryTests
             string? contactEmail,
             string? contactPhone,
             WhatsAppConnectionStatus connectionStatus,
-            bool failReads)
+            bool failReads,
+            bool notIncludedByVendor = false)
         {
             var allowances = new Mock<IMessagingAllowanceRepository>();
             if (failReads)
@@ -439,6 +481,7 @@ public class ReminderAllowanceQueryTests
                     WhatsAppPhoneNumberId = "phone-id",
                     WhatsAppTemplateName = "rappel_rdv",
                     WhatsAppAccessToken = "token",
+                    NotIncludedByVendor = notIncludedByVendor,
                 });
 
             _current = new GetReminderAllowanceQueryHandler(

@@ -395,17 +395,18 @@ public class GetPlatformClinicDetailQueryHandler
             .Select(e => e.Id == entryId ? e with { IsCancelled = true } : e)
             .ToList();
 
-        // What last month left over stays whatever this entry becomes — the carry is last month's, not this one's.
-        var allowance = MessagingAllowanceLedger.Fold(without, monthKey) is { } folded
-            ? folded + (row.HasMessagingMonth ? row.MessagingCarriedIn : 0)
-            : (int?)null;
+        // « Allowance » stays the month's FORFAIT — what the cancellation's own answer reports (`saved.Value`, the fold)
+        // — while « restants » and « épuisé » count what last month carried in too, as the counting row does. The carry
+        // is last month's leftover and does not move with this entry.
+        var allowance = MessagingAllowanceLedger.Fold(without, monthKey);
+        var available = allowance is { } folded ? folded + (row.HasMessagingMonth ? row.MessagingCarriedIn : 0) : (int?)null;
         var consumed = row.HasMessagingMonth ? row.MessagingConsumed : (int?)null;
 
         return new PlatformMessagingCancellationPreviewDto(
             Allowance: allowance,
             Consumed: consumed,
-            Remaining: allowance is { } left && consumed is { } spent ? Math.Max(0, left - spent) : null,
-            Exhausted: allowance is { } cap && consumed is { } used && used >= cap);
+            Remaining: available is { } left && consumed is { } spent ? Math.Max(0, left - spent) : null,
+            Exhausted: available is { } cap && consumed is { } used && used >= cap);
     }
 
     /// <summary>

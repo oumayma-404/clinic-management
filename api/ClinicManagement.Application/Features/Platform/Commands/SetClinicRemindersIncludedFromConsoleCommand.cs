@@ -32,6 +32,10 @@ namespace ClinicManagement.Application.Features.Platform.Commands;
 ///
 /// <para>⚠️ <b>A repeated switch changes nothing and records nothing</b> — a double tap is not two decisions.</para>
 ///
+/// <para>⚠️ <b>« On » enqueues the reminders of every visit already booked</b>
+/// (<see cref="IReminderScheduler.ResyncUpcomingForClinicAsync"/>), post-commit: reminders are otherwise only
+/// enqueued when a visit is created or edited, and a cabinet switched on would get nothing for its agenda.</para>
+///
 /// <para>The journal row is staged before the single save, so the switch, the forfait and the record of who did it land
 /// in one transaction — every console write's shape.</para>
 /// </summary>
@@ -66,6 +70,7 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
     private readonly IPlatformSessionContext _session;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ITenantScope _tenantScope;
+    private readonly IReminderScheduler _reminderScheduler;
     private readonly ILogger<SetClinicRemindersIncludedFromConsoleCommandHandler> _logger;
 
     public SetClinicRemindersIncludedFromConsoleCommandHandler(
@@ -78,6 +83,7 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
         IPlatformSessionContext session,
         IUnitOfWork unitOfWork,
         ITenantScope tenantScope,
+        IReminderScheduler reminderScheduler,
         ILogger<SetClinicRemindersIncludedFromConsoleCommandHandler> logger)
     {
         _clinics = clinics;
@@ -89,6 +95,7 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
         _session = session;
         _unitOfWork = unitOfWork;
         _tenantScope = tenantScope;
+        _reminderScheduler = reminderScheduler;
         _logger = logger;
     }
 
@@ -168,6 +175,14 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
             _logger.LogInformation(
                 "Console account {AccountId} switched clinic {ClinicId}'s reminders {State}",
                 accountId, clinic.Id, request.Included ? "on" : "off");
+
+            // « 24 h avant le rendez-vous » is a promise about the visits already in the agenda too: reminders are only
+            // enqueued when a visit is booked or edited, so switching on must enqueue them for every upcoming visit.
+            // Switching off needs nothing — the dispatcher parks what is queued, and switching on again re-syncs.
+            if (request.Included)
+            {
+                await _reminderScheduler.ResyncUpcomingForClinicAsync(clinic.Id, cancellationToken);
+            }
 
             var after = entry is null ? ledger : ledger.Append(entry.ToLedgerEntry()).ToList();
             return await AnswerAsync(clinic.Id, request.Included, after, currentMonth, cancellationToken);

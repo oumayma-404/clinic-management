@@ -157,6 +157,25 @@ public class LocalClinicProvisioningTests
         harness.CatalogSeeder.Verify(s => s.SeedForClinicAsync(clinic.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // [owner 2026-11-30] Reminders are an option the vendor switches on: a new cabinet opens at a standing 0 (« the
+    // vendor decided none », not « no record »), so it banks nothing while it has not bought the option.
+    [Fact]
+    public async Task A_New_Cabinet_Opens_With_Reminders_At_Zero()
+    {
+        var harness = new Harness();
+
+        var result = await harness.Run(Request());
+
+        Assert.True(result.IsSuccess);
+        var entry = Assert.Single(harness.AddedAllowanceEntries);
+        Assert.Equal(ClinicManagement.Domain.Enums.MessagingAllowanceKind.Standing, entry.Kind);
+        Assert.Equal(0, entry.Messages);
+        Assert.Equal("Rappels non inclus à l'ouverture du cabinet.", entry.Note);
+        var month = Assert.Single(harness.AddedMessagingMonths);
+        Assert.Equal(0, month.AllowanceMessages);
+        Assert.Equal(0, month.CarriedInMessages);
+    }
+
     /// <summary>
     /// [US-3] The whole reason the helper is separate from <c>CreateClinicCommandHandler</c>'s Local branch: that
     /// branch refuses once any user exists, and provisioning clinic #2 of a hosted install happens precisely then.

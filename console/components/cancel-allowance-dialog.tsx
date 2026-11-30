@@ -261,9 +261,9 @@ function Consequence({ preview }: { preview: PlatformMessagingCancellationPrevie
 
       <p className="mt-1 text-muted-foreground">
         {preview.allowance === null
-          ? "Ses rappels WhatsApp seront mis en attente, et son écran « Rappels » indiquera de nous contacter."
+          ? "Ses rappels SMS et WhatsApp seront mis en attente, et son écran « Rappels » indiquera de nous contacter."
           : preview.exhausted
-            ? "Son forfait sera épuisé : ses rappels WhatsApp seront mis en attente dès maintenant, sans rien consommer. Son agenda, ses dossiers et ses rappels SMS continuent normalement."
+            ? "Son forfait sera épuisé : ses rappels SMS et WhatsApp seront mis en attente dès maintenant, sans rien consommer. Son agenda et ses dossiers continuent normalement."
             : `Il lui restera ${preview.remaining} rappels : ses envois continuent normalement.`}
       </p>
     </div>
@@ -291,8 +291,8 @@ function Outcome({ cancelled }: { cancelled: PlatformMessagingCancelled }) {
 
       {cancelled.exhaustedThisMonth ? (
         <p className="mt-1 text-muted-foreground">
-          Le forfait de ce cabinet est désormais épuisé pour le mois en cours : ses rappels WhatsApp sont en attente.
-          Son agenda, ses dossiers et ses rappels SMS continuent normalement.
+          Le forfait de ce cabinet est désormais épuisé pour le mois en cours : ses rappels SMS et WhatsApp sont en
+          attente. Son agenda et ses dossiers continuent normalement.
         </p>
       ) : null}
 

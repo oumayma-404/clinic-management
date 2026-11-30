@@ -32,6 +32,7 @@ public class UpdateClinicReminderSettingsCommandHandler
     private readonly IOutboundEndpointPolicy _endpointPolicy;
     private readonly IVendorMessagingAvailability _vendorMessaging;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IReminderScheduler _reminderScheduler;
 
     public UpdateClinicReminderSettingsCommandHandler(
         IClinicReminderSettingsRepository settingsRepository,
@@ -42,7 +43,8 @@ public class UpdateClinicReminderSettingsCommandHandler
         IReminderSettingsProvider settingsProvider,
         IOutboundEndpointPolicy endpointPolicy,
         IVendorMessagingAvailability vendorMessaging,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IReminderScheduler reminderScheduler)
     {
         _settingsRepository = settingsRepository;
         _userRepository = userRepository;
@@ -53,6 +55,7 @@ public class UpdateClinicReminderSettingsCommandHandler
         _endpointPolicy = endpointPolicy;
         _vendorMessaging = vendorMessaging;
         _unitOfWork = unitOfWork;
+        _reminderScheduler = reminderScheduler;
     }
 
     public async Task<Result<ReminderSettingsDto>> Handle(
@@ -82,6 +85,10 @@ public class UpdateClinicReminderSettingsCommandHandler
             var settings = await _settingsRepository.GetByClinicIdAsync(user.ClinicId, cancellationToken);
             var isNew = settings == null;
             settings ??= new ClinicReminderSettings(user.ClinicId);
+
+            // What decides which visits get a reminder and when — compared after the save to know whether the visits
+            // already in the agenda must be brought in line (a channel turned on, a send time added or removed).
+            var schedulingBefore = (settings.SmsEnabled, settings.WhatsAppEnabled, settings.LeadTimeHours);
 
             // AC-1.7 — where the vendor provisions WhatsApp, its identity is not something a cabinet types. The
             // fields are absent from the screen; this is what makes their absence a rule rather than a layout choice.
@@ -192,6 +199,14 @@ public class UpdateClinicReminderSettingsCommandHandler
             // Return the freshly-resolved effective status too, so the UI can immediately show whether the
             // channel is now actually sendable (AC-2) without a second round-trip.
             var resolved = await _settingsProvider.ResolveAsync(user.ClinicId, cancellationToken);
+
+            // Reminders are enqueued when a visit is booked or edited, so a cabinet resuming its own pause or changing
+            // its send times would otherwise leave every visit already booked without an SMS, or on the old times.
+            // Post-commit and best-effort, like the appointment commands' own scheduling.
+            if ((settings.SmsEnabled, settings.WhatsAppEnabled, settings.LeadTimeHours) != schedulingBefore)
+            {
+                await _reminderScheduler.ResyncUpcomingForClinicAsync(user.ClinicId, cancellationToken);
+            }
             var dto = settings.ToDto(_vendorMessaging.SellsVendorMessaging) with
             {
                 SmsEffectiveStatus = resolved.SmsConfigured

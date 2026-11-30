@@ -25,6 +25,7 @@ public class UpdateClinicReminderSettingsCommandHandlerTests
     private readonly Mock<IReminderSecretProtector> _protector = new();
     private readonly Mock<IReminderSettingsProvider> _provider = new();
     private readonly Mock<IUnitOfWork> _uow = new();
+    private readonly Mock<IReminderScheduler> _scheduler = new();
 
     // Hosted default: a clinic may NOT aim an endpoint at a private address. Tests that need the LAN
     // behaviour set this up explicitly.
@@ -46,7 +47,7 @@ public class UpdateClinicReminderSettingsCommandHandlerTests
 
     private UpdateClinicReminderSettingsCommandHandler Handler() =>
         new(_settings.Object, _users.Object, Mock.Of<IClinicRepository>(), _context.Object, _protector.Object, _provider.Object,
-            _endpointPolicy.Object, _vendorMessaging.Object, _uow.Object);
+            _endpointPolicy.Object, _vendorMessaging.Object, _uow.Object, _scheduler.Object);
 
     private static User Local(string role) =>
         User.CreateLocalUser(ClinicId, role, $"{role}@clinic.com", "HASH", $"{role} name");
@@ -194,5 +195,59 @@ public class UpdateClinicReminderSettingsCommandHandlerTests
 
         Assert.Equal(ReminderTemplateRules.LeadTimeCode, result.Code);
         _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // ---- F1 (QA run 2): the visits already booked follow the cabinet's own switch and send times -------
+
+    private void Existing(bool smsEnabled, IReadOnlyList<int> leadTimes)
+    {
+        var existing = new ClinicReminderSettings(ClinicId);
+        existing.ApplyNonSecretSettings(smsEnabled, null, null, null, null, null, null, null, leadTimes, null);
+        _settings.Setup(r => r.GetByClinicIdAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+    }
+
+    private Task<Result<ReminderSettingsDto>> Save(bool smsEnabled, IReadOnlyList<int> leadTimes) =>
+        Handler().Handle(
+            Command(new UpdateReminderSettingsRequest { SmsEnabled = smsEnabled, LeadTimeHours = leadTimes }),
+            CancellationToken.None);
+
+    private void ResyncCalled(Times times) =>
+        _scheduler.Verify(s => s.ResyncUpcomingForClinicAsync(ClinicId, It.IsAny<CancellationToken>()), times);
+
+    [Fact]
+    public async Task Resuming_A_Pause_Resyncs_The_Visits_Already_Booked()
+    {
+        CallerIs(Local("admin"));
+        Existing(smsEnabled: false, leadTimes: [24]);
+
+        var result = await Save(smsEnabled: true, leadTimes: [24]);
+
+        Assert.True(result.IsSuccess);
+        ResyncCalled(Times.Once());
+    }
+
+    [Fact]
+    public async Task Changing_The_Send_Times_Resyncs_The_Visits_Already_Booked()
+    {
+        CallerIs(Local("admin"));
+        Existing(smsEnabled: true, leadTimes: [24]);
+
+        var result = await Save(smsEnabled: true, leadTimes: [24, 12]);
+
+        Assert.True(result.IsSuccess);
+        ResyncCalled(Times.Once());
+    }
+
+    // A save that changes nothing about who gets a reminder and when touches no visit.
+    [Fact]
+    public async Task A_Save_That_Changes_No_Scheduling_Resyncs_Nothing()
+    {
+        CallerIs(Local("admin"));
+        Existing(smsEnabled: true, leadTimes: [24]);
+
+        var result = await Save(smsEnabled: true, leadTimes: [24]);
+
+        Assert.True(result.IsSuccess);
+        ResyncCalled(Times.Never());
     }
 }

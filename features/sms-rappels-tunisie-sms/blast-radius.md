@@ -53,3 +53,13 @@ Written before the first edit (`.claude/rules/regression-safety.md` § 1).
 | 37 | `ReminderSettingsDto.RemindersIncluded` / `ReminderAllowanceDto.CarriedIn` + `RemindersIncluded` | wire | `/settings` card, `/rappels` strip + history | must re-test |
 | 38 | `PreviewReminderText` policy AdminOnly → AdminOrManager | merge clash with main's « Gestionnaire » | `ManagerRoleAccessTests` | must change — done |
 | 39 | migration `AddRemindersOptionAndCarryOver` | schema + data | verify-schema | must re-test — before/after diff on a DB copy |
+
+### QA run 2 fixes (cycle 2)
+
+| # | Touching | What it is | Other consumers | Verdict |
+|---|----------|------------|-----------------|---------|
+| 40 | `IReminderScheduler.ResyncUpcomingForClinicAsync` (new) + `ReminderScheduler` gains `IAppointmentRepository` | additive interface member, one implementation | 7 command callers of the other members; test constructions (4) | unaffected — additive; test constructions updated |
+| 41 | console switch « Activer » → re-sync after commit | post-commit side effect | none | must re-test — G1: visits booked while off get their SMS |
+| 42 | cabinet « Rappels SMS » save → re-sync when on/off or send times change | post-commit side effect | WhatsApp onboarding save (same handler) | must re-test — E13/E18 (send times, pause/resume) |
+| 43 | bell wording (`NotificationGenerator` messaging warning title + message) | text only; dedupe keys on threshold + month columns | `/rappels`, the bell | unaffected — no test or reader matches the text |
+| 44 | console cancel dialog + portfolio legend wording | text only | none | must re-test — E7 preview, D1 list |

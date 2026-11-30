@@ -323,9 +323,55 @@ public class MessagingAllowanceWarningTests
 
         var hundred = harness.Warnings.Single(n => n.MessagingThresholdPercent == 100).Message;
         Assert.Contains("dès que nous augmentons votre forfait", hundred);
-        // AC-2.6 — SMS is named in every warning, because the first fear read chairside is « are my patients no
-        // longer being reminded at all? ».
-        Assert.All(harness.Warnings, n => Assert.Contains("SMS", n.Message));
+        // AC-2.6, revised by sms-rappels-tunisie-sms — both channels are named as COUNTED: the vendor sends SMS too,
+        // so « Vos rappels SMS ne sont pas concernés » (the old wording) is a false comfort read chairside.
+        Assert.All(harness.Warnings, n =>
+        {
+            Assert.Contains("SMS et WhatsApp", n.Message);
+            Assert.DoesNotContain("SMS ne sont pas concernés", n.Message);
+        });
+    }
+
+    // ---- Roll-over (owner, 2026-11-30: unused messages never expire) ------------------------------
+
+    // The daily pass creates the new month's row carrying what the month before left.
+    [Fact]
+    public async Task A_New_Months_Row_Carries_What_The_Last_One_Left()
+    {
+        var harness = new Harness(consumed: 50, allowance: 200);
+
+        await harness.RunOn(September);
+
+        var september = harness.Months.Single(m => m.MonthKey == SeptemberKey);
+        Assert.Equal(200, september.AllowanceMessages);
+        Assert.Equal(150, september.CarriedInMessages);
+        Assert.Equal(350, september.AvailableMessages);
+    }
+
+    // A row whose carried balance went wrong (a send counted on last month's row after this one existed) is put right.
+    [Fact]
+    public async Task The_Daily_Pass_Puts_A_Wrong_Carried_Balance_Right()
+    {
+        var harness = new Harness(consumed: 50, allowance: 200);
+        harness.RollOverTo(SeptemberKey, consumed: 0, allowance: 200);
+        harness.Months.Single(m => m.MonthKey == SeptemberKey).SetCarriedIn(999, DateTime.UtcNow);
+
+        await harness.RunOn(September);
+
+        Assert.Equal(150, harness.Months.Single(m => m.MonthKey == SeptemberKey).CarriedInMessages);
+    }
+
+    // 170 sent of 200 + 200 carried is 42 % — no warning, though 170 of the forfait alone would be 85 %.
+    [Fact]
+    public async Task Warnings_Are_Measured_Against_What_Can_Be_Spent()
+    {
+        var harness = new Harness(consumed: 0, allowance: 200);
+        harness.RollOverTo(SeptemberKey, consumed: 170, allowance: 200);
+
+        await harness.RunOn(September);
+
+        Assert.Equal(200, harness.Months.Single(m => m.MonthKey == SeptemberKey).CarriedInMessages);
+        Assert.Empty(harness.Warnings);
     }
 
     // ---- Harness -----------------------------------------------------------------------------------
@@ -524,6 +570,11 @@ public class MessagingAllowanceWarningTests
             allowances.Setup(a => a.GetMonthAsync(ClinicId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid _, string key, CancellationToken _) =>
                     Months.FirstOrDefault(m => m.MonthKey == key));
+            allowances.Setup(a => a.GetMonthBeforeAsync(ClinicId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Guid _, string key, CancellationToken _) => Months
+                    .Where(m => string.CompareOrdinal(m.MonthKey, key) < 0)
+                    .OrderByDescending(m => m.MonthKey, StringComparer.Ordinal)
+                    .FirstOrDefault());
             allowances.Setup(a => a.AddMonthAsync(It.IsAny<ClinicMessagingMonth>(), It.IsAny<CancellationToken>()))
                 .Callback<ClinicMessagingMonth, CancellationToken>((m, _) => Months.Add(m))
                 .Returns(Task.CompletedTask);

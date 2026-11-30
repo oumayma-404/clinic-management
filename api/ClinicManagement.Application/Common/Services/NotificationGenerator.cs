@@ -1315,16 +1315,17 @@ public class NotificationGenerator : INotificationGenerator
     /// title a cabinet reading the bell could not tell the 95 % row from the 80 % one it read this morning.
     /// </summary>
     private static string MessagingWarningTitle(int thresholdPercent) => thresholdPercent >= 100
-        ? "Forfait de rappels WhatsApp épuisé"
-        : $"Forfait de rappels WhatsApp — {thresholdPercent} % utilisés";
+        ? "Forfait de rappels épuisé"
+        : $"Forfait de rappels — {thresholdPercent} % utilisés";
 
     /// <summary>
     /// Derived from the <b>threshold</b>, the allowance and the month — never from the live consumed count (AC-3.5).
     /// A count-bearing message differs on every send, so the ensure would restate the row and make every open browser
     /// refetch on every WhatsApp reminder the practice sends.
     ///
-    /// <para>It names <b>SMS</b> explicitly (AC-2.6): read chairside, the first fear is « are my patients no longer
-    /// being reminded at all? », and for the SMS channel the answer is no.</para>
+    /// <para>⚠️ It names <b>both</b> channels as counted (AC-2.6, revised by <c>sms-rappels-tunisie-sms</c>): the
+    /// vendor sends SMS too and they spend the same forfait, so the old « Vos rappels SMS ne sont pas concernés » became
+    /// false. What it says is not affected is the agenda and the records — the chairside fear it answers first.</para>
     ///
     /// <para>⚠️ The 100 % wording states the renewal date as a fact about the <b>forfait</b> and offers the top-up as
     /// the remedy — it must never promise that the held reminders themselves go out on the 1st. They are for visits
@@ -1338,12 +1339,12 @@ public class NotificationGenerator : INotificationGenerator
         var renewal = resetsOn.ToString(MessagingRefusals.DateFormat, CultureInfo.InvariantCulture);
 
         return thresholdPercent >= 100
-            ? $"Votre forfait de {allowance} rappels WhatsApp pour {month} est épuisé. "
+            ? $"Votre forfait de {allowance} rappels (SMS et WhatsApp) pour {month} est épuisé. "
               + "Les rappels en attente partiront dès que nous augmentons votre forfait ; "
               + $"votre forfait se renouvelle le {renewal}. "
-              + "Vos rappels SMS ne sont pas concernés."
-            : $"Vous avez utilisé {thresholdPercent} % de votre forfait de {allowance} rappels WhatsApp "
-              + $"pour {month}. Vos rappels SMS ne sont pas concernés.";
+              + "Votre agenda et vos dossiers ne sont pas concernés."
+            : $"Vous avez utilisé {thresholdPercent} % de votre forfait de {allowance} rappels (SMS et WhatsApp) "
+              + $"pour {month}.";
     }
 
     private const string ReminderTitle = "Rappel de rendez-vous";

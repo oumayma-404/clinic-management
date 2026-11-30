@@ -25,6 +25,7 @@ public class ReminderScheduler : IReminderScheduler
     private const string FallbackClinicName = ReminderText.FallbackClinicName;
 
     private readonly INotificationRepository _notifications;
+    private readonly IAppointmentRepository _appointments;
     private readonly IClinicRepository _clinics;
     private readonly IPatientRepository _patients;
     private readonly IReminderSettingsProvider _settingsProvider;
@@ -36,6 +37,7 @@ public class ReminderScheduler : IReminderScheduler
 
     public ReminderScheduler(
         INotificationRepository notifications,
+        IAppointmentRepository appointments,
         IClinicRepository clinics,
         IPatientRepository patients,
         IReminderSettingsProvider settingsProvider,
@@ -46,6 +48,7 @@ public class ReminderScheduler : IReminderScheduler
         ILogger<ReminderScheduler> logger)
     {
         _notifications = notifications;
+        _appointments = appointments;
         _clinics = clinics;
         _patients = patients;
         _settingsProvider = settingsProvider;
@@ -88,6 +91,48 @@ public class ReminderScheduler : IReminderScheduler
             await VoidUnsentAsync(appointmentId, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         });
+
+    public async Task<int> ResyncUpcomingForClinicAsync(Guid clinicId, CancellationToken cancellationToken = default)
+    {
+        var resynced = 0;
+        await SafelyAsync(clinicId, "resync upcoming", async () =>
+        {
+            var now = DateTime.UtcNow;
+            var upcoming = (await _appointments.GetByClinicIdAsync(clinicId, startDate: now, cancellationToken: cancellationToken))
+                .Where(a => a.ClinicId == clinicId
+                            && a.PatientId is not null
+                            && a.AppointmentDateTime > now
+                            && a.Status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed)
+                .ToList();
+
+            foreach (var appointment in upcoming)
+            {
+                // ⚠️ A visit already reminded (or whose send was attempted) is left exactly as it is. Re-enqueueing it
+                // would add the « send now » fallback beside the reminder it already got — a second SMS, paid from
+                // the cabinet's forfait, for one visit.
+                var existing = await _notifications.GetByAppointmentIdAsync(appointment.Id, cancellationToken);
+                if (existing.Any(n => n.Status is not (NotificationStatus.Pending or NotificationStatus.Blocked)))
+                {
+                    continue;
+                }
+
+                // The update path's own reschedule, one visit at a time: void what has not left, enqueue by the rule
+                // as it is now.
+                var voided = await VoidUnsentAsync(appointment.Id, cancellationToken);
+                await EnqueueRemindersAsync(
+                    clinicId, appointment.Id, appointment.PatientId!.Value, string.Empty,
+                    appointment.AppointmentDateTime, voided, cancellationToken);
+                resynced++;
+            }
+
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            _logger.LogInformation(
+                "Re-synced reminders for {Count} of {Upcoming} upcoming visit(s) of clinic {ClinicId}.",
+                resynced, upcoming.Count, clinicId);
+        });
+
+        return resynced;
+    }
 
     public Task<RecallDispatchOutcome> ScheduleRecallAsync(
         Guid clinicId, Guid patientId, string patientName, string? reason,

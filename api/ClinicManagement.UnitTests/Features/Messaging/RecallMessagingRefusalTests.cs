@@ -247,7 +247,7 @@ public class RecallMessagingRefusalTests
             }).Build();
 
             _scheduler = new ReminderScheduler(
-                notifications.Object, clinics.Object, patients.Object, settings.Object,
+                notifications.Object, Mock.Of<IAppointmentRepository>(), clinics.Object, patients.Object, settings.Object,
                 availability.Object, Allowances.Object, unitOfWork.Object, config,
                 NullLogger<ReminderScheduler>.Instance);
         }
