@@ -118,7 +118,10 @@ clinic-management/
 │                                                       → `deploy/updates/APEXA-<v>.apk`, which phones 1.5.0+ fetch
 │                                                       through « Mettre à jour » (features/android-in-app-update)
 │                                   deploy-hosted.yml = `workflow_dispatch` deploy to a VPS: build the three heavy
-│                                                       images → GHCR → ssh `pull` + `up -d --no-build` → /health →
+│                                                       images → GHCR → ssh `pull` → infra images rebuilt only if
+│                                                       their source changed → api/web/console swapped behind a
+│                                                       stand-in (NO gap; stop-first only for a breaking migration)
+│                                                       → `up -d --no-build` → /health →
 │                                                       verify-schema → prune unused images + week-old build cache
 │                                                       (never volumes). Builds THROUGH compose, so `web`'s build args
 │                                                       have one home. See deploy/README.md § Déploiement depuis GitHub
@@ -312,6 +315,13 @@ touching the area.
   the differ emits `AddColumn<uint>("xmin")` for all 38 entities. Three migrations ship a deliberately **empty
   `Up()`**, kept for their model snapshot alone. Check any new migration for it — and for a scaffolded
   `DropColumn` placed *above* a backfill that reads the column it drops.
+- **A hosted deploy runs the OLD and the NEW API side by side for a few seconds, after the new one has migrated.**
+  `deploy/swap-service.sh` keeps a stand-in answering while each app container is recreated, so a migration whose
+  `Up()` drops, renames or alters a column breaks the old version for those seconds, and a backfill misses the
+  rows the old version writes meanwhile; `.github/scripts/breaking-migrations.sh` spots both and that one deploy falls back to stop-first (~30 s freeze).
+  Drop a column in the release *after* the code stops reading it. ⚠️ And never `docker compose build` the infra
+  images by hand on the server: an unchanged rebuild gets a new image ID and **restarts postgres** — which every
+  deploy did until 2026-11-30. [`features/zero-downtime-deploy/notes.md`](features/zero-downtime-deploy/notes.md)
 - **A handler catch-all must carry `when (ex is not ConflictException)`** or a 409 is flattened into a generic
   failure. Only catches that *return a `Result`* are filtered; a log-only post-commit catch must still swallow.
 - **`Version == 0` means "not supplied" and skips the concurrency check.** That is what keeps the jobs and the
