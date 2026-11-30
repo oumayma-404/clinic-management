@@ -565,7 +565,8 @@ no consent flag and no audit of which patient was sent.
   `ScheduleRecallAsync` (patient recall nudge — `Notification` with null appointmentId, distinct subject). French
   wording, Tunisia-local time formatting, per-clinic message template placeholders (`{patient}/{date}/{clinic}`).
   `ResyncUpcomingForClinicAsync` re-enqueues every future visit after « Activer » or a cabinet's on/off / send-time
-  save, and **skips a visit already reminded** (else the « send now » fallback is a second SMS).
+  save, and **skips a visit already reminded** (else a changed send time is a second SMS). **No « send now »
+  catch-up** (owner, 2026-11-30): a visit already inside its last tier gets no SMS — `ReminderSchedule`.
 - **WhatsApp is not offered for now** — `RemindersConfig.WhatsAppOffered` (`Reminders:WhatsApp:Offered`, false unless
   set) via `IVendorMessagingAvailability.OffersWhatsApp`; `ReminderSettingsProvider` drops the channel when off.
 - **`ReminderSettingsProvider`** (`IReminderSettingsProvider`, scoped) — resolves effective per-clinic settings

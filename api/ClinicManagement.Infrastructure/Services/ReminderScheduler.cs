@@ -108,8 +108,8 @@ public class ReminderScheduler : IReminderScheduler
             foreach (var appointment in upcoming)
             {
                 // ⚠️ A visit already reminded (or whose send was attempted) is left exactly as it is. Re-enqueueing it
-                // would add the « send now » fallback beside the reminder it already got — a second SMS, paid from
-                // the cabinet's forfait, for one visit.
+                // after a send-time change would add the new time beside the reminder it already got — a second SMS,
+                // paid from the cabinet's forfait, for one visit.
                 var existing = await _notifications.GetByAppointmentIdAsync(appointment.Id, cancellationToken);
                 if (existing.Any(n => n.Status is not (NotificationStatus.Pending or NotificationStatus.Blocked)))
                 {

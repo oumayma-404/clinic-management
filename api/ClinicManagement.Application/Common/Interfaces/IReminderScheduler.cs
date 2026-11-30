@@ -45,7 +45,8 @@ public interface IReminderScheduler
     /// Brings every upcoming visit of a cabinet in line with its reminder settings <b>as they are now</b>: for each
     /// future visit still on (scheduled / confirmed), unsent reminders are voided and re-enqueued by the same rule as
     /// <see cref="RescheduleForAppointmentAsync"/>. A visit that already got a reminder (or whose send was attempted)
-    /// is left untouched, so no visit is reminded twice. Returns how many visits were re-synced.
+    /// is left untouched, so no visit is reminded twice. A visit already inside its 24 h gets nothing (no catch-up).
+    /// Returns how many visits were re-synced.
     ///
     /// <para>⚠️ Reminders are otherwise enqueued only when a visit is created or edited, so without this a cabinet
     /// the vendor switches on — or one resuming its own pause, or changing its send times — would leave every visit

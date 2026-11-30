@@ -95,8 +95,9 @@ What was promised to customers (owner, 2026-11-30) — this replaces the 2026-10
   called by « Activer » (console) and by the cabinet's « Rappels SMS » save when on/off or the send times change.
   Reminders are otherwise enqueued only when a visit is booked or edited, so a cabinet switched on had no SMS for its
   whole agenda (QA run 2, F1). Each future scheduled/confirmed visit: unsent rows voided, re-enqueued by today's rule.
-  ⚠️ A visit that already got a reminder (any row not Pending/Blocked) is **skipped**: re-enqueueing would add the
-  « send now » fallback beside it — a second SMS paid from the forfait. « Couper » needs nothing (the dispatcher parks).
+  ⚠️ A visit that already got a reminder (any row not Pending/Blocked) is **skipped**: re-enqueueing after a send-time
+  change would add the new time beside it — a second SMS paid from the forfait. « Couper » needs nothing (the
+  dispatcher parks).
 - **Every sentence about the forfait names both channels as counted** — the bell (« Forfait de rappels — 80 %
   utilisés », « … rappels (SMS et WhatsApp) … »), the console cancel dialog and its filter legend. The old « Vos rappels
   SMS ne sont pas concernés » was false once the vendor sends SMS; `MessagingAllowanceWarningTests` now fails on it.
@@ -104,6 +105,9 @@ What was promised to customers (owner, 2026-11-30) — this replaces the 2026-10
   ordinary Standing entry with the note « Ajout de N par mois (a → b). ». Console default kind; verb `messaging-grant --add N`.
 - **One SMS per appointment by default** — `RemindersConfig.DefaultLeadTimesHours` = [24]; the card says « 2 envois :
   chaque rendez-vous compte pour 2 messages » when two are ticked.
+- **No « send now » catch-up** (owner, 2026-11-30: « keep send at 24h, that's it »): a visit booked less than 24 h
+  ahead — or already inside its 24 h when the vendor presses « Activer » — gets **no** SMS. `ReminderSchedule` used to
+  queue one for the next tick; that rule is gone, so switching a cabinet on never sends a burst.
 - Migration `AddRemindersOptionAndCarryOver`: the columns; a standing 0 this month for every cabinet still on the
   system-provisioned figure; the option ON for a cabinet whose figure the vendor recorded; the current month's rows
   start the chain at 0. Verified on a DB copy with verify-schema before/after (only the expected lines moved).
