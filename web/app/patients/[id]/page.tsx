@@ -19,7 +19,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { formatDT, formatDate, formatDateFr, formatDateTime, formatFileSize, quoteFr } from "@/lib/format"
+import { formatCalendarDay, formatDT, formatDate, formatDateFr, formatDateTime, formatFileSize, quoteFr, todayLocalIso } from "@/lib/format"
+import { canRecordFiche, ficheHref } from "@/lib/visits/fiche-door"
 import { CREATABLE_DOCUMENT_TEMPLATES, documentTypeLabel } from "@/lib/documents"
 import {
   ArrowLeft,
@@ -65,10 +66,13 @@ import {
 } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
 import { useSession } from "@/lib/auth/session"
+import { isClinicMember } from "@/lib/auth/can"
 import { patientsApi } from "@/lib/api/patients"
 import { appointmentsApi } from "@/lib/api/appointments"
 import { patientMedicalHistoryApi } from "@/lib/api/patient-medical-history"
 import { patientFamilyHistoryApi } from "@/lib/api/patient-family-history"
+import { patientLegacyHistoryApi, type PatientLegacyHistoryEntryDto } from "@/lib/api/patient-legacy-history"
+import { LegacyHistoryView } from "@/components/patient/legacy-history-view"
 import { dentalRecordsApi, type DentalRecordDeletionPreview } from "@/lib/api/dental-records"
 import { patientFilesApi } from "@/lib/api/patient-files"
 import { medicalDocumentsApi } from "@/lib/api/medical-documents"
@@ -80,7 +84,7 @@ import { PatientRecordModal } from "@/components/patient-record-modal"
 import { RecordActsSummary } from "@/components/patient/record-acts-summary"
 import { Edit } from "lucide-react"
 import { Receipt } from "lucide-react"
-import { Smile, ClipboardCheck, FolderOpen, CalendarPlus, Plus } from "lucide-react"
+import { Smile, ClipboardCheck, FolderOpen, CalendarPlus, Plus, History } from "lucide-react"
 import { InvoicesTable } from "@/components/factures/invoices-table"
 import { BillDentalRecordDialog } from "@/components/factures/bill-dental-record-dialog"
 import { Odontogram } from "@/components/odontogram"
@@ -132,6 +136,7 @@ import { isImageFile, isPreviewableFile } from "@/components/patients/files/file
 import { useUploadPolicy } from "@/lib/hooks/use-upload-policy"
 import { useVault } from "@/lib/hooks/use-vault"
 import { replaceUrl } from "@/lib/history"
+import { NO_DENTIST_HEX, useAppointmentHue } from "@/lib/agenda/appointment-hue"
 
 const calculateAge = (dob: string | null | undefined) => {
   if (!dob) return null
@@ -461,6 +466,7 @@ type PatientSection =
   | "appointments"
   | "medicalHistory"
   | "familyHistory"
+  | "legacyHistory"
   | "dentalRecords"
   | "files"
   | "folders"
@@ -528,7 +534,6 @@ function appointmentVisitState(appointment: AppointmentDto, hasFiche = false) {
     ? parseInt(appointment.duration.split(":")[0]) * 60 + parseInt(appointment.duration.split(":")[1] || "0")
     : 0
   const status = normalizeStatus(appointment.status)
-  const endedAt = new Date(appointment.appointmentDateTime).getTime() + durationMinutes * 60_000
 
   return {
     durationMinutes,
@@ -536,7 +541,8 @@ function appointmentVisitState(appointment: AppointmentDto, hasFiche = false) {
     canRecordVisit:
       status !== "Cancelled"
       && status !== "NoShow"
-      && (status === "Completed" ? !hasFiche : endedAt < Date.now()),
+      // From the visit's day, not from the end of its slot: the fiche is written while the patient is in the chair.
+      && (status === "Completed" ? !hasFiche : canRecordFiche(appointment, todayLocalIso())),
   }
 }
 
@@ -650,6 +656,8 @@ const PATIENT_TABS = [
   "documents",
   "files",
   "factures",
+  // Rendered only for a patient brought over from a previous software — see `showLegacyTab`.
+  "legacy-history",
 ]
 
 /**
@@ -698,10 +706,14 @@ export default function PatientDetailsPage() {
   const params = useParams()
   const router = useRouter()
   const patientId = params.id as string
+  /** The visits list paints each RDV as the agenda does (`appointment-hue.ts`). */
+  const hue = useAppointmentHue()
   const [patient, setPatient] = useState<PatientDto | null>(null)
   const [appointments, setAppointments] = useState<AppointmentDto[]>([])
   const [medicalHistoryEntries, setMedicalHistoryEntries] = useState<PatientMedicalHistoryDto[]>([])
   const [familyHistoryEntries, setFamilyHistoryEntries] = useState<PatientFamilyHistoryDto[]>([])
+  // « Ancien logiciel » — what the cabinet's previous software recorded. Read-only, never a fiche.
+  const [legacyHistory, setLegacyHistory] = useState<PatientLegacyHistoryEntryDto[]>([])
   const [dentalRecords, setDentalRecords] = useState<DentalRecordDto[]>([])
   const [files, setFiles] = useState<PatientFileDto[]>([])
   const [folders, setFolders] = useState<PatientFolderDto[]>([])
@@ -1200,15 +1212,9 @@ export default function PatientDetailsPage() {
 
   const [planSeeds, setPlanSeeds] = useState<TreatmentPlanSeedLine[]>([])
   const [seededPlanOpen, setSeededPlanOpen] = useState(false)
-  // Both delete endpoints are AdminOrDoctor (A-12). Offer the action only to those roles so a secretary is
-  // never sent into a guaranteed 403 — the same rationale procedure-types-table.tsx documents for its writes.
-  //
-  // ⚠️ This is now the **only** role gate on this page, and that is deliberate rather than an oversight: the five
-  // clinical controllers behind these tabs moved to `AnyClinicRole` (reading and recording the patient's file is
-  // reception's job in a Tunisian cabinet), while deleting from it stayed `AdminOrDoctor`. So « Modifier »,
-  // « Dossier médical », the odontogramme and the antécédents are open on purpose — only destruction is not.
+  // Deleting from the record is open to every clinic role, the secretary included (owner's call, 2026-11-28).
   const { user: sessionUser } = useSession()
-  const canDeleteClinicalRecords = sessionUser?.role === "admin" || sessionUser?.role === "doctor"
+  const canDeleteClinicalRecords = isClinicMember(sessionUser?.role)
 
   // Real-time: when any client of this clinic edits this patient's record, appointments, or files, the
   // server signals the resource and we re-run the loader below (bump refreshKey). Additive (AC-5).
@@ -1312,6 +1318,7 @@ export default function PatientDetailsPage() {
           appointmentsData,
           medicalHistory,
           familyHistory,
+          legacyHistoryData,
           dentalRecordsData,
           foldersData,
           invoicesData,
@@ -1323,6 +1330,7 @@ export default function PatientDetailsPage() {
           attempt("appointments", appointmentsApi.list({ patientId })),
           attempt("medicalHistory", patientMedicalHistoryApi.list(patientId)),
           attempt("familyHistory", patientFamilyHistoryApi.list(patientId)),
+          attempt("legacyHistory", patientLegacyHistoryApi.list(patientId)),
           attempt("dentalRecords", dentalRecordsApi.list(patientId)),
           /*
             ⚠️ **`getFiles` is deliberately NOT here — it was fetched twice on every page open.**
@@ -1348,6 +1356,7 @@ export default function PatientDetailsPage() {
         setAppointments(appointmentsData)
         setMedicalHistoryEntries(medicalHistory)
         setFamilyHistoryEntries(familyHistory)
+        setLegacyHistory(legacyHistoryData)
         setDentalRecords(dentalRecordsData)
         setFolders(foldersData)
         setBillingSummary(billingData)
@@ -1626,11 +1635,7 @@ export default function PatientDetailsPage() {
         if (!cancelled) setDeletionPreview(preview)
       } catch (err) {
         if (!cancelled) {
-          toast.error(
-            err instanceof ApiError
-              ? err.message
-              : "Impossible de vérifier ce que cette suppression annulerait.",
-          )
+          showErrorToast(err, "Impossible de vérifier ce que cette suppression annulerait.")
         }
       }
     })()
@@ -1650,7 +1655,7 @@ export default function PatientDetailsPage() {
       // the invoices, the plans and the « Facturé » badges all have to be re-read, not just the fiche list.
       setRefreshKey((k) => k + 1)
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Échec de la suppression de la fiche de soins.")
+      showErrorToast(err, "Échec de la suppression de la fiche de soins.")
     } finally {
       setDeleting(false)
     }
@@ -1665,7 +1670,7 @@ export default function PatientDetailsPage() {
       setDocumentToDelete(null)
       setRefreshKey((k) => k + 1)
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Échec de la suppression du document.")
+      showErrorToast(err, "Échec de la suppression du document.")
     } finally {
       setDeleting(false)
     }
@@ -1884,6 +1889,15 @@ procedureTypeId: it.procedureTypeId ?? null,
   
   /** Did any of the named reads fail on the last load? */
   const sectionFailed = (...sections: PatientSection[]) => sections.some((s) => failedSections.has(s))
+
+  /**
+   * « Ancien logiciel » exists only for a patient brought over from a previous software — a seventh tab on every
+   * other file would be an empty destination. A FAILED read keeps it visible, so the « Réessayer » banner can say
+   * so instead of the tab silently not being there; a deep link (`?tab=legacy-history`, from the deletion
+   * refusal) keeps it too.
+   */
+  const showLegacyTab =
+    legacyHistory.length > 0 || sectionFailed("legacyHistory") || activeTab === "legacy-history"
 
   /** Re-run the whole phase-2 batch. The reads are cheap and always fetched together, so a per-section retry
    *  would be three code paths for one gesture. */
@@ -2538,13 +2552,25 @@ procedureTypeId: it.procedureTypeId ?? null,
           */}
           <TabsList
             ref={tabsListRef}
-            className="flex h-auto w-full items-stretch gap-1 overflow-x-auto p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-3 sm:overflow-visible lg:grid-cols-6"
+            className={
+              showLegacyTab
+                ? "flex h-auto w-full items-stretch gap-1 overflow-x-auto p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-4 sm:overflow-visible lg:grid-cols-7"
+                : "flex h-auto w-full items-stretch gap-1 overflow-x-auto p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-3 sm:overflow-visible lg:grid-cols-6"
+            }
           >
             <TabsTrigger value="medical-records" className="h-auto min-h-9 shrink-0 gap-2 whitespace-nowrap py-1.5 text-center leading-tight sm:shrink sm:whitespace-normal">
               <FileCheck className="h-4 w-4" />
               Fiches de soins
             </TabsTrigger>
-            {/* Second, not last: treatment is what the first tab's actes lead to, so the two sit side by side. */}
+            {/* Second for a patient brought over from the old software (owner's call, 2026-11-24): before this app
+                held anything for them, that history IS their file. */}
+            {showLegacyTab && (
+              <TabsTrigger value="legacy-history" className="h-auto min-h-9 shrink-0 gap-2 whitespace-nowrap py-1.5 text-center leading-tight sm:shrink sm:whitespace-normal">
+                <History className="h-4 w-4" />
+                Ancien logiciel
+              </TabsTrigger>
+            )}
+            {/* Next to the fiches: treatment is what the first tab's actes lead to, so the two sit side by side. */}
             <TabsTrigger value="treatment-plans" className="h-auto min-h-9 shrink-0 gap-2 whitespace-nowrap py-1.5 text-center leading-tight sm:shrink sm:whitespace-normal">
               <ClipboardCheck className="h-4 w-4" />
               Traitements
@@ -2591,6 +2617,7 @@ procedureTypeId: it.procedureTypeId ?? null,
                     }}
                     size="sm"
                     className="w-full sm:w-auto"
+                    data-guide="record-new"
                   >
                     Nouvelle fiche de soins
                   </Button>
@@ -2612,6 +2639,7 @@ procedureTypeId: it.procedureTypeId ?? null,
                             setEditingRecord(null)
                             setRecordModalOpen(true)
                           }}
+                          data-guide="record-new"
                         >
                           Nouvelle fiche de soins
                         </Button>
@@ -3275,7 +3303,7 @@ procedureTypeId: it.procedureTypeId ?? null,
                       accent={(appointment) =>
                         appointmentVisitState(appointment).isCanceled
                           ? undefined
-                          : appointment.procedureColorHex || undefined
+                          : hue.hueOf(appointment) ?? undefined
                       }
                       muted={(appointment) => appointmentVisitState(appointment).isCanceled}
                       status={(appointment) => (
@@ -3344,18 +3372,10 @@ procedureTypeId: it.procedureTypeId ?? null,
                             const { durationMinutes, canRecordVisit, isCanceled } =
                               appointmentVisitState(appointment, ficheForVisit(appointment.id) != null)
 
-                            // Determine row color based on status and procedure type
-                            const rowColor = isCanceled
-                              ? "bg-muted/50" 
-                              : appointment.procedureColorHex 
-                                ? undefined 
-                                : "bg-background"
-                                
-                            const borderColor = isCanceled 
-                              ? undefined 
-                              : appointment.procedureColorHex 
-                                ? appointment.procedureColorHex 
-                                : undefined
+                            // The row's edge is the RDV's colour (`appointment-hue.ts`): the dentist's at 2+ dentists.
+                            const visitHue = isCanceled ? null : hue.hueOf(appointment)
+                            const rowColor = isCanceled ? "bg-muted/50" : visitHue ? undefined : "bg-background"
+                            const borderColor = visitHue ?? undefined
                                 
                             return (
                               <TableRow 
@@ -3368,13 +3388,13 @@ procedureTypeId: it.procedureTypeId ?? null,
                                 </TableCell>
                                 <TableCell>
                                   {/* A visit can be several acts; the shared summary joins them
-                                      (« Détartrage + Obturation ») and the dot keeps the lead act's colour,
-                                      which is what the row's own left border already uses. */}
+                                      (« Détartrage + Obturation ») and the dot repeats the row's own left
+                                      border, whichever colour that is. */}
                                   {historyActs(appointment) ? (
                                     <div className="flex items-center gap-2">
                                       <div
                                         className="h-3 w-3 rounded-full shrink-0"
-                                        style={{ backgroundColor: appointment.procedureColorHex || "#6C757D" }}
+                                        style={{ backgroundColor: hue.hueOf(appointment) ?? NO_DENTIST_HEX }}
                                       />
                                       <span>{historyActs(appointment)}</span>
                                     </div>
@@ -3791,6 +3811,30 @@ procedureTypeId: it.procedureTypeId ?? null,
           </TabsContent>
 
           {/* Factures Tab */}
+          {showLegacyTab && (
+            <TabsContent value="legacy-history">
+              <PatientTabSection
+                icon={History}
+                title="Ancien logiciel"
+                description="Repris de l'ancien logiciel, en lecture seule. Le PDF d'origine est dans Fichiers › Ancien logiciel."
+              >
+                {legacyHistory.length === 0 ? (
+                  renderSectionEmpty(
+                    ["legacyHistory"],
+                    <EmptyState
+                      icon={History}
+                      size="compact"
+                      title="Rien de l'ancien logiciel"
+                      description="Ce patient n'a pas d'historique repris d'un ancien logiciel."
+                    />,
+                  )
+                ) : (
+                  <LegacyHistoryView entries={legacyHistory} />
+                )}
+              </PatientTabSection>
+            </TabsContent>
+          )}
+
           <TabsContent value="factures" className="space-y-4">
             <PatientTabSection
               icon={Receipt}
@@ -3885,6 +3929,9 @@ procedureTypeId: it.procedureTypeId ?? null,
                 <RecordField label="E-mail" value={patient.email} omitWhenEmpty />
                 <RecordField label="Adresse" value={formatAddress(patient.address)} wide omitWhenEmpty />
                 <RecordField label="Adressé par" value={patient.referredBy} omitWhenEmpty />
+                <RecordField label="Profession" value={patient.occupation} omitWhenEmpty />
+                <RecordField label="Situation familiale" value={patient.maritalStatus} omitWhenEmpty />
+                <RecordField label="Pays d'origine" value={patient.countryOfOrigin} omitWhenEmpty />
                 {/* ⚠️ « Contact d'urgence » is gone from this card because it is gone from the form. The two
                     columns are still on the record and still populated for older patients — nothing has been
                     dropped from the database — but a field nobody can edit any more has no business being the

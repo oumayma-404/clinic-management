@@ -5,19 +5,28 @@ import { fr } from "date-fns/locale"
 import {
   AlertTriangle,
   BellOff,
+  Camera,
+  CalendarCheck,
   CalendarClock,
+  CalendarOff,
   CalendarPlus,
   CalendarX,
   ClipboardPlus,
   Clock,
   CreditCard,
+  Fingerprint,
+  HardDrive,
   Loader2,
+  LockKeyhole,
   MessageSquareX,
+  MonitorCheck,
+  MonitorX,
   Hourglass,
   type LucideIcon,
   DatabaseBackup,
   Server,
   UserPlus,
+  UserRoundCheck,
   X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -73,6 +82,22 @@ const CATEGORY_ICON: Record<string, LucideIcon> = {
   PatientImportedNeedsReview: UserPlus,
   // clinic-pc-copy AC-2.2 — the PC de secours cannot take over right now. The card on « Paramètres » wears the same glyph.
   RelayAttention: Server,
+  // conges-secretaires — a request waiting for the admin, and the three answers a secretary can receive.
+  StaffLeaveRequested: CalendarClock,
+  StaffLeaveApproved: CalendarCheck,
+  StaffLeaveRejected: CalendarX,
+  StaffLeaveCancelled: CalendarOff,
+  // pointage-obligatoire — still on today's line 15 min after closing: her departure, at the borne.
+  AttendanceDepartureMissing: UserRoundCheck,
+  // A borne went live and she has no schéma yet; a borne arrived on its device, or never will; 5 wrong schémas.
+  AttendanceSchemaToCreate: Fingerprint,
+  AttendanceBorneInstalled: MonitorCheck,
+  AttendanceBorneNotReceived: MonitorX,
+  AttendanceSchemaBlocked: LockKeyhole,
+  // features/camera-photo-import — full-size camera photos a clinic PC keeps, not yet copied to the archive disk.
+  PhotoOriginalsCopyStale: Camera,
+  // Phase 3: the cabinet's hosted storage crossed 80 % or 95 % of its ceiling. Opens « Abonnement », where APEXA is reached.
+  StorageNearlyFull: HardDrive,
 }
 
 /**
@@ -115,6 +140,20 @@ const CATEGORY_TONE: Record<string, string> = {
   // Something simply happened. Teal at lower weight; it is information, not a task.
   AppointmentCreated: "bg-primary/10 text-primary",
   AppointmentRescheduled: "bg-primary/10 text-primary",
+  // A request is a task for the admin; an answer is news for the secretary — a refusal reads red, like any undo.
+  StaffLeaveRequested: "bg-primary/10 text-primary",
+  StaffLeaveApproved: "bg-success-wash text-success",
+  StaffLeaveRejected: "bg-destructive-wash text-destructive",
+  StaffLeaveCancelled: "bg-muted text-muted-foreground",
+  // A task for her, not a failure: amber, like any « à faire ».
+  AttendanceDepartureMissing: "bg-warning-wash text-warning-ink",
+  // Something she is asked to do once: teal. Installed is news; never received failed; a block waits on the admin.
+  AttendanceSchemaToCreate: "bg-primary/10 text-primary",
+  AttendanceBorneInstalled: "bg-success-wash text-success",
+  AttendanceBorneNotReceived: "bg-destructive-wash text-destructive",
+  AttendanceSchemaBlocked: "bg-warning-wash text-warning-ink",
+  PhotoOriginalsCopyStale: "bg-warning-wash text-warning-ink",
+  StorageNearlyFull: "bg-warning-wash text-warning-ink",
 }
 
 function relativeTime(iso: string): string {

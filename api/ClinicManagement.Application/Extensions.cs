@@ -6,6 +6,7 @@ using ClinicManagement.Application.Common.Behaviors;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Services;
 using ClinicManagement.Application.Features.Dashboard.Readers;
+using ClinicManagement.Application.Features.Demo;
 
 namespace ClinicManagement.Application;
 
@@ -32,14 +33,24 @@ public static class Extensions
         // Here rather than in AddInfrastructure because it reads IHttpContextAccessor, exactly like ClinicContext
         // above; the console verbs need none of it, and they resolve ProcessAuditActorProvider instead.
         services.AddScoped<IPlatformSessionContext, PlatformSessionContext>();
+        // The console's news e-mails: the background job sends a recorded broadcast through it.
+        services.AddScoped<Features.Platform.IPlatformNewsDispatcher, Features.Platform.PlatformNewsDispatcher>();
         // Best-effort writer for the in-app staff notification feed (generated inline from command handlers).
         services.AddScoped<INotificationGenerator, NotificationGenerator>();
+        // demo-cabinet: which demo cabinet a visitor enters (read by the session mint and GET auth/mode).
+        services.AddScoped<DemoCabinetLocator>();
+        services.AddScoped<DemoCabinetRetirement>();
+        services.AddScoped<DemoCabinetPurge>();
         // The net « Annuler cet import » puts under itself before a bulk delete. Implemented in this layer, like
         // its neighbours, because it needs only Domain repositories plus IFileStorage.
         services.AddScoped<IClinicRecoveryPointService, ClinicRecoveryPointService>();
         // AC-P4.10 — draws an act's material list out of stock when its fiche is saved. Scoped and called
         // post-commit from the dental-record handlers, like the notification generator beside it.
         services.AddScoped<IStockConsumptionService, StockConsumptionService>();
+        // pointage-obligatoire: the facts behind « Pointez votre arrivée », read by the 423 gate and the lock screen.
+        services.AddScoped<Features.Team.AttendanceLockEvaluator>();
+        // The pointage's setup rows (« créez votre schéma », borne installée / non reçue, schéma bloqué), post-commit.
+        services.AddScoped<Features.Team.AttendanceNotifier>();
         // Fire-and-forget, connectivity-gated Google Calendar sync for appointment create/update.
         services.AddScoped<IAppointmentGoogleSyncDispatcher, AppointmentGoogleSyncDispatcher>();
         services.AddScoped<Features.Relay.IRelayReturnAftermath, Features.Relay.RelayReturnAftermath>();

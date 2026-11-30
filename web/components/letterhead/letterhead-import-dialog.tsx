@@ -23,6 +23,8 @@ import { PatientFilePdfPreview } from "@/components/patient-file-pdf-preview"
 import { clinicsApi, type ClinicLetterheadDto, type LetterheadBands } from "@/lib/api/clinics"
 import { useConflict } from "@/lib/hooks/use-conflict"
 import { useUploadPolicy } from "@/lib/hooks/use-upload-policy"
+import { useDemo } from "@/lib/demo/demo-context"
+import { refuseInDemo } from "@/lib/demo/refuse-in-demo"
 import { getErrorMessage } from "@/lib/errors"
 import { downloadBlob } from "@/lib/download"
 import { ACCEPTED_SOURCES, SHARP_SOURCE_WIDTH_PX, loadPageImage } from "@/lib/letterhead/page-image"
@@ -56,6 +58,7 @@ interface LetterheadImportDialogProps {
 export function LetterheadImportDialog({ open, onOpenChange, version, onSaved }: LetterheadImportDialogProps) {
   const policy = useUploadPolicy("letterhead-band")
   const conflict = useConflict()
+  const { isDemo } = useDemo()
   const inputId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -105,6 +108,7 @@ export function LetterheadImportDialog({ open, onOpenChange, version, onSaved }:
 
   const pickFile = useCallback(async (file: File | undefined) => {
     if (!file) return
+    if (refuseInDemo(isDemo, conflict.setError)) return
     conflict.setError(null)
     setBusy("reading")
     try {
@@ -126,7 +130,7 @@ export function LetterheadImportDialog({ open, onOpenChange, version, onSaved }:
       setBusy(null)
       if (inputRef.current) inputRef.current.value = ""
     }
-  }, [conflict])
+  }, [conflict, isDemo])
 
   const showPreview = useCallback(async () => {
     if (!page) return
@@ -182,6 +186,7 @@ export function LetterheadImportDialog({ open, onOpenChange, version, onSaved }:
       <DialogContent
         mobile="sheet"
         className="md:max-w-3xl"
+        data-guide="letterhead-dialog"
         // A page already cut is a few gestures of work; an outside tap must not throw it away.
         onInteractOutside={(event) => { if (page) event.preventDefault() }}
       >
@@ -199,6 +204,7 @@ export function LetterheadImportDialog({ open, onOpenChange, version, onSaved }:
           {step === "file" && (
             <label
               htmlFor={inputId}
+              data-guide="letterhead-file"
               className={cn(
                 "flex min-h-56 cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed",
                 "border-border bg-muted/30 p-6 text-center transition-colors hover:border-primary/50 hover:bg-primary/5",

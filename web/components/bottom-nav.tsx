@@ -1,4 +1,5 @@
 "use client"
+import { runsTheClinic } from "@/lib/auth/can"
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -9,6 +10,7 @@ import { baseSections, isNavItemVisible, type NavItem } from "@/lib/nav"
 import { useMoneyVisibility } from "@/lib/money-visibility/money-visibility-context"
 import { useSession } from "@/lib/auth/session"
 import { StaffChatBarTab } from "@/components/staff-chat/staff-chat-launcher"
+import { useNewsBadge } from "@/lib/hooks/use-news-badge"
 
 /**
  * The phone's primary navigation (AC-7).
@@ -28,17 +30,19 @@ import { StaffChatBarTab } from "@/components/staff-chat/staff-chat-launcher"
  * Four destinations, read from the same source the rail and the drawer read (`lib/nav.ts`) — a hand-written
  * second list is how the bar ends up missing a screen someone added to the rail.
  *
- * The dashboard, the closure worklist, the agenda and the patient list are what a clinic opens all day.
+ * The salle d'attente, the closure worklist, the agenda and the patient list are what a clinic opens all day.
+ * « Salle d'attente » took the dashboard's tab (`salle-attente`): it is the screen a day at the desk runs on, the
+ * dashboard is a secretary-hidden summary, and « Accueil » stays one tap behind « Plus ».
  *
- * ⚠️ « Liste d'attente » was a tab and « À clôturer » is, deliberately. The waiting room is a walk-in screen a
- * practice consults occasionally, while every finished séance has to pass through « À clôturer » — it is the
+ * ⚠️ « Liste d'attente » (the slot waitlist, not the salle d'attente) was a tab and « À clôturer » is,
+ * deliberately. The waitlist is a screen a practice consults occasionally, while every finished séance has to pass through « À clôturer » — it is the
  * one worklist the clinic works down daily, and the phone is where a dentist leaving the chair has it in hand.
  * The waiting list is one tap behind « Plus », where it was already reachable.
  *
  * ⚠️ The ORDER is the design, not the order of `lib/nav.ts`: « Rendez-vous » is third of five, i.e. dead centre
  * of the bar and therefore the easiest point on the screen for either thumb. It is what a phone opens all day.
  */
-const BAR_HREFS = ["/", "/a-cloturer", "/appointments", "/patients"] as const
+const BAR_HREFS = ["/salle-attente", "/a-cloturer", "/appointments", "/patients"] as const
 
 /**
  * The one destination drawn as a filled disc rather than a tinted glyph.
@@ -59,7 +63,7 @@ const barItems: NavItem[] = BAR_HREFS.map((href) => {
 
 /** Short labels — « Tableau de bord » does not fit a fifth of a 390px screen. */
 const SHORT_LABEL: Record<string, string> = {
-  "/": "Accueil",
+  "/salle-attente": "Attente",
   "/appointments": "Agenda",
   "/a-cloturer": "À clôturer",
   "/patients": "Patients",
@@ -68,7 +72,7 @@ const SHORT_LABEL: Record<string, string> = {
 export function BottomNav() {
   const pathname = usePathname()
   /*
-   * I3: a secretary's bar drops « Accueil ».
+   * I3: a secretary's bar dropped « Accueil » — moot since « Salle d'attente » took that tab, kept for the rule.
    *
    * `GET /api/dashboard` is `AdminOrDoctor` since I1, so for reception that first tab was a permanent 403 — and
    * on a phone it is the *leftmost, thumb-nearest* control on every screen, which makes it the most-tapped dead
@@ -81,6 +85,8 @@ export function BottomNav() {
   const { user } = useSession()
   const { moneyHidden } = useMoneyVisibility()
   const items = barItems.filter((item) => isNavItemVisible(item.href, user?.role, moneyHidden))
+  // « Nouveautés » lives in the drawer, so « Plus » is where a phone learns there is something new to read.
+  const { unread: unreadNews } = useNewsBadge(runsTheClinic(user?.role))
   // Reuses the drawer's own state — no third piece of sidebar state, so AC-P3.18 still holds: nothing a phone
   // session does can overwrite the persisted desktop rail preference.
   const { setMobileOpen } = useSidebar()
@@ -143,13 +149,22 @@ export function BottomNav() {
       <button
         type="button"
         onClick={() => setMobileOpen(true)}
-        aria-label="Ouvrir la navigation"
+        aria-label={
+          unreadNews > 0
+            ? `Ouvrir la navigation — ${unreadNews} nouveauté${unreadNews > 1 ? "s" : ""} non lue${unreadNews > 1 ? "s" : ""}`
+            : "Ouvrir la navigation"
+        }
         className={cn(
           "flex flex-1 flex-col items-center justify-center gap-0.5 text-2xs font-medium text-muted-foreground",
           "h-[var(--bottom-bar-h)] transition-colors"
         )}
       >
-        <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+        <span className="relative">
+          <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+          {unreadNews > 0 && (
+            <span aria-hidden="true" className="absolute -end-1 -top-0.5 size-2 rounded-full bg-primary ring-2 ring-card" />
+          )}
+        </span>
         <span className="leading-none">Plus</span>
       </button>
     </nav>

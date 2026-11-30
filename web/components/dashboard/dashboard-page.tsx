@@ -31,6 +31,12 @@ import { KpiCard } from "@/components/dashboard/kpi-card"
 import { KpiGrid } from "@/components/dashboard/kpi-grid"
 import { DashboardSection } from "@/components/dashboard/dashboard-section"
 import { DashboardCustomizer } from "@/components/dashboard/dashboard-customizer"
+import { GettingStartedBlock } from "@/components/dashboard/getting-started-card"
+import { PendingLeaveBlock, TeamTodayBlock } from "@/components/dashboard/team-today-block"
+import { useUserStatus } from "@/lib/hooks/use-user-status"
+import { useGuide } from "@/components/guide/guide-provider"
+import { SHOW_PREMIERS_PAS_EVENT, takeShowPremiersPasRequest } from "@/lib/getting-started-celebration"
+import { useGettingStarted } from "@/lib/hooks/use-getting-started"
 import { PeriodSelector } from "@/components/dashboard/period-selector"
 import { CollectedTrendChart } from "@/components/dashboard/collected-trend-chart"
 import {
@@ -47,11 +53,13 @@ import {
   KPI_DESCRIPTIONS,
   KPI_LABELS,
   PREVIOUS_PERIOD_LABELS,
+  ROLLING_PREVIOUS_PERIOD_LABELS,
   comparedToLabel,
   periodWindowLabel,
   SECTION_LABELS,
 } from "@/components/dashboard/dashboard-labels"
 import { useDashboard } from "@/lib/hooks/use-dashboard"
+import { useDemo } from "@/lib/demo/demo-context"
 import { useDashboardPreferences } from "@/lib/hooks/use-dashboard-preferences"
 import { useAppointments } from "@/lib/hooks/use-appointments"
 import { useAppointmentStatusMix } from "@/lib/hooks/use-appointment-status-mix"
@@ -71,6 +79,9 @@ import { buildDayPhrase } from "@/lib/dashboard/day-phrases"
 import { formatDT, todayLocalIso } from "@/lib/format"
 import type { DashboardPeriodKey, PeriodComparison } from "@/lib/api/types"
 import { useDoctors } from "@/lib/hooks/use-doctors"
+import { useDoctorsWorkingHours } from "@/lib/hooks/use-doctors-working-hours"
+import { useAppointmentHue } from "@/lib/agenda/appointment-hue"
+import type { AppointmentDto } from "@/lib/api/types"
 import { Label } from "@/components/ui/label"
 import { AppLoader } from "@/components/ui/app-loader"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -80,6 +91,16 @@ const PERIOD_PARAM = "period"
 /** Radix cannot hold an empty Select value, so « tous » is an explicit sentinel. */
 const ALL_DOCTORS = "all-doctors"
 const PERIODS: DashboardPeriodKey[] = ["Today", "Week", "Month"]
+
+/** A filtered day keeps the RDV naming nobody — they take every chair (the agenda's `includeUnassigned`). */
+function forDentist(appointments: AppointmentDto[], doctorId: string | undefined): AppointmentDto[] {
+  return doctorId ? appointments.filter((a) => !a.doctorId || a.doctorId === doctorId) : appointments
+}
+
+/** « Premiers pas » left out of « Personnaliser » whenever the card does not apply to this reader. */
+const GETTING_STARTED_OMITTED: readonly DashboardBlockKey[] = ["gettingStarted"]
+/** « Équipe aujourd'hui » left out unless an admin reads a cabinet with the pointage or the congés on. */
+const TEAM_TODAY_OMITTED: readonly DashboardBlockKey[] = ["teamToday"]
 
 /** How often the day zones re-read the clock. A minute is the finest unit anything here displays. */
 const CLOCK_TICK_MS = 60_000
@@ -118,7 +139,8 @@ export function DashboardPage() {
   const redirectToAgenda = hidesClinicWideMoney(user?.role)
 
   useEffect(() => {
-    if (redirectToAgenda) router.replace("/appointments")
+    // Reception lands on the salle d'attente (`salle-attente`): who is here and who is next is the desk's first question.
+    if (redirectToAgenda) router.replace("/salle-attente")
   }, [redirectToAgenda, router])
 
   // Nothing is rendered while the session resolves or while the redirect is in flight: a flash of the dashboard
@@ -180,6 +202,35 @@ function DashboardContent() {
     useDashboardPreferences()
   const { moneyShown } = useMoneyVisibility()
 
+  // « Premiers pas » (guided-first-days B): the administrator, a new cabinet's first 30 days.
+  const { user } = useSession()
+  const isAdmin = user?.role === "admin"
+  const gettingStarted = useGettingStarted(isAdmin)
+  const gettingStartedApplies = isAdmin && gettingStarted.data?.visible === true
+  const { data: userStatus } = useUserStatus()
+  const attendanceOn = userStatus?.clinic?.attendanceEnabled === true
+  const teamTodayApplies = isAdmin && (attendanceOn || userStatus?.clinic?.leaveRequestsEnabled === true)
+  const omittedBlocks = useMemo(
+    () => [
+      ...(gettingStartedApplies ? [] : GETTING_STARTED_OMITTED),
+      ...(teamTodayApplies ? [] : TEAM_TODAY_OMITTED),
+    ],
+    [gettingStartedApplies, teamTodayApplies],
+  )
+
+  // « Aide » → « Premiers pas »: the card comes back if it was hidden, and the guided tour resumes on its next step.
+  const { continueTour } = useGuide()
+  const showPremiersPas = useCallback(() => {
+    if (!isVisible("gettingStarted")) toggle("gettingStarted")
+    continueTour()
+  }, [isVisible, toggle, continueTour])
+  useEffect(() => {
+    if (!isAdmin || prefsLoading) return
+    if (takeShowPremiersPasRequest()) showPremiersPas()
+    window.addEventListener(SHOW_PREMIERS_PAS_EVENT, showPremiersPas)
+    return () => window.removeEventListener(SHOW_PREMIERS_PAS_EVENT, showPremiersPas)
+  }, [isAdmin, prefsLoading, showPremiersPas])
+
   /*
    * Today's appointments, fetched ONCE for the whole day board.
    *
@@ -212,9 +263,35 @@ function DashboardContent() {
     return () => window.clearInterval(id)
   }, [])
 
+  /*
+   * Cabinet de groupe (2+ active dentists, round 2 B4). The day board follows the « Praticien » filter — the same
+   * state as « L'argent »'s — and, unfiltered, has one chair per dentist, each open on their own hours. One dentist:
+   * none of this applies and the board is built exactly as before.
+   */
+  const hue = useAppointmentHue()
+  const groupPractice = doctors.length >= 2
+  const dayDoctorId = groupPractice && moneyDoctorId !== ALL_DOCTORS ? moneyDoctorId : undefined
+  const activeDentistIds = useMemo(
+    () => (groupPractice ? doctors.map((d) => d.id).filter((id): id is string => Boolean(id)) : []),
+    [groupPractice, doctors],
+  )
+  const dentistHours = useDoctorsWorkingHours(activeDentistIds)
+  const dayAppointments = useMemo(() => forDentist(appointments, dayDoctorId), [appointments, dayDoctorId])
+  const dayHours = (dayDoctorId ? dentistHours.get(dayDoctorId) : null) ?? clinic?.workingHours
+
   const summary = useMemo(
-    () => buildDaySummary(appointments, clinic?.workingHours, now ?? today),
-    [appointments, clinic?.workingHours, now, today],
+    () =>
+      buildDaySummary(dayAppointments, dayHours, now ?? today, {
+        hueOf: hue.hueOf,
+        doctorId: dayDoctorId,
+        dentists:
+          groupPractice && !dayDoctorId
+            ? doctors
+                .filter((d): d is typeof d & { id: string } => Boolean(d.id))
+                .map((d) => ({ id: d.id, name: d.name, workingHours: dentistHours.get(d.id) ?? null }))
+            : undefined,
+      }),
+    [dayAppointments, dayHours, now, today, hue, dayDoctorId, groupPractice, doctors, dentistHours],
   )
 
   /*
@@ -248,9 +325,9 @@ function DashboardContent() {
   const nextDayPreview = useMemo(
     () =>
       nextOpenDay
-        ? buildDayPreview(nextDayAppointments, clinic?.workingHours, nextOpenDay, now ?? today)
+        ? buildDayPreview(forDentist(nextDayAppointments, dayDoctorId), clinic?.workingHours, nextOpenDay, now ?? today)
         : null,
-    [nextDayAppointments, clinic?.workingHours, nextOpenDay, now, today],
+    [nextDayAppointments, dayDoctorId, clinic?.workingHours, nextOpenDay, now, today],
   )
 
   /*
@@ -316,7 +393,10 @@ function DashboardContent() {
     return label.charAt(0).toUpperCase() + label.slice(1)
   }, [now])
 
-  const previousLabel = PREVIOUS_PERIOD_LABELS[period]
+  // The public demo reads the last 7 / 30 days; the server says so, and the demo flag covers the first load.
+  const { isDemo } = useDemo()
+  const rolling = data?.period?.rolling ?? isDemo === true
+  const previousLabel = (rolling ? ROLLING_PREVIOUS_PERIOD_LABELS : PREVIOUS_PERIOD_LABELS)[period]
   // The bounds the SERVER used. Links are built from these, never from a client-side recomputation — otherwise a
   // card could count one window and open another.
   const bounds = data?.period
@@ -345,6 +425,7 @@ function DashboardContent() {
         href={link(key)}
         loading={loading}
         previousPeriodLabel={previousLabel}
+        quietFalls={isDemo === true}
         {...extras}
       />
     ) : null
@@ -424,7 +505,7 @@ function DashboardContent() {
                 },
               ]
             : []),
-          { key: "waitingList", count: data.alerts.waitingList, label: "en salle d’attente", tone: "live" as const },
+          { key: "waitingList", count: data.alerts.waitingList, label: "en liste d’attente", tone: "live" as const },
           { key: "draftPlans", count: data.alerts.draftPlans, label: "devis en attente", tone: "calm" as const },
           {
             key: "overdueLabOrders",
@@ -462,6 +543,18 @@ function DashboardContent() {
 
   const dayReady = now !== null && !dayLoading
 
+  const customizer = (
+    <DashboardCustomizer
+      hidden={hidden}
+      onToggle={toggle}
+      onResetToDefaults={resetToDefaults}
+      onShowAll={showAll}
+      saving={saving}
+      disabled={prefsLoading}
+      omitKeys={omittedBlocks}
+    />
+  )
+
   return (
     <ClinicGuard>
       <AppShell contentClassName="space-y-8">
@@ -477,15 +570,44 @@ function DashboardContent() {
         */}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <DayGreeting phrase={phrase} dayLabel={dayLabel} loading={!dayReady} />
-          <DashboardCustomizer
-            hidden={hidden}
-            onToggle={toggle}
-            onResetToDefaults={resetToDefaults}
-            onShowAll={showAll}
-            saving={saving}
-            disabled={prefsLoading}
-          />
+          {groupPractice ? (
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              {/* The day's filter, at the top of the day it narrows — the same state as « L'argent »'s. */}
+              <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+                <Label htmlFor="day-doctor" className="shrink-0 text-xs font-medium text-muted-foreground">
+                  Praticien
+                </Label>
+                <Select value={moneyDoctorId} onValueChange={setMoneyDoctorId}>
+                  <SelectTrigger id="day-doctor" className="h-9 min-w-0 flex-1 md:text-sm sm:w-56 sm:flex-none">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_DOCTORS}>Tout le cabinet</SelectItem>
+                    {allDoctors
+                      .filter((d) => d.id)
+                      .map((d) => (
+                        <SelectItem key={d.id} value={d.id as string}>
+                          {d.isActive === false ? `${d.name} (retiré)` : d.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {customizer}
+            </div>
+          ) : (
+            customizer
+          )}
         </div>
+
+        {isAdmin && !prefsLoading && (
+          <GettingStartedBlock
+            data={gettingStarted.data}
+            shown={isVisible("gettingStarted")}
+            onToggle={() => toggle("gettingStarted")}
+            onReload={gettingStarted.reload}
+          />
+        )}
 
         {/* A failed read of today never renders as an empty day — that is « aucun rendez-vous », a different and
             confidently wrong fact. The list below carries the retry. */}
@@ -524,6 +646,8 @@ function DashboardContent() {
             />
           </DashboardSection>
         )}
+
+        {teamTodayApplies && !prefsLoading && isVisible("teamToday") && (attendanceOn ? <TeamTodayBlock /> : <PendingLeaveBlock />)}
 
         {/*
           ZONE 6 — la prochaine journée ouvrée.
@@ -564,7 +688,7 @@ function DashboardContent() {
         <DashboardSection
           title={SECTION_LABELS.period}
           hint={bounds ? periodWindowLabel(bounds) : undefined}
-          control={<PeriodSelector value={period} onChange={changePeriod} disabled={loading} />}
+          control={<PeriodSelector value={period} onChange={changePeriod} disabled={loading} rolling={rolling} />}
           error={error}
           onRetry={refetch}
           // The one rule on the page: above it is today, below it is a period. `space-y-8` alone does not say that.
@@ -578,7 +702,7 @@ function DashboardContent() {
             isVisible("appointmentTrend")) && (
           <DashboardSection
             title={SECTION_LABELS.activity}
-            hint={comparedToLabel(period)}
+            hint={comparedToLabel(period, rolling)}
             refetching={refetching}
           >
             {/*
@@ -650,6 +774,7 @@ function DashboardContent() {
                     customFrom={customRange?.from}
                     customTo={customRange?.to}
                     onRetry={refetchStatusMix}
+                    quietFalls={isDemo === true}
                   />
                 )}
                 {isVisible("appointmentTrend") && (
@@ -665,13 +790,13 @@ function DashboardContent() {
         {!error && moneyShown && (hasVisible("money", "figure") || isVisible("trend")) && (
           <DashboardSection
             title={SECTION_LABELS.money}
-            hint={comparedToLabel(period)}
+            hint={comparedToLabel(period, rolling)}
             refetching={refetching}
             control={
               /*
-               * L9 — the practitioner filter narrows this section only. « RDV honorés » and « Prothèses en retard »
-               * are the practice's operational state, and a filter at page level would look like it applied to them.
-               * In the header it is unmistakably this card's.
+               * L9 — the practitioner filter narrows this section and, at 2+ dentists, the day board (its twin
+               * select sits at the top of the day). « RDV honorés » and « Prothèses en retard » are the practice's
+               * operational state and do not follow it.
                */
               allDoctors.length > 1 ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -701,10 +826,10 @@ function DashboardContent() {
             <div className="space-y-3">
               {data?.money?.clinicWideOutgoings && (
                 <p role="note" className="rounded-md bg-warning-wash p-2.5 text-xs text-warning-ink">
-                  Filtré par praticien&nbsp;: «&nbsp;Encaissé&nbsp;» ne compte que les paiements de factures
-                  {data.money.collectedInvoicesOnly ? " (hors échéances de devis)" : ""}, et
-                  «&nbsp;Dépenses&nbsp;» et «&nbsp;Net&nbsp;» restent ceux de tout le cabinet — une dépense
-                  n&apos;appartient à aucun praticien.
+                  Filtré par praticien&nbsp;: «&nbsp;Encaissé&nbsp;» et «&nbsp;Remboursements&nbsp;» ne comptent
+                  que ses factures{data.money.collectedInvoicesOnly ? " (hors échéances de devis)" : ""}, et
+                  «&nbsp;Dépenses&nbsp;», déduites du «&nbsp;Net&nbsp;», restent celles de tout le cabinet — une
+                  dépense n&apos;appartient à aucun praticien.
                 </p>
               )}
               {/*

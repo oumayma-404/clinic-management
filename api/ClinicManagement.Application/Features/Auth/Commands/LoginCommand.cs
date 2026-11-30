@@ -43,6 +43,13 @@ public class LoginCommand : IRequest<Result<LoginResultDto>>
     /// it. Free text, capped, and never a credential — see <c>SessionFamily.DeviceLabel</c>.
     /// </summary>
     public string? DeviceLabel { get; set; }
+
+    /// <summary>
+    /// Where the sign-in comes from (<c>web/lib/shell.ts</c>'s <c>appSurface()</c>). The first sign-in from the phone
+    /// app is recorded on the account — the « Votre téléphone » step of « Premiers pas » reads it. Free text from the
+    /// client; anything but a phone surface records nothing.
+    /// </summary>
+    public string? ClientSurface { get; set; }
 }
 
 public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginResultDto>>
@@ -51,8 +58,9 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
     // `ClinicAuthRefusals` along with its code, so the sentence and the thing a client branches on cannot
     // drift apart. It also stops being the one English string on this path.
 
-    // Same wording for both lockout tiers: the caller must not learn which brake stopped them.
-    private const string LockedOutError =
+    // Same wording for both lockout tiers: the caller must not learn which brake stopped them. Public for the one other
+    // password check that counts on the same lockout (replacing a schéma de pointage).
+    public const string LockedOutError =
         "Ce compte est temporairement bloqué après plusieurs tentatives de connexion échouées. Veuillez réessayer plus tard.";
 
     private readonly IUserRepository _userRepository;
@@ -107,7 +115,7 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
     private bool SecondFactorApplies(Domain.Entities.User user) =>
         user.IsTotpEnrolled
         || user.TotpReenrolmentRequired
-        || (_secondFactorPolicy.RequiresAdminSecondFactor && user.IsAdmin());
+        || (_secondFactorPolicy.RequiresAdminSecondFactor && user.RunsTheClinic());
 
     private static Result<LoginResultDto> Refuse(string code) =>
         Result<LoginResultDto>.Failure(ClinicAuthRefusals.MessageFor(code)!, code);
@@ -177,7 +185,7 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
 
             // clinic-pc-copy AC-8.1: a retired PC de secours opens for the cabinet's administrators only — they are
             // the ones who decide what happens to the copy on it. After the password, for the oracle reason below.
-            if (_relayLocal.IsRetired && !user.IsAdmin())
+            if (_relayLocal.IsRetired && !user.RunsTheClinic())
             {
                 return Refuse(ClinicAuthRefusals.RetiredRelayAdminsOnly);
             }
@@ -251,6 +259,8 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
              */
             _auditActor.AuthenticatedAs(user.Id, user.Email);
             user.RecordSuccessfulLogin();
+            // Rides the one save below; first time only, never overwritten.
+            user.RecordPhoneAppSignIn(request.ClientSurface);
 
             // ── The durable session credential, and the chain it belongs to ───────────────────────────────
             //

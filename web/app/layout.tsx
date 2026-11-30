@@ -2,6 +2,7 @@ import type React from "react"
 import type { Metadata, Viewport } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
 import { LocalSessionProvider } from "@/lib/auth/session"
+import { DemoProvider } from "@/lib/demo/demo-context"
 import { ConnectivityProvider } from "@/lib/connectivity/connectivity"
 import { SubscriptionProvider } from "@/lib/subscription/subscription-context"
 import { MoneyVisibilityProvider } from "@/lib/money-visibility/money-visibility-context"
@@ -9,6 +10,9 @@ import { ClinicRealtimeProvider } from "@/lib/realtime/clinic-realtime-provider"
 import { QueryProvider } from "@/lib/query/query-provider"
 import { SidebarProvider } from "@/contexts/sidebar-context"
 import { StaffChatProvider } from "@/components/staff-chat/staff-chat-provider"
+import { ShellCameraBridge } from "@/components/photo-import/shell-camera-bridge"
+import { ClockStatusProvider } from "@/components/team/clock-in-gate"
+import { GuideProvider } from "@/components/guide/guide-provider"
 import { AppToaster } from "@/components/app-toaster"
 import { ClientVersionGate } from "@/components/client-version-gate"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -117,6 +121,8 @@ export default function RootLayout({
         {/* Outermost inside <body> (AC-38) so the theme class is settled before anything reads a colour —
             including the toaster, which follows `resolvedTheme`. */}
         <ThemeProvider>
+          {/* demo-cabinet: above the session, since the demo's entry screen is read before anyone is signed in. */}
+          <DemoProvider>
           <SessionProvider>
             {/* The tab's query cache, emptied when the user changes — above the connection, which invalidates it. */}
             <QueryProvider>
@@ -132,7 +138,18 @@ export default function RootLayout({
                   <MoneyVisibilityProvider>
                     <ConnectivityProvider>
                       <SidebarProvider>
-                        <StaffChatProvider>{children}</StaffChatProvider>
+                        {/* pointage-obligatoire: « Pointez votre arrivée » over every signed-in screen, and the status
+                            « Se déconnecter » reads. Inside realtime, which lifts it on her punch; above the chat,
+                            whose notices stand down while it covers the screen. */}
+                        <ClockStatusProvider>
+                          <StaffChatProvider>
+                            {/* camera-photo-import: the Windows app's camera link — renders nothing, and does
+                                nothing outside the Windows app 1.8. */}
+                            <ShellCameraBridge />
+                            {/* « Me guider »: above every page, so a guide survives the page changes it asks for. */}
+                            <GuideProvider>{children}</GuideProvider>
+                          </StaffChatProvider>
+                        </ClockStatusProvider>
                       </SidebarProvider>
                     </ConnectivityProvider>
                   </MoneyVisibilityProvider>
@@ -140,6 +157,7 @@ export default function RootLayout({
               </ClinicRealtimeProvider>
             </QueryProvider>
           </SessionProvider>
+          </DemoProvider>
           {/* Anchors bottom-centre and caps at 3 on a coarse pointer, clearing the bottom bar (AC-9). The
               rationale, and the toast duration, live in the component. */}
           <AppToaster />

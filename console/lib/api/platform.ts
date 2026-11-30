@@ -25,6 +25,8 @@ export interface PlatformClinicRow {
    * treats — see `PlatformReadShape` on why the `admin` prefix is what keeps that reviewable.
    */
   adminEmail: string | null;
+  /** The cabinet's own number, typed at sign-up — the admin account itself has no phone. */
+  clinicPhone: string | null;
   plan: string | null;
   planLabel: string | null;
   /**
@@ -70,6 +72,13 @@ export interface PlatformClinicRow {
   relayState: string;
   /** « Prêt », « Éteint depuis 08:12 », « Copie arrêtée depuis … ». Never names the PC itself. */
   relayLabel: string;
+  /**
+   * The hosted bytes this cabinet stores and the ceiling in force (`features/camera-photo-import`, phase 3). The ceiling
+   * is the cabinet's own when `storageQuotaIsCustom`, else the deployment's; 0 where nothing is enforced.
+   */
+  storageUsedBytes: number;
+  storageQuotaBytes: number;
+  storageQuotaIsCustom: boolean;
 }
 
 export interface PlatformClinicPage {
@@ -116,6 +125,10 @@ export interface PlatformSummary {
    * what a practice earns. There is nothing to sum here and nothing to confuse this with.
    */
   vendorCollectedThisMonthDt: number;
+  /** Every hosted byte of the deployment (phase 3) — each is stored twice, once more by the backup. */
+  hostedBytesTotal: number;
+  /** The server disk's size as the operator declared it, or null: no warning is invented without it. */
+  serverDiskBytes: number | null;
 }
 
 /** What the screen may narrow the portfolio by. Mirrors the query string the API accepts. */
@@ -587,6 +600,27 @@ export interface PlatformPasswordReset {
   resetAt: string;
 }
 
+export interface PlatformStorageQuotaChanged {
+  clinicId: string;
+  storageUsedBytes: number;
+  storageQuotaBytes: number;
+  storageQuotaIsCustom: boolean;
+}
+
+/** A cabinet's ceiling, or the default again with `quotaBytes: null`. A motif is mandatory and journaled. */
+export async function setStorageQuota(
+  token: string,
+  clinicId: string,
+  quotaBytes: number | null,
+  reason: string,
+): Promise<PlatformStorageQuotaChanged> {
+  return consoleFetch<PlatformStorageQuotaChanged>(`/platform/clinics/${clinicId}/storage-quota`, {
+    method: "PUT",
+    token,
+    body: { quotaBytes, reason },
+  });
+}
+
 export async function fetchClinicDetail(token: string, clinicId: string): Promise<PlatformClinicDetail> {
   return consoleFetch<PlatformClinicDetail>(`/platform/clinics/${clinicId}`, { token });
 }
@@ -724,4 +758,133 @@ export async function deleteClinic(
     token,
     body,
   });
+}
+
+// ── « Retours » — what the cabinets' people told the vendor (`guided-first-days` E) ─────────────────────────
+
+/**
+ * One message from a cabinet's person to the vendor: the week-one card (`source: "semaine-1"`) or « Aide » →
+ * « Donner mon avis ou une idée » (`"aide"`). Written TO the vendor and never copied from a record — the form asks
+ * for no patient name. Labels are French, resolved server-side.
+ *
+ * ⚠️ `contactEmail` is present only when the person ticked « APEXA peut me recontacter »; `null` is their answer,
+ * not a missing value.
+ */
+export interface PlatformFeedback {
+  feedbackId: string;
+  clinicId: string;
+  clinicName: string;
+  authorName: string;
+  authorRoleLabel: string;
+  kind: string;
+  kindLabel: string;
+  source: string;
+  helpRating: number | null;
+  easeRating: number | null;
+  likedAreas: string[];
+  hardAreas: string[];
+  /** « Autre : … » under each area group, in the person's own words. */
+  likedOther: string | null;
+  hardOther: string | null;
+  message: string | null;
+  fromScreen: string | null;
+  contactEmail: string | null;
+  createdAt: string;
+}
+
+export interface PlatformFeedbackPage {
+  items: PlatformFeedback[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+  hasPreviousPage: boolean;
+  hasNextPage: boolean;
+}
+
+/** The four kinds the form offers, in its order — the filter's chips. An unknown kind is ignored server-side. */
+export const FEEDBACK_KIND_FILTERS = [
+  { key: "idee", label: "Idées" },
+  { key: "probleme", label: "Problèmes" },
+  { key: "question", label: "Questions" },
+  { key: "avis", label: "Avis" },
+] as const;
+
+export interface FeedbackQuery {
+  kind?: string;
+  page?: number;
+}
+
+export function feedbackSearchParams(query: FeedbackQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  if (query.kind) params.set("kind", query.kind);
+  if (query.page && query.page > 1) params.set("page", String(query.page));
+  return params;
+}
+
+export async function fetchFeedback(token: string, query: FeedbackQuery): Promise<PlatformFeedbackPage> {
+  const suffix = feedbackSearchParams(query).toString();
+  return consoleFetch<PlatformFeedbackPage>(`/platform/feedback${suffix ? `?${suffix}` : ""}`, { token });
+}
+
+// ── News e-mails (`console-news-broadcast`) ──────────────────────────────────────────────────────────────────
+
+/**
+ * One row of the news form: an emoji and one line of text, plus its optional guide — a description and up to five
+ * numbered steps (« Comment ça marche »). Blank steps are dropped server-side.
+ */
+export interface PlatformNewsItem {
+  emoji: string;
+  text: string;
+  description: string;
+  steps: string[];
+}
+
+/** One address « Envoyer » would reach. `adminName` is null when the account has none. */
+export interface PlatformNewsAudienceRecipient {
+  clinicName: string;
+  adminName: string | null;
+  adminEmail: string;
+}
+
+/** Who « Envoyer » would reach right now: the counts, and the very rows the send records. */
+export interface PlatformNewsAudience {
+  clinics: number;
+  recipients: number;
+  clinicsWithoutAdminEmail: number;
+  recipientList: PlatformNewsAudienceRecipient[];
+  /** Eligible cabinets with no admin address — they receive nothing. */
+  skippedClinics: string[];
+}
+
+/** One past send. `failedClinics` are cabinet names, never addresses. */
+export interface PlatformNewsBroadcast {
+  broadcastId: string;
+  subject: string;
+  sentAt: string;
+  sentByName: string;
+  clinics: number;
+  recipients: number;
+  sent: number;
+  failed: number;
+  inProgress: boolean;
+  /** Shown on the cabinets' « Nouveautés » page; « Masquer dans l'app » turns it off without touching the e-mails. */
+  visibleInApp: boolean;
+  failedClinics: string[];
+}
+
+export interface PlatformNewsQueued {
+  broadcastId: string;
+  clinics: number;
+  recipients: number;
+  alreadyQueued: boolean;
+  inProgress: boolean;
+}
+
+export async function fetchNewsAudience(token: string): Promise<PlatformNewsAudience> {
+  return consoleFetch<PlatformNewsAudience>("/platform/news/audience", { token });
+}
+
+export async function fetchNewsHistory(token: string): Promise<PlatformNewsBroadcast[]> {
+  return consoleFetch<PlatformNewsBroadcast[]>("/platform/news", { token });
 }

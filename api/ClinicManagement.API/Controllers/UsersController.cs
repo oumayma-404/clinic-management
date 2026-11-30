@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using ClinicManagement.API.Startup;
 using MediatR;
 using ClinicManagement.Application.DTOs;
 using ClinicManagement.Application.Features.Users.Queries;
@@ -17,7 +19,7 @@ namespace ClinicManagement.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Policy = AuthorizationPolicies.AdminOnly)]
+[Authorize(Policy = AuthorizationPolicies.AdminOrManager)]
 [AllowedWhileCloudFenced("FR-11 — an administrator's account changes stay on the cloud during a cut.")]
 public class UsersController : ApiControllerBase
 {
@@ -95,7 +97,8 @@ public class UsersController : ApiControllerBase
             Email = request.Email,
             FullName = request.FullName,
             Role = request.Role,
-            DoctorInfo = request.DoctorInfo
+            DoctorInfo = request.DoctorInfo,
+            ExistingDoctorId = request.ExistingDoctorId
         };
         var result = await _mediator.Send(command);
 
@@ -164,6 +167,28 @@ public class UsersController : ApiControllerBase
     }
 
     /// <summary>
+    /// « Renvoyer l'e-mail » (<c>guided-first-days</c> C): a new invitation link for a colleague who has never signed in;
+    /// the previous link stops working. Returns whether the e-mail left and the link (shown once). 404 where the
+    /// deployment invites nobody by link (a cabinet's own PC keeps the temporary password).
+    /// </summary>
+    [OnlineOnly("FR-5 — a password changes on the cloud only: it keeps signing people in during a cut (FR-11).")]
+    [HttpPost("{id}/invitation")]
+    [EnableRateLimiting(RateLimiting.OutboundEmailPolicy)]
+    [AllowsWithoutSubscription(
+        "reset-password's reason — a colleague who never chose her password cannot reach the reads, exports and PDFs "
+        + "an expired cabinet keeps by right, and a new invitation is the only way she gets one.")]
+    public async Task<IActionResult> ResendInvitation(string id)
+    {
+        if (!_deployment.InvitesStaffByLink)
+        {
+            return NotFound();
+        }
+
+        var result = await _mediator.Send(new ResendStaffInvitationCommand { UserId = id });
+        return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
+    }
+
+    /// <summary>
     /// Deactivate or reactivate a user (AC-5.3). Historical records are retained.
     /// </summary>
     [OnlineOnly("FR-5 — deactivating an account happens on the cloud only (FR-11).")]
@@ -192,6 +217,24 @@ public class UsersController : ApiControllerBase
     /// class-level policy; the handler re-checks the DB role, validates the value against the closed set, and
     /// refuses a self-demotion that would leave the clinic with no active admin.
     /// </summary>
+    /// <summary>
+    /// « Lier à un praticien » (cabinet-de-groupe US-3): an admin or doctor account with no practitioner record gets
+    /// one — an existing record of the roster, linked, or a new one. 204 on success.
+    /// </summary>
+    [OnlineOnly("FR-5 — an account's practitioner link changes on the cloud only: accounts stay on the cloud during a cut (FR-11).")]
+    [HttpPut("{id}/practitioner")]
+    public async Task<IActionResult> LinkPractitioner(string id, [FromBody] LinkUserPractitionerRequest request)
+    {
+        var result = await _mediator.Send(new LinkUserPractitionerCommand
+        {
+            TargetUserId = id,
+            ExistingDoctorId = request.ExistingDoctorId,
+            DoctorInfo = request.DoctorInfo,
+        });
+
+        return result.IsFailure ? HandleFailure(result) : NoContent();
+    }
+
     [OnlineOnly("FR-5 — a role changes on the cloud only: accounts stay on the cloud during a cut (FR-11).")]
     [HttpPut("{id}/role")]
     public async Task<ActionResult<ClinicUserDto>> SetRole(string id, [FromBody] SetUserRoleRequest request)

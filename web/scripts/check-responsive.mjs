@@ -1729,6 +1729,114 @@ check(
 );
 
 check(
+  "demo-refusal-one-owner",
+  "P1",
+  "Only the refusal primitives recognise the demo's « rien n'est enregistré »",
+  "On the public demo every save is refused with 403 `demo_read_only`. `lib/api/client.ts` replaces the message " +
+    "with one constant, and exactly two surfaces turn it into a neutral notice with « Créer mon cabinet »: " +
+    "`FormErrorBanner` inside a dialog and `showErrorToast` outside one. A screen testing for it itself is a " +
+    "second answer that drifts — and a primitive that stops testing for it puts a red error in front of every " +
+    "visitor, with no error anywhere. Both directions are held.",
+  () => {
+    const OWNERS = {
+      "lib/demo/demo-refusal.ts": /DEMO_READ_ONLY_MESSAGE\s*=/,
+      "lib/api/client.ts": /errorCode === ApiErrorCode\.DemoReadOnly[\s\S]{0,80}DEMO_READ_ONLY_MESSAGE/,
+      "lib/errors.ts": /isDemoRefusal\(message\)/,
+      "components/ui/form-error-banner.tsx": /isDemoRefusal\(text\)/,
+      "lib/demo/refuse-in-demo.ts": /showInForm\(DEMO_READ_ONLY_MESSAGE\)/,
+    };
+    const findings = [];
+    for (const file of tsx()) {
+      const name = rel(file);
+      const src = read(file);
+      const hit = src.search(/isDemoRefusal\(|DEMO_READ_ONLY_MESSAGE|["']demo_read_only["']|ApiErrorCode\.DemoReadOnly/);
+      if (hit >= 0 && !(name in OWNERS)) {
+        findings.push({ file: name, line: lineAt(src, hit), text: "recognises the demo refusal outside its primitives", full: "route it through FormErrorBanner or showErrorToast instead" });
+      }
+    }
+    for (const [name, pattern] of Object.entries(OWNERS)) {
+      const file = ALL_FILES.find((f) => rel(f) === name);
+      if (!file || !pattern.test(read(file))) {
+        findings.push({ file: name, text: "no longer recognises the demo refusal", full: `expected ${pattern}` });
+      }
+    }
+    return findings;
+  }
+);
+
+check(
+  "server-error-toast-has-one-owner",
+  "P1",
+  "A refused request's sentence reaches a toast through `showErrorToast`, never a hand-rolled `toast.error`",
+  "`showErrorToast` is where a refusal is recognised: the public demo's « rien n'est enregistré » becomes a " +
+    "neutral notice there, a network failure gains « Réessayer » there, and the 8-second duration lives there. " +
+    "`toast.error(err instanceof ApiError ? err.message : …)` bypasses all three — on the demo it paints the " +
+    "visitor's first save as a red error, with no error anywhere in the build.",
+  () => {
+    const HAND_ROLLED = /toast\.error\(\s*(?:\w+\s+instanceof\s+ApiError\s*\?\s*\w+\.message|\w+\.message\s*\|\||getErrorMessage\()/;
+    const findings = [];
+    for (const file of tsx()) {
+      if (rel(file) === "lib/errors.ts") continue;
+      const src = read(file);
+      const at = src.search(HAND_ROLLED);
+      if (at >= 0) {
+        findings.push({ file: rel(file), line: lineAt(src, at), text: "hand-rolled error toast of a server message", full: "use showErrorToast(err, fallback)" });
+      }
+    }
+    return findings;
+  }
+);
+
+check(
+  "demo-upload-guard",
+  "P1",
+  "Every file picker and drop zone refuses on the demo before reading the file (`refuseInDemo`)",
+  "The public demo saves nothing, so an upload must be refused the moment a file is picked or dropped (spec " +
+    "FR-4) — before a byte is read or a part sent. A picker that skips it reads a patient's radiograph into " +
+    "memory, uploads it in parts and only then meets the server's refusal. Derived: every source declaring a " +
+    "`type=\"file\"` input or reading `dataTransfer.files` must call `refuseInDemo(`.",
+  () => {
+    const findings = [];
+    for (const file of tsx()) {
+      const src = read(file);
+      const at = src.search(/type="file"|dataTransfer\.files/);
+      if (at >= 0 && !src.includes("refuseInDemo(")) {
+        findings.push({ file: rel(file), line: lineAt(src, at), text: "file input or drop zone with no demo guard", full: "call refuseInDemo(isDemo[, setError]) first in its handler" });
+      }
+    }
+    return findings;
+  }
+);
+
+check(
+  "demo-guard-reads-live-flag",
+  "P1",
+  "A memoized handler that refuses on the demo lists `isDemo` in its dependencies",
+  "`useDemo()` answers null until `GET /api/auth/mode` returns, and `refuseInDemo(null)` lets the action through. A " +
+    "`useCallback` that calls it without `isDemo` in its dependency array keeps that first null for good, so on the " +
+    "demo the file is read and the request sent — with every gate green. Derived: every `useCallback` / `useMemo` " +
+    "whose body calls `refuseInDemo(` or tests `isDemo` must name `isDemo` in its dependencies.",
+  () => {
+    const findings = [];
+    for (const file of tsx()) {
+      const src = read(file);
+      if (!src.includes("isDemo")) continue;
+      for (const m of src.matchAll(/use(?:Callback|Memo)\(/g)) {
+        const rest = src.slice(m.index);
+        const end = rest.search(/\n\s*\}?\s*,\s*\[[^\]]*\]\s*,?\s*\)/);
+        if (end < 0) continue;
+        const body = rest.slice(0, end);
+        const deps = rest.slice(end).match(/\[([^\]]*)\]/)?.[1] ?? "";
+        if (/refuseInDemo\(|\bisDemo\b/.test(body) && !/\bisDemo\b/.test(deps)) {
+          findings.push({ file: rel(file), line: lineAt(src, m.index), text: "memoized demo guard without isDemo in its dependencies", full: "add isDemo to the dependency array" });
+        }
+      }
+    }
+    return findings;
+  }
+);
+
+check(
   "webgl-context-is-given-back",
   "P1",
   "Every WebGL renderer this build creates is destroyed with `forceContextLoss`",
@@ -4489,6 +4597,246 @@ check(
         /\bhistory\.(?:replaceState|pushState)\s*\(/,
       ),
     );
+  },
+);
+
+check(
+  "guide-marks-exist",
+  "N54",
+  "Every `data-guide` mark a « Me guider » guide names is on a control, and every mark on a control is named by a guide",
+  "guided-first-days F: a guide finds its control by `data-guide` alone, polling the page. A mark renamed or " +
+    "dropped from a screen raises no error anywhere — the guide simply waits ten seconds and stops with « le guide " +
+    "s'est arrêté », on the one flow meant to help somebody who is already lost. The other direction is the same " +
+    "defect one step later: a mark no guide names is a leftover the next author will trust. And only the overlay " +
+    "may draw `data-guide-bubble`, which every dialog lets presses through (`ui/floating-notice.ts`).",
+  () => {
+    const guideFiles = ALL_FILES.filter(
+      (f) => /^lib\/guides\/[a-z-]+\.ts$/.test(rel(f)) && !/\/(types|index)\.ts$/.test(rel(f)),
+    );
+    if (guideFiles.length === 0) {
+      return [{ file: "lib/guides", line: 0, text: "no guide files", full: "no guide found — this check is blind; retarget it rather than deleting it" }];
+    }
+
+    const named = new Map(); // mark → guide file
+    const hits = [];
+    for (const f of guideFiles) {
+      const src = read(f);
+      if (!/\bsteps:\s*\[/.test(src)) {
+        hits.push({ file: rel(f), line: 0, text: "unparsable", full: "no `steps: [` — this check cannot read the guide" });
+        continue;
+      }
+      for (const m of src.matchAll(/\b(?:mark|scope|visible|emptyMark):\s*"([a-z0-9-]+)"/g)) named.set(m[1], rel(f));
+    }
+
+    const onControls = new Map(); // mark → first file:line
+    for (const f of tsx()) {
+      const name = rel(f);
+      if (name.startsWith("lib/guides/")) continue;
+      const lines = read(f).split(/\r?\n/);
+      const masked = commentMask(lines);
+      lines.forEach((line, i) => {
+        if (masked[i]) return;
+        for (const m of line.matchAll(/data-guide=(?:"([a-z0-9-]+)"|\{[^}]*?"([a-z0-9-]+)")/g)) {
+          const mark = m[1] ?? m[2];
+          if (!onControls.has(mark)) onControls.set(mark, { file: name, line: i + 1 });
+        }
+        if (/data-guide-bubble/.test(line) && !["components/guide/guide-overlay.tsx", "components/ui/floating-notice.ts"].includes(name)) {
+          hits.push({ file: name, line: i + 1, text: "data-guide-bubble", full: "only the guide overlay draws the bubble that dialogs let through" });
+        }
+      });
+    }
+    if (named.size === 0 || onControls.size === 0) {
+      hits.push({ file: "lib/guides", line: 0, text: "vacuous", full: `named ${named.size}, on controls ${onControls.size} — this check is reading nothing` });
+    }
+
+    for (const [mark, file] of named) {
+      if (!onControls.has(mark)) hits.push({ file, line: 0, text: mark, full: `\`${mark}\` is named by a guide and carried by no control — the guide would wait, then stop` });
+    }
+    for (const [mark, at] of onControls) {
+      if (!named.has(mark)) hits.push({ file: at.file, line: at.line, text: mark, full: `\`data-guide="${mark}"\` is named by no guide` });
+    }
+    return hits;
+  }
+);
+
+/** The camera import's one EXIF reader (`features/camera-photo-import`). */
+const EXIF_OWNER = "lib/photo-import/exif.ts";
+
+check(
+  "exif-has-one-owner",
+  "N55",
+  "A photo's EXIF is read by `lib/photo-import/exif.ts` alone",
+  "features/camera-photo-import: the capture key hashes `DateTimeOriginal` exactly as the reader returns it, so a " +
+    "second parser that trims, re-pads or re-orders it produces another key for the same shot — and the same card " +
+    "is filed twice with every gate green. Derived: any source naming the EXIF tags the reader owns (DateTimeOriginal " +
+    "0x9003, the Exif IFD pointer 0x8769) outside the owner is a second parser.",
+  () => {
+    const owner = ALL_FILES.find((f) => rel(f) === EXIF_OWNER);
+    if (!owner) return [{ file: EXIF_OWNER, line: 0, text: "missing", full: "the EXIF reader is gone — retarget this check" }];
+    const tags = /\b0x(?:9003|8769)\b/i;
+    const hits = [];
+    // Non-vacuity: the owner must still hold both tags, or this check guards a name and nothing else.
+    const own = read(owner);
+    if (!/0x9003/i.test(own) || !/0x8769/i.test(own)) {
+      hits.push({ file: EXIF_OWNER, line: 0, text: "tags gone", full: "the reader no longer names 0x9003 / 0x8769 — retarget this check" });
+    }
+    return hits.concat(scanLines(tsx().filter((f) => rel(f) !== EXIF_OWNER), tags));
+  }
+);
+
+/** The matcher's one set of thresholds. */
+const MATCH_OWNER = "lib/photo-import/match.ts";
+
+check(
+  "match-rules-have-one-owner",
+  "N56",
+  "The camera import's matching thresholds are declared in `MATCH_RULES` alone",
+  "features/camera-photo-import: « never sure and wrong » rests on a handful of minutes — the burst gap, the margins " +
+    "around a visit, the clock-offset search — and they are starting values to be tuned on a real day. A component " +
+    "that re-declares one (a 4-minute gap for its own grouping, a 15-minute margin for a hint) keeps the old value " +
+    "after the tuning and disagrees with the matcher on screen. Derived: every key of `MATCH_RULES` is read from " +
+    "the owner; a property of that name declared anywhere else fails.",
+  () => {
+    const owner = ALL_FILES.find((f) => rel(f) === MATCH_OWNER);
+    if (!owner) return [{ file: MATCH_OWNER, line: 0, text: "missing", full: "the matcher is gone — retarget this check" }];
+    const block = /export const MATCH_RULES = \{([\s\S]*?)\n\} as const/.exec(read(owner));
+    const keys = block ? [...block[1].matchAll(/^\s+([a-zA-Z]+):/gm)].map((m) => m[1]) : [];
+    if (keys.length < 5) {
+      return [{ file: MATCH_OWNER, line: 0, text: "unparsable", full: `found ${keys.length} MATCH_RULES keys — this check cannot read the owner` }];
+    }
+    const declared = new RegExp(`\\b(?:${keys.join("|")})\\s*:`);
+    return scanLines(tsx().filter((f) => rel(f) !== MATCH_OWNER), declared);
+  }
+);
+
+check(
+  "fiche-door-has-one-composer",
+  "N57",
+  "The link that opens a visit's fiche de soins is built in one place (`lib/visits/fiche-door.ts`)",
+  "`seance-au-fauteuil`: the fiche is written while the patient is in the chair, so the agenda, the RDV window, " +
+    "« Au fauteuil », the patient's « Rendez-vous » tab and a treatment's séances all offer it — and the patient page " +
+    "opens the visit's EXISTING fiche when the link names its visit. Nine places used to compose `?addRecord=1` by " +
+    "hand, each with its own idea of encoding and of when the door opens. `ficheHref` is the one composer and " +
+    "`canRecordFiche` the one gate; a tenth composer is how a door starts creating a second fiche for a visit.",
+  () => {
+    const OWNER = "lib/visits/fiche-door.ts";
+    if (!ALL_FILES.some((f) => rel(f) === OWNER)) {
+      return [{ file: OWNER, text: "missing — the one composer this check protects is gone; retarget or retire the check" }];
+    }
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (scanLines([owner], /addRecord=1/).length === 0) {
+      return [{ file: OWNER, text: "no longer composes `addRecord=1` — this check is blind, fix it" }];
+    }
+    return scanLines(tsx().filter((f) => rel(f) !== OWNER), /addRecord=1/);
+  },
+);
+
+check(
+  "pdf-print-has-one-way",
+  "N58",
+  "A PDF reaches a printer through `lib/print.ts` and nowhere else",
+  "The ordonnance and note windows printed their VISIBLE frame — clickable before its PDF had painted, which printed " +
+    "a blank page — while `lib/print.ts` already printed the bytes from its own off-screen frame, waiting for it to " +
+    "load, and handed the file to the system viewer on a finger. Two ways to print one PDF is how one of them keeps " +
+    "the blank page; `seance-au-fauteuil` routed both windows and the fiche's « Imprimer l'ordonnance » through " +
+    "`printPdfBlob`. A page printing ITSELF (`window.print()`) is a different act and is not matched.",
+  () => {
+    const OWNER = "lib/print.ts";
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "missing — the one print path this check protects is gone" }];
+    return scanLines(tsx().filter((f) => rel(f) !== OWNER), /contentWindow\??\.print\s*\(/);
+  },
+);
+
+check(
+  "patient-tab-link-exists",
+  "N59",
+  "A link to a patient's tab (`/patients/{id}?tab=…`) names a tab the patient page has",
+  "The patient page honours `?tab=` only for a value of `PATIENT_TABS` or a key of `RETIRED_PATIENT_TABS`; anything " +
+    "else opens the FIRST tab, silently. `seance-au-fauteuil`'s « Émettre la note » linked to `?tab=invoices` while " +
+    "the tab is `factures`, so the desk landed on « Fiches de soins » and issued nothing — and the QA walk, which " +
+    "asserted the URL rather than the tab, was green. `actes` had done the same before. Derived from the page itself.",
+  () => {
+    const OWNER = "app/patients/[id]/page.tsx";
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "missing — the page whose tabs this check reads is gone; retarget it" }];
+    const src = read(owner);
+    const tabs = /const PATIENT_TABS = \[([\s\S]*?)\]/.exec(src);
+    const retired = /const RETIRED_PATIENT_TABS[^=]*= \{([\s\S]*?)\r?\n\}/.exec(src);
+    const known = new Set([...(tabs ? tabs[1].matchAll(/"([a-z-]+)"/g) : [])].map((m) => m[1]));
+    for (const m of retired ? retired[1].matchAll(/^\s+([a-z-]+):/gm) : []) known.add(m[1]);
+    if (known.size < 6) {
+      return [{ file: OWNER, text: `found ${known.size} tab keys — this check cannot read PATIENT_TABS any more, fix it` }];
+    }
+    // `/patients/<one segment>?…tab=<literal>` — a sub-route (`/patients/{id}/files`) has tabs of its own.
+    return scanLines(tsx(), /\/patients\/[^\s"'`?/]*\?(?:[^\s"'`#]*&)?tab=([a-z-]+)/, (_line, _file, m) => !known.has(m[1]));
+  },
+);
+
+check(
+  "appointment-hue-has-one-owner",
+  "N60",
+  "An appointment's colour comes from `lib/agenda/appointment-hue.ts`, never from `procedureColorHex` read in place",
+  "cabinet-de-groupe round 2 (B2): at 2+ active dentists an RDV is painted in its DENTIST's colour, at one dentist " +
+    "in its lead act's — one rule, `appointmentHue`. Eight surfaces used to read `procedureColorHex` themselves (the " +
+    "agenda block, the month chip, the phone dots, the act legend, the dashboard ribbon, « Au fauteuil », the day " +
+    "list, the patient's visits), so a ninth doing the same would paint by act in a cabinet that asked for dentist " +
+    "colours, with tsc and the build green. Derived: any READ of the field outside the owner fails — a property " +
+    "access, a bracket access by name or a destructuring; the field's declaration on the DTO is not a read.",
+  () => {
+    const OWNER = "lib/agenda/appointment-hue.ts";
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "missing — the one painter is gone; retarget this check" }];
+    // Non-vacuity: the owner must still read the field, or this check guards a name and nothing else.
+    if (scanLines([owner], /\.procedureColorHex\b/).length === 0) {
+      return [{ file: OWNER, text: "no longer reads `procedureColorHex` — this check is blind, fix it" }];
+    }
+    const read = /\??\.procedureColorHex\b|\[\s*["'`]procedureColorHex["'`]\s*\]|[{,]\s*procedureColorHex\s*[,}=]/;
+    return scanLines(tsx().filter((f) => rel(f) !== OWNER), read);
+  },
+);
+
+check(
+  "plan-booking-names-its-dentist",
+  "N61",
+  "A booking opened from a treatment or an unfinished act passes that work's dentist (`defaultDoctorId`)",
+  "Cabinet de groupe A5: « Planifier » the next séance of Dr B's treatment opened the booking dialog on whoever was " +
+    "signed in — Dr A, or nobody for reception — because none of the five plan-booking doors passed a dentist, so " +
+    "the séance went into the wrong agenda. The rule is derived from the dialog's own props: every " +
+    "`<CreateAppointmentDialog` carrying `presetPlanId` or `presetContinuation` must also carry `defaultDoctorId`.",
+  () => {
+    const hits = [];
+    let seen = 0;
+    for (const file of tsx().filter((f) => f.endsWith(".tsx"))) {
+      const src = read(file);
+      const re = /<CreateAppointmentDialog\b/g;
+      let m;
+      while ((m = re.exec(src)) !== null) {
+        // To the end of the opening tag, tracking braces so `onSuccess={() => {…}}` is included whole.
+        let depth = 0;
+        let end = m.index;
+        for (let i = m.index; i < src.length; i++) {
+          const ch = src[i];
+          if (ch === "{") depth++;
+          else if (ch === "}") depth--;
+          else if (ch === ">" && depth === 0 && src[i - 1] !== "=") {
+            end = i;
+            break;
+          }
+        }
+        const tag = src.slice(m.index, end);
+        if (!/\bpreset(?:PlanId|Continuation)=/.test(tag)) continue;
+        seen++;
+        if (!/\bdefaultDoctorId=/.test(tag)) {
+          const line = src.slice(0, m.index).split(/\r?\n/).length;
+          hits.push({ file: rel(file), line, text: "opens a booking from a treatment without `defaultDoctorId`" });
+        }
+      }
+    }
+    if (seen === 0) {
+      return [{ file: "components/create-appointment-dialog.tsx", text: "found no plan-booking door — this check is blind, fix it" }];
+    }
+    return hits;
   },
 );
 

@@ -1,4 +1,4 @@
-using ClinicManagement.Application.Common.Interfaces;
+﻿using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.DTOs;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
@@ -118,10 +118,14 @@ public static class FicheOrdonnanceEmitter
             cancellationToken);
 
         return new FicheOrdonnanceResult(
-            ordonnance.DocumentId,
+            ordonnance.Document?.Id,
             ordonnance.Summary,
-            demande.DocumentId,
-            demande.Summary);
+            demande.Document?.Id,
+            demande.Summary)
+        {
+            Document = ordonnance.Document,
+            ExamensDocument = demande.Document,
+        };
     }
 
     /// <summary>
@@ -152,7 +156,7 @@ public static class FicheOrdonnanceEmitter
     /// One document's half of the save. Identical logic for both types; what differs is the content shape,
     /// which <see cref="ComposeAsync"/> owns.
     /// </summary>
-    private static async Task<(Guid? DocumentId, IReadOnlyList<string> Summary)> EmitOneAsync(
+    private static async Task<(MedicalDocument? Document, IReadOnlyList<string> Summary)> EmitOneAsync(
         string documentType,
         IReadOnlyList<PrescriptionLineInput> lines,
         uint expectedVersion,
@@ -172,7 +176,7 @@ public static class FicheOrdonnanceEmitter
         {
             // Nothing prescribed of this kind. An existing document is deliberately untouched — see the type
             // remark — and its summary is read back off what it actually says.
-            return (existing?.Id, existing is null ? Array.Empty<string>() : SummaryOf(documentType, existing.ContentJson));
+            return (existing, existing is null ? Array.Empty<string>() : SummaryOf(documentType, existing.ContentJson));
         }
 
         var composed = await ComposeAsync(
@@ -207,12 +211,21 @@ public static class FicheOrdonnanceEmitter
              */
             unitOfWork.SetExpectedVersion(existing, expectedVersion);
             existing.Update(record.InterventionDate, composed.Document.ContentJson);
+            // The printed name follows the cachet the content was just stamped with — copying only the content
+            // left one dentist's cachet under another's name.
+            if (composed.Document.IssuingDoctorId is not null)
+            {
+                existing.SetIssuingDoctor(
+                    composed.Document.IssuingDoctorId,
+                    composed.Document.DoctorName,
+                    composed.Document.DoctorSpecialty);
+            }
             await documents.UpdateAsync(existing, cancellationToken);
-            return (existing.Id, composed.Summary);
+            return (existing, composed.Summary);
         }
 
         await documents.AddAsync(composed.Document, cancellationToken);
-        return (composed.Document.Id, composed.Summary);
+        return (composed.Document, composed.Summary);
     }
 
     /// <summary>
@@ -328,7 +341,63 @@ public static class FicheOrdonnanceEmitter
             appointmentId: context.AppointmentId,
             dentalRecordId: context.DentalRecordId);
 
+        // The id behind the printed name, so the editor reopens it on this dentist (cabinet de groupe A1).
+        if (doctor is not null)
+        {
+            document.SetIssuingDoctor(doctor.Id, document.DoctorName, document.DoctorSpecialty);
+        }
+
         return (document, summary);
+    }
+
+    /// <summary>
+    /// Re-issue every document this fiche emitted in the name of the fiche's (new) practitioner — the name, the
+    /// spécialité, the cachet and the n° CNOMDT from that one record, the cabinet values kept. Called when a
+    /// correction moves the séance to another dentist; it runs whether or not a prescription was sent, because the
+    /// paper already issued is what has to follow. Only the fiche's OWN documents (<c>DentalRecordId</c>), never a
+    /// legacy one shared through the appointment. Returns the documents that changed.
+    /// </summary>
+    public static async Task<IReadOnlyList<MedicalDocument>> ReissueAsync(
+        DentalRecord record,
+        Guid clinicId,
+        IMedicalDocumentRepository documents,
+        IClinicRepository clinics,
+        IDoctorRepository doctors,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+
+        var doctor = await DocumentIssuer.ResolveAsync(record.DoctorId, clinicId, doctors, cancellationToken);
+        if (doctor is null)
+        {
+            // Nobody to name: the documents keep the identity they were issued with.
+            return Array.Empty<MedicalDocument>();
+        }
+
+        var own = (await documents.GetFicheOrdonnancesForDentalRecordsAsync(
+                clinicId, new[] { record.Id }, Array.Empty<Guid>(), cancellationToken) ?? Array.Empty<MedicalDocument>())
+            .Where(d => d.DentalRecordId == record.Id && d.IssuingDoctorId != doctor.Id)
+            .ToList();
+        if (own.Count == 0)
+        {
+            return own;
+        }
+
+        var snapshot = await PractitionerRenderSnapshot.ResolveAsync(
+            doctor.Id, userId: null, clinicId, doctors, clinics, cancellationToken);
+
+        foreach (var document in own)
+        {
+            var content = snapshot
+                .OrElse(PractitionerRenderSnapshot.ReadFrom(document.ContentJson).WithoutPractitioner())
+                .ApplyTo(document.ContentJson);
+            document.Update(
+                document.DocumentDate, content, document.RecipientDoctorName, document.RecipientDoctorSpecialty);
+            DocumentIssuer.Apply(document, doctor);
+            await documents.UpdateAsync(document, cancellationToken);
+        }
+
+        return own;
     }
 
     /// <summary>Row labels read from whichever array the document type stores its lines in.</summary>
@@ -434,4 +503,13 @@ public sealed record FicheOrdonnanceResult(
     /// </summary>
     public static readonly FicheOrdonnanceResult None = new(
         null, Array.Empty<string>(), null, Array.Empty<string>());
+
+    /// <summary>
+    /// The ordonnance itself, as this save left it — read for its <c>Version</c> <b>after</b> the commit, so a
+    /// fiche kept open after « Enregistrer » can save again without a 409 against its own last save.
+    /// </summary>
+    public MedicalDocument? Document { get; init; }
+
+    /// <summary>The demande d'examens, read after the commit for the same reason as <see cref="Document"/>.</summary>
+    public MedicalDocument? ExamensDocument { get; init; }
 }

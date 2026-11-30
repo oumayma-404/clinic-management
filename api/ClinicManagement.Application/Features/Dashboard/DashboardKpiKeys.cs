@@ -104,9 +104,20 @@ public static class DashboardKpiKeys
     /// <summary>« Rendez-vous du jour », the appointment list under the figures.</summary>
     public const string TodayAppointments = "todayAppointments";
 
+    /// <summary>
+    /// « Premiers pas » — the new cabinet's setup card (<c>guided-first-days</c> B). Hideable like any block: its own
+    /// « Masquer » writes this key, and « Personnaliser » is how it comes back. The figure is not in
+    /// <c>GetDashboardQuery</c>; the card reads <c>GET /api/dashboard/getting-started</c>.
+    /// </summary>
+    public const string GettingStarted = "gettingStarted";
+
+    /// <summary>« Équipe aujourd'hui » (<c>pointage-borne</c>): who is here, who is on congé. Read from <c>GET /api/team/today</c>.</summary>
+    public const string TeamToday = "teamToday";
+
     /// <summary>Every hideable block, in the order the dashboard renders them.</summary>
     public static readonly IReadOnlyList<string> All = new[]
     {
+        GettingStarted,
         CompletedAppointments,
         NewPatients,
         AbsenceRate,
@@ -128,6 +139,7 @@ public static class DashboardKpiKeys
         Trend,
         AppointmentTrend,
         TodayAppointments,
+        TeamToday,
     };
 
     private static readonly HashSet<string> Known = new(All, StringComparer.OrdinalIgnoreCase);

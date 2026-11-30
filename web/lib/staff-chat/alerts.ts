@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { pushDevicesApi } from "@/lib/api/push-devices"
 import { subscribeWebPush, webPushCapability, webPushPublicKey, workerRegistration } from "@/lib/push/web-push"
+import { useDemo } from "@/lib/demo/demo-context"
 import { staffChatApi, type StaffChatUnreadDto, type StaffMessageDto, type StaffQuickMessageDto } from "@/lib/api/staff-chat"
 import { useClinicRealtimeSubscribe } from "@/lib/realtime/clinic-realtime-provider"
 import { formatChatTime } from "./format"
@@ -14,6 +15,8 @@ import { installAudioUnlock, isAudioBlocked, onAudioBlockedChange, playChime, re
  */
 
 const ARRIVAL_KEY = "patient-arrived"
+/** « Patient suivant » ringing reception (`salle-attente`): sent urgent, so it stays and rings even when muted. */
+export const CALL_IN_KEY = "call-in"
 const NOTICE_MS = 8_000
 const MAX_NOTICES = 3
 const CATCH_UP_AT = 3
@@ -27,12 +30,16 @@ export function noticeText(message: StaffMessageDto): string {
   const label = message.quickMessage?.label ?? "Nouveau message"
   const visit = message.appointment
   if (message.quickMessage?.key === ARRIVAL_KEY && visit?.startsAt && !visit.missing && !visit.cancelled) {
-    return `${label} · RDV ${formatChatTime(visit.startsAt)}`
+    // A walk-in has no agreed time: its « start » is the minute he walked in.
+    return visit.walkIn ? `${label} · Sans RDV` : `${label} · RDV ${formatChatTime(visit.startsAt)}`
   }
   return label
 }
 
 const isUrgent = (message: StaffMessageDto) => Boolean(message.quickMessage?.urgent)
+
+/** A dentist's « Patient suivant ». Its in-app notice names the patient; the OS notification never does (AC-4.1). */
+export const isCallIn = (message: StaffMessageDto) => message.quickMessage?.key === CALL_IN_KEY
 
 // ── The notices ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -289,6 +296,7 @@ export function useAlertPreferences() {
   const [notifications, setNotifications] = useState<BrowserNotificationState>("unsupported")
   const [shell, setShell] = useState<ShellNotificationState>("none")
   const [phone, setPhone] = useState<PhoneNotificationState>("unavailable")
+  const { isDemo } = useDemo()
   useEffect(() => {
     setNotifications(browserNotificationState())
     setShell(shellNotificationState())
@@ -342,6 +350,7 @@ export function useAlertPreferences() {
 
   const askNotifications = useCallback(async () => {
     if (typeof window === "undefined" || !("Notification" in window) || Notification.permission !== "default") return
+    if (isDemo !== false) return
     try {
       const answer = await Notification.requestPermission()
       setNotifications(answer)
@@ -350,7 +359,7 @@ export function useAlertPreferences() {
     } catch {
       setNotifications(browserNotificationState())
     }
-  }, [])
+  }, [isDemo])
 
   // Android asks once by itself; after that the only door is the app's own notification settings.
   const askPhoneNotifications = useCallback(() => {
@@ -362,7 +371,8 @@ export function useAlertPreferences() {
     setMuted,
     audioBlocked,
     enableAudio: resumeAudio,
-    notifications,
+    // The demo never asks for the browser permission (demo-cabinet FR-4).
+    notifications: isDemo === false ? notifications : ("unsupported" as const),
     askNotifications,
     shell,
     phone,

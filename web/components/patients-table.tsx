@@ -1,4 +1,5 @@
 "use client"
+import { isClinicMember } from "@/lib/auth/can"
 
 import { useCallback, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -57,6 +58,9 @@ interface PatientsTableProps {
    */
   createdFrom?: string
   createdTo?: string
+  /** The page's « Date de création » filter, as Tunisian days (`yyyy-MM-dd`) — resolved by the server. */
+  createdFromDay?: string
+  createdToDay?: string
   /**
    * Opens the create-patient dialog — the **invite** half of the empty state.
    *
@@ -91,6 +95,8 @@ export function PatientsTable({
   showPendingReviewOnly = false,
   createdFrom,
   createdTo,
+  createdFromDay,
+  createdToDay,
   onCreatePatient,
   onClearFilters,
   reloadKey,
@@ -114,7 +120,7 @@ export function PatientsTable({
   const [checkFailed, setCheckFailed] = useState(false)
   // Delete is admin-gated (finding #15) — matches the app's admin-only destructive-action convention.
   const { user } = useSession()
-  const isAdmin = user?.role === "admin"
+  const canDelete = isClinicMember(user?.role)
 
   // Ask the server what blocks this patient as soon as the dialog opens.
   useEffect(() => {
@@ -207,12 +213,14 @@ export function PatientsTable({
         pendingCalendarReviewOnly: showPendingReviewOnly || undefined,
         createdFrom,
         createdTo,
+        createdFromDay,
+        createdToDay,
         // Le dernier patient enregistré en premier — la fiche qu'on vient de créer est en haut de la liste
         // plutôt que quelque part sous Z. Ce tri est demandé ICI seulement : la recherche de l'en-tête et le
         // sélecteur de patients du rendez-vous lisent le même endpoint et gardent l'ordre alphabétique.
         sort: 'RecentlyAdded',
       }),
-    [showArchived, showPendingReviewOnly, createdFrom, createdTo],
+    [showArchived, showPendingReviewOnly, createdFrom, createdTo, createdFromDay, createdToDay],
   )
 
   const {
@@ -228,7 +236,7 @@ export function PatientsTable({
     fetchPage,
     search: searchQuery,
     // Ticking « signalés » or arriving on a date-bounded drill-through returns to page 1 (AC-22).
-    filters: [showArchived, showPendingReviewOnly, createdFrom, createdTo],
+    filters: [showArchived, showPendingReviewOnly, createdFrom, createdTo, createdFromDay, createdToDay],
     // Both signals in one key: this table's own mutations and the page's realtime nudge. A refetch either way.
     refreshKey: `${reloadKey ?? 0}:${refreshKey}`,
   })
@@ -318,7 +326,7 @@ export function PatientsTable({
    * duplicate of a patient who is sitting one filter away.</p>
    */
   const isFiltered =
-    isSearching || showPendingReviewOnly || Boolean(createdFrom || createdTo)
+    isSearching || showPendingReviewOnly || Boolean(createdFrom || createdTo || createdFromDay || createdToDay)
 
   const emptyState = error ? null : (
     <EmptyState
@@ -349,7 +357,8 @@ export function PatientsTable({
       */
       action={
         !isFiltered && onCreatePatient ? (
-          <Button onClick={onCreatePatient} className="gap-2">
+          // The « Première fiche » guide's sign of an empty cabinet: drawn only once the list has loaded empty.
+          <Button onClick={onCreatePatient} className="gap-2" data-guide="patients-empty">
             <Plus className="h-4 w-4" />
             Ajouter un patient
           </Button>
@@ -432,8 +441,9 @@ export function PatientsTable({
             carried over: AC-17 omits an absent field rather than printing a placeholder for it — on a phone a
             line that says "there is nothing here" costs the same space as one that says something.
           */}
+          {/* « Me guider » (« Première fiche de soins ») lights the list while it holds a patient. */}
+          <div className={CARDS_ONLY_LG} data-guide={patients.length > 0 ? "patients-list" : undefined}>
           <CardList
-            className={CARDS_ONLY_LG}
             ariaLabel="Patients"
             loading={loading}
             skeletonRows={6}
@@ -493,7 +503,7 @@ export function PatientsTable({
                     {p.isArchived && (
                       <DropdownMenuItem onSelect={() => handleUnarchive(p)}>Restaurer</DropdownMenuItem>
                     )}
-                    {isAdmin && (
+                    {canDelete && (
                       <DropdownMenuItem
                         className="text-destructive focus:text-destructive"
                         onSelect={() => setPatientToDelete(p)}
@@ -507,9 +517,11 @@ export function PatientsTable({
             )}
             empty={emptyState}
           />
+          </div>
           {!loading && (
             <>
-          <Table containerClassName={TABLE_ONLY_LG}>
+          <div className={TABLE_ONLY_LG} data-guide={patients.length > 0 ? "patients-list" : undefined}>
+          <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Nom</TableHead>
@@ -632,7 +644,7 @@ export function PatientsTable({
                           >
                             <Folder className="h-4 w-4" />
                           </Button>
-                          {isAdmin && (
+                          {canDelete && (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -655,6 +667,7 @@ export function PatientsTable({
               )}
             </TableBody>
           </Table>
+          </div>
           {!error && (
             <DataTablePagination
               page={pageInfo}

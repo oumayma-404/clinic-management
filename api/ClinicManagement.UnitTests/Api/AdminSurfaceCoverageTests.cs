@@ -8,17 +8,11 @@ using Xunit;
 namespace ClinicManagement.UnitTests.Api;
 
 /// <summary>
-/// Guard for the admin-only surfaces (security-hardening US-7, audit § 2 finding 8).
+/// Guard for the catalogue controllers and the two clinic-wide settings pinned below.
 ///
-/// <para>The finding was not "one endpoint was wrong" — it was that <b>three of the four</b> reference
-/// catalogs were correctly <c>AdminOnly</c> and the fourth was simply missed, alongside two other clinic-wide
-/// configuration endpoints. That is a class of mistake a per-endpoint fix does not prevent from recurring, so
-/// this test states the <i>rule</i> instead: <b>every mutating action on a catalog controller must be
-/// admin-gated</b>. A new write added to any of them fails the build until its policy is decided.</para>
-///
-/// <para>It follows <c>ControllerAuthorizationCoverageTests</c>, which pins the anonymous allow-list the same
-/// way. Deliberately narrower than a whole-API policy matrix: a rule that is exactly right for a well-defined
-/// set of controllers is more useful than a 200-entry allow-list nobody maintains.</para>
+/// <para>The catalogues (actes, procedure types, médicaments) used to be admin-only; since the owner's call of
+/// 2026-11-28 every clinic role edits them, the secretary included. The rule is stated over the whole controller
+/// set rather than per action, so a new catalogue write cannot quietly come back admin-gated either.</para>
 /// </summary>
 public class AdminSurfaceCoverageTests
 {
@@ -30,7 +24,7 @@ public class AdminSurfaceCoverageTests
         typeof(MedicationsController),
     };
 
-    /// <summary>Individual endpoints outside the catalogs that this feature gated. Pinned by name.</summary>
+    /// <summary>Individual endpoints outside the catalogs that stay gated. Pinned by name.</summary>
     public static TheoryData<Type, string> GatedActions() => new()
     {
         // Rewriting the practitioner roster — was reachable by a secretary.
@@ -38,24 +32,6 @@ public class AdminSurfaceCoverageTests
         // Clinic-wide recall interval — its doc comment claimed "Admin-editable" while enforcing nothing.
         { typeof(RecallController), nameof(RecallController.SetSettings) },
     };
-
-    /// <summary>
-    /// Catalog actions that use a mutating HTTP verb but <b>write nothing</b>, with the reason each is here.
-    /// Deliberately a per-action list keyed by declaring type + name, not a predicate: a rule like "POST actions
-    /// whose name starts with Get" would silently exempt the next real write somebody names badly, which is the
-    /// failure mode this whole test exists to prevent.
-    /// </summary>
-    private static readonly (Type Controller, string Action)[] NonMutatingExemptions =
-    {
-        // AC-P6.15: the batch reimbursement estimate. It is a read — the acts of one bulletin are a list, and a
-        // GET would have to encode N cotations plus N care dates into the query string. It persists nothing and
-        // never appears on the BS1 PDF (AC-P6.16); gating it AdminOnly would put the estimate out of reach of the
-        // secretary who fills the bulletin in.
-        (typeof(DentalActsController), nameof(DentalActsController.GetReimbursementEstimates)),
-    };
-
-    private static bool IsExemptFromWriteGate(MethodInfo method) =>
-        NonMutatingExemptions.Any(e => e.Controller == method.DeclaringType && e.Action == method.Name);
 
     private static bool IsMutating(MethodInfo method) =>
         method.GetCustomAttribute<HttpPostAttribute>() is not null
@@ -68,30 +44,29 @@ public class AdminSurfaceCoverageTests
         controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => !m.IsSpecialName);
 
-    /// <summary>True when the action requires the admin policy, whether set on the method or the class.</summary>
+    /// <summary>True when the action requires an admin-or-gestionnaire policy, on the method or the class.</summary>
     private static bool RequiresAdmin(MethodInfo method) =>
         method.GetCustomAttributes<AuthorizeAttribute>()
             .Concat(method.DeclaringType!.GetCustomAttributes<AuthorizeAttribute>())
-            .Any(a => a.Policy == AuthorizationPolicies.AdminOnly);
+            .Any(a => a.Policy is AuthorizationPolicies.AdminOnly or AuthorizationPolicies.AdminOrManager);
 
     [Fact]
-    public void Every_mutating_catalog_action_is_admin_gated() // [AC-7.2] the rule, not the instance
+    public void Every_catalog_write_is_open_to_every_clinic_role() // owner's call, 2026-11-28
     {
-        var unguarded = CatalogControllers
-            .SelectMany(Actions)
-            .Where(IsMutating)
-            .Where(m => !IsExemptFromWriteGate(m))
-            .Where(m => !RequiresAdmin(m))
+        var writes = CatalogControllers.SelectMany(Actions).Where(IsMutating).ToList();
+        Assert.NotEmpty(writes);
+
+        var gated = writes
+            .Where(m => m.GetCustomAttribute<AuthorizeAttribute>() is { Policy: { Length: > 0 } })
             .Select(m => $"{m.DeclaringType!.Name}.{m.Name}")
             .OrderBy(n => n)
             .ToList();
 
-        Assert.True(
-            unguarded.Count == 0,
-            "These catalog write endpoints are not admin-gated. Reference-catalog writes set prices and codes "
-            + "the whole clinic bills against, so each needs [Authorize(Policy = AuthorizationPolicies.AdminOnly)] "
-            + "— or a deliberate decision recorded here about why it does not:\n  "
-            + string.Join("\n  ", unguarded));
+        Assert.True(gated.Count == 0,
+            "These catalogue writes carry a method-level policy; every clinic role may edit the catalogues:\n  "
+            + string.Join("\n  ", gated));
+        Assert.All(CatalogControllers, c =>
+            Assert.Equal(AuthorizationPolicies.AnyClinicRole, c.GetCustomAttribute<AuthorizeAttribute>()!.Policy));
     }
 
     [Theory]
@@ -108,8 +83,6 @@ public class AdminSurfaceCoverageTests
     [Fact]
     public void Catalog_read_endpoints_are_not_admin_gated() // reads stay open to all staff
     {
-        // The other half of AC-7.2. Over-gating would be its own defect: a secretary booking an appointment
-        // needs to read the procedure catalog, and locking reads would break day-to-day work.
         var overGated = CatalogControllers
             .SelectMany(Actions)
             .Where(m => m.GetCustomAttribute<HttpGetAttribute>() is not null)
@@ -131,17 +104,6 @@ public class AdminSurfaceCoverageTests
             var controller = (Type)row[0];
             var actionName = (string)row[1];
 
-            Assert.Single(Actions(controller).Where(m => m.Name == actionName));
-        }
-    }
-
-    [Fact]
-    public void Every_write_gate_exemption_still_names_a_real_action() // an exemption must not outlive its action
-    {
-        // Same reasoning as the test above, pointed at the other list. A renamed or deleted action would leave a
-        // dead exemption behind — harmless today, and a pre-approved hole the moment the name is reused.
-        foreach (var (controller, actionName) in NonMutatingExemptions)
-        {
             Assert.Single(Actions(controller).Where(m => m.Name == actionName));
         }
     }

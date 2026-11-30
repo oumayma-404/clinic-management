@@ -46,6 +46,8 @@ public static class DentalRecordAutoBilling
     /// What the patient has handed over in total for this séance, as saved on the fiche. Zero or negative means
     /// "nothing was collected", which is a legitimate outcome and not an error — the fiche is simply not billed,
     /// exactly as before this existed. A fiche billed later still goes through « Facturer cette intervention ».
+    /// ⚠️ Except on a correction (<paramref name="supersedesInvoiceId"/>): the replacement is issued UNPAID, or
+    /// « le patient n'a pas payé » cancelled the note and left the séance billed nowhere (prod, 06/11/2026).
     /// </param>
     public static async Task<DentalRecordBillingDto> BillIfPaidAsync(
         ISender sender,
@@ -53,9 +55,10 @@ public static class DentalRecordAutoBilling
         decimal amountPaid,
         ILogger logger,
         CancellationToken cancellationToken,
-        Guid? supersedesInvoiceId = null)
+        Guid? supersedesInvoiceId = null,
+        IReadOnlyList<CarriedPayment>? carriedPayments = null)
     {
-        if (amountPaid <= 0m)
+        if (amountPaid <= 0m && supersedesInvoiceId is null)
         {
             return new DentalRecordBillingDto { Outcome = nameof(DentalRecordBillingOutcome.NotCollected) };
         }
@@ -73,7 +76,9 @@ public static class DentalRecordAutoBilling
                     // just asked for, raising the replacement is the entire point.
                     IsAutomatic = supersedesInvoiceId is null,
                     SupersedesInvoiceId = supersedesInvoiceId,
-                    PaidNow = new DentalRecordPaymentRequest
+                    // The correction's carry plan (`seance-au-fauteuil`): the desk's rows keep their own identity.
+                    CarriedPayments = carriedPayments ?? Array.Empty<CarriedPayment>(),
+                    PaidNow = amountPaid <= 0m ? null : new DentalRecordPaymentRequest
                     {
                         Amount = amountPaid,
                         // The fiche's own method (L8) — it used to be a hard-coded `Cash`, so a session settled by
@@ -141,5 +146,7 @@ public static class DentalRecordAutoBilling
     private static bool IsRefusal(string? code) =>
         code is DentalRecordBillingRefusals.PaymentLoweredCode
             or DentalRecordBillingRefusals.ActsChangedCode
-            or DentalRecordBillingRefusals.InvoiceNotLiveCode;
+            or DentalRecordBillingRefusals.InvoiceNotLiveCode
+            // The séance already has a note from its rendez-vous: a defined next step (that note), not a fault.
+            or DentalRecordBillingRefusals.SeanceHasNoteCode;
 }

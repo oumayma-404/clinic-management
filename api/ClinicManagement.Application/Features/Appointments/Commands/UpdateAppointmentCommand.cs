@@ -82,6 +82,14 @@ public class UpdateAppointmentCommand : IRequest<Result<AppointmentDto>>
     private Guid? _doctorId;
     private Guid? _treatmentPlanItemId;
     private List<AppointmentProcedureRequest>? _procedures;
+    private int? _lateArrivalMinutes;
+
+    /// <summary>« Retard » in minutes. Explicit <c>null</c> clears it; omitting leaves it — never sent by an ordinary edit.</summary>
+    public int? LateArrivalMinutes
+    {
+        get => _lateArrivalMinutes;
+        set { _lateArrivalMinutes = value; LateArrivalMinutesSpecified = true; }
+    }
 
     /// <summary>
     /// The acts of this séance, replaced wholesale. Tri-state like everything else here: **omit** the key to leave
@@ -150,6 +158,7 @@ public class UpdateAppointmentCommand : IRequest<Result<AppointmentDto>>
     [JsonIgnore] public bool DoctorIdSpecified { get; private set; }
     [JsonIgnore] public bool TreatmentPlanItemIdSpecified { get; private set; }
     [JsonIgnore] public bool ProceduresSpecified { get; private set; }
+    [JsonIgnore] public bool LateArrivalMinutesSpecified { get; private set; }
 }
 
 public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointmentCommand, Result<AppointmentDto>>
@@ -157,6 +166,7 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
     private readonly IAppointmentRepository _appointmentRepository;
     private readonly IProcedureTypeRepository _procedureTypeRepository;
     private readonly IDoctorRepository _doctorRepository;
+    private readonly IDoctorLeaveRepository _doctorLeaveRepository;
     private readonly IClinicRepository _clinicRepository;
     private readonly ITreatmentPlanRepository _treatmentPlanRepository;
     private readonly ICurrentClinicResolver _clinicResolver;
@@ -171,6 +181,7 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
         IAppointmentRepository appointmentRepository,
         IProcedureTypeRepository procedureTypeRepository,
         IDoctorRepository doctorRepository,
+        IDoctorLeaveRepository doctorLeaveRepository,
         IClinicRepository clinicRepository,
         ITreatmentPlanRepository treatmentPlanRepository,
         ICurrentClinicResolver clinicResolver,
@@ -184,6 +195,7 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
         _appointmentRepository = appointmentRepository;
         _procedureTypeRepository = procedureTypeRepository;
         _doctorRepository = doctorRepository;
+        _doctorLeaveRepository = doctorLeaveRepository;
         _clinicRepository = clinicRepository;
         _treatmentPlanRepository = treatmentPlanRepository;
         _clinicResolver = clinicResolver;
@@ -299,19 +311,32 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
             }
 
             // Tri-state. An explicit null unassigns the practitioner — previously unreachable, because null
-            // was read as "not provided".
-            if (request.DoctorIdSpecified && request.DoctorId != appointment.DoctorId)
+            // was read as "not provided". Only a save that SENDS the field is asked which dentist a patient RDV is
+            // for (cabinet-de-groupe US-1): a drag, « Reporter » or a status change omits it and must keep working
+            // on an old RDV that has none.
+            if (request.DoctorIdSpecified)
             {
-                if (request.DoctorId.HasValue)
+                var practitioner = await AppointmentPractitioner.ResolveAsync(
+                    _doctorRepository, clinicResult.Value, appointment.PatientId, request.DoctorId, cancellationToken);
+                if (practitioner.IsFailure)
                 {
-                    var doctor = await _doctorRepository.GetByIdAsync(request.DoctorId.Value, cancellationToken);
-                    if (doctor == null || doctor.ClinicId != clinicResult.Value)
-                    {
-                        return Result<AppointmentDto>.Failure("Praticien introuvable.");
-                    }
+                    return Result<AppointmentDto>.FailureFrom(practitioner);
                 }
 
-                appointment.SetDoctorId(request.DoctorId);
+                var doctorId = practitioner.Value;
+                if (doctorId != appointment.DoctorId)
+                {
+                    if (doctorId.HasValue)
+                    {
+                        var doctor = await _doctorRepository.GetByIdAsync(doctorId.Value, cancellationToken);
+                        if (doctor == null || doctor.ClinicId != clinicResult.Value)
+                        {
+                            return Result<AppointmentDto>.Failure("Praticien introuvable.");
+                        }
+                    }
+
+                    appointment.SetDoctorId(doctorId);
+                }
             }
 
             // Tri-state: an explicit null clears the notes. Emptying the notes box used to be a silent no-op.
@@ -465,6 +490,8 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                             appointment.Start();
                             break;
                         case AppointmentStatus.Completed:
+                            // « Terminé » chosen in the RDV window ends the salle d'attente's chair too (S3).
+                            appointment.StampLeftChairIfOpen(DateTime.UtcNow);
                             appointment.Complete();
                             break;
                         case AppointmentStatus.Cancelled:
@@ -491,6 +518,12 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                                 + "par cette opération.");
                     }
                 }
+            }
+
+            // After the date and the status, so the domain judges the retard against the visit they produced.
+            if (request.LateArrivalMinutesSpecified)
+            {
+                appointment.RecordLateArrival(request.LateArrivalMinutes);
             }
 
             // Move or clear the treatment-plan act this appointment schedules (AC-17). Only when the caller
@@ -528,10 +561,14 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
             // exempt and the two would have disagreed about the same rule. The helper is the only authority now:
             // it decides what competes with what (`CompetesFor`), including the unassigned « créneau occupé » rows
             // that a named practitioner must also respect.
-            if (scheduleChanged
-                && appointment.Status != AppointmentStatus.Cancelled
-                && appointment.Status != AppointmentStatus.Completed
-                && appointment.Status != AppointmentStatus.NoShow)
+            var movedWhileActive = scheduleChanged
+                                   && appointment.Status is not (AppointmentStatus.Cancelled
+                                       or AppointmentStatus.Completed or AppointmentStatus.NoShow);
+            // Back from « Absent » or « Annulé » the row holds its slot again, so it meets the same guard rather
+            // than the database's bare 409.
+            var regainsSlot = (oldStatus is AppointmentStatus.NoShow or AppointmentStatus.Cancelled)
+                              && appointment.Status is not (AppointmentStatus.NoShow or AppointmentStatus.Cancelled);
+            if (movedWhileActive || regainsSlot)
             {
                 // AC-P1.20/1.39: the same shared guard the create path uses, with the widened scan window (A-3).
                 var collision = await AppointmentScheduling.FindCollisionAsync(
@@ -541,7 +578,7 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                 if (collision != null && !request.AllowOverlap)
                 {
                     return Result<AppointmentDto>.Failure(
-                        AppointmentScheduling.SlotTakenMessage(collision), AppointmentScheduling.SlotTakenCode);
+                        AppointmentScheduling.SlotTakenMessage(collision, appointment.DoctorId), AppointmentScheduling.SlotTakenCode);
                 }
 
                 // Keep the acknowledgement in step with reality: a move INTO a clash records it, a move OUT of one
@@ -556,10 +593,10 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                 }
 
                 // AC-P1.20/1.28: moving an appointment is subject to the same working-hours rule as booking it.
-                if (!request.AllowOutsideWorkingHours)
+                if (movedWhileActive && !request.AllowOutsideWorkingHours)
                 {
                     var hoursCheck = await AppointmentScheduling.CheckWorkingHoursAsync(
-                        _doctorRepository, _clinicRepository, clinicResult.Value, appointment.DoctorId,
+                        _doctorRepository, _clinicRepository, _doctorLeaveRepository, clinicResult.Value, appointment.DoctorId,
                         appointment.AppointmentDateTime, appointment.Duration, cancellationToken);
                     if (hoursCheck.IsFailure)
                     {
@@ -620,19 +657,26 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                 {
                     await _notificationGenerator.AppointmentCancelledAsync(
                         appointment.ClinicId, appointment.Id, actorUserId, patientName,
-                        appointment.AppointmentDateTime, cancellationToken);
+                        appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
                 }
                 else if (dateChanged)
                 {
                     await _notificationGenerator.AppointmentRescheduledAsync(
                         appointment.ClinicId, appointment.Id, actorUserId, patientName,
-                        oldDateTime, appointment.AppointmentDateTime, cancellationToken);
+                        oldDateTime, appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
                 }
                 else if (becameReactivated)
                 {
                     await _notificationGenerator.ScheduleAppointmentReminderAsync(
                         appointment.ClinicId, appointment.Id, patientName,
-                        appointment.AppointmentDateTime, cancellationToken);
+                        appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
+                }
+                else if (appointment.DoctorId != oldDoctorId && appointment.Status != AppointmentStatus.NoShow)
+                {
+                    // Same date, another dentist (C3): the pending reminder names and rings the new one.
+                    await _notificationGenerator.AppointmentDentistChangedAsync(
+                        appointment.ClinicId, appointment.Id, patientName,
+                        appointment.AppointmentDateTime, appointment.DoctorId, cancellationToken);
                 }
 
                 // Post-visit review (independent of the reminder branches above): remove it on cancel or
@@ -644,13 +688,11 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                     await _notificationGenerator.CancelPostVisitReviewAsync(
                         appointment.ClinicId, appointment.Id, cancellationToken);
                 }
-                else if (appointment.Status == AppointmentStatus.Scheduled
-                         || appointment.Status == AppointmentStatus.Confirmed
-                         || appointment.Status == AppointmentStatus.InProgress)
+                else if (AppointmentDentistNotices.PromptFollowsVisit(appointment.Status))
                 {
                     await _notificationGenerator.EnsurePostVisitReviewAsync(
                         appointment.ClinicId, appointment.Id, appointment.DoctorId, patientName,
-                        appointment.AppointmentDateTime + appointment.Duration, cancellationToken);
+                        appointment.ExpectedEndUtc, cancellationToken);
                 }
                 else if (appointment.Status == AppointmentStatus.Completed
                          && oldStatus != AppointmentStatus.Completed)
@@ -710,6 +752,8 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                 ProcedureColorHex = appointment.ProcedureType?.Color.Value ?? appointment.ProcedureColorHex,
                 Procedures = appointment.ToProcedureDtos(),
                 TreatmentPlanItemId = appointment.TreatmentPlanItemId,
+                LateArrivalMinutes = appointment.LateArrivalMinutes,
+                WaitingRoom = appointment.ToWaitingRoomDto(),
                 // Reflects committed state; the async Google sync below may set the id afterwards, and
                 // the frontend refetches (bumps refreshKey) to clear the "non synchronisé" badge.
                 IsSyncedToGoogle = appointment.GoogleCalendarEventId != null

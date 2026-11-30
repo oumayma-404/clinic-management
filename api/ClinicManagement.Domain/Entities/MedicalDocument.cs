@@ -29,6 +29,14 @@ public class MedicalDocument : Entity<Guid>, IAuditable
     public string ClinicPhone { get; private set; }
     public string DoctorName { get; private set; }
     public string DoctorSpecialty { get; private set; }
+
+    /// <summary>
+    /// The practitioner this document is issued in the name of — the id behind <see cref="DoctorName"/>. In a
+    /// cabinet de groupe the editor must reopen a document on ITS dentist, and a text name cannot say which record
+    /// it was. No FK, like <see cref="AppointmentId"/>: a retired practitioner stays named on their papers.
+    /// Null on every document written before this column (nothing is backfilled), and on one issued by nobody.
+    /// </summary>
+    public Guid? IssuingDoctorId { get; private set; }
     
     public bool IsDraft { get; private set; }
     public Guid? FileId { get; private set; } // Reference to PatientFile if saved as file
@@ -139,6 +147,18 @@ public class MedicalDocument : Entity<Guid>, IAuditable
 
         DentalRecordId = null;
         UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Issue this document in a practitioner's name: the id, and the name + spécialité printed from that same
+    /// record. One mutator for the three, so the cachet (resolved from the id) and the printed name cannot come
+    /// from two different dentists. Does not stamp <see cref="UpdatedAt"/>: it always travels with a content write.
+    /// </summary>
+    public void SetIssuingDoctor(Guid? doctorId, string doctorName, string doctorSpecialty)
+    {
+        IssuingDoctorId = doctorId == Guid.Empty ? null : doctorId;
+        DoctorName = doctorName ?? string.Empty;
+        DoctorSpecialty = doctorSpecialty ?? string.Empty;
     }
 
     public void Update(

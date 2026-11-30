@@ -74,6 +74,11 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<Clinic> Clinics { get; set; }
     public DbSet<User> Users { get; set; }
     public DbSet<Doctor> Doctors { get; set; }
+    public DbSet<DoctorLeave> DoctorLeaves { get; set; }
+    public DbSet<StaffLeaveRequest> StaffLeaveRequests { get; set; }
+    public DbSet<StaffLeaveAllowanceEntry> StaffLeaveAllowanceEntries { get; set; }
+    public DbSet<AttendanceTerminal> AttendanceTerminals { get; set; }
+    public DbSet<AttendanceEntry> AttendanceEntries { get; set; }
     public DbSet<Patient> Patients { get; set; }
     public DbSet<Appointment> Appointments { get; set; }
     public DbSet<Notification> Notifications { get; set; }
@@ -88,6 +93,10 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     /// would lose every upload in flight on a deploy — which is exactly when one is most likely to be running.
     /// </summary>
     public DbSet<FileUploadSession> FileUploadSessions { get; set; }
+
+    /// <summary>The cabinet's paired cameras (<c>features/camera-photo-import</c>).</summary>
+    public DbSet<ClinicCamera> ClinicCameras { get; set; }
+    public DbSet<PhotoOriginalsCopy> PhotoOriginalsCopies { get; set; }
     public DbSet<RecurringAppointment> RecurringAppointments { get; set; }
     public DbSet<StockItem> StockItems { get; set; }
     // Append-only stock-movement audit log (consume/restock history) — clinic-scoped aggregate root.
@@ -105,6 +114,7 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<LabWorkOrder> LabWorkOrders { get; set; }
     public DbSet<PatientMedicalHistory> PatientMedicalHistories { get; set; }
     public DbSet<PatientFamilyHistory> PatientFamilyHistories { get; set; }
+    public DbSet<PatientLegacyHistoryEntry> PatientLegacyHistoryEntries { get; set; }
     public DbSet<DentalRecord> DentalRecords { get; set; }
     public DbSet<DentalRecordTooth> DentalRecordTeeth { get; set; }
     public DbSet<DentalRecordAct> DentalRecordActs { get; set; }
@@ -120,6 +130,10 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<NotificationDismissal> NotificationDismissals { get; set; }
     // Internal staff chat (staff-chat): both clinic-owned and filtered; the marker carries a ClinicId unlike NotificationRead.
     public DbSet<StaffMessage> StaffMessages { get; set; }
+
+    // guided-first-days E: what a cabinet's people tell the vendor, and who is still asked the week-one question.
+    public DbSet<ProductFeedback> ProductFeedback { get; set; }
+    public DbSet<UserFeedbackPrompt> UserFeedbackPrompts { get; set; }
     public DbSet<StaffChatReadMarker> StaffChatReadMarkers { get; set; }
     public DbSet<StaffQuickMessageList> StaffQuickMessageLists { get; set; }
     public DbSet<Invoice> Invoices { get; set; }
@@ -181,6 +195,10 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     // « no such request », on the one path whose job is to tell those two apart.
     public DbSet<PasswordResetRequest> PasswordResetRequests { get; set; }
 
+    // guided-first-days C: a colleague's first-password link. No ClinicId (reached through its user, FK cascade), so no
+    // filter — the link is opened by an anonymous request with no clinic in scope, like a password reset.
+    public DbSet<StaffInvitation> StaffInvitations { get; set; }
+
     // The vendor's console identity population (platform-console FR-1). Like ClinicSignup above and for the same
     // structural reason, these carry **no ClinicId**: a console account belongs to no cabinet, which is the whole
     // point of it, so they sit outside the tenant filter by construction and need no named exemption in
@@ -209,6 +227,12 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     // it per clinic would be doubly wrong here: the journal's whole purpose is to read ACROSS cabinets, and the
     // rows worth most are the ones about a cabinet that no longer exists.
     public DbSet<PlatformAccessEntry> PlatformAccessEntries { get; set; }
+
+    // The console's news e-mails (console-news-broadcast). The vendor's, like the ledger above; the recipient rows
+    // carry the cabinet they went to, so they are named decisions in TenantScopeFilterTests.
+    public DbSet<PlatformNewsBroadcast> PlatformNewsBroadcasts { get; set; }
+    public DbSet<PlatformNewsRecipient> PlatformNewsRecipients { get; set; }
+    public DbSet<PlatformNewsReadMarker> PlatformNewsReadMarkers { get; set; }
 
     // A cabinet's dated right to record new work, and the append-only ledger EndsOn is a full re-fold of
     // (clinic-subscription FR-1). Both clinic-owned with non-nullable ClinicIds, so both are filtered like the
@@ -309,12 +333,15 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
         modelBuilder.Entity<PatientFile>().HasQueryFilter(f => IsSystemWide || f.ClinicId == ScopedClinicId);
         modelBuilder.Entity<PatientFileAnnotation>().HasQueryFilter(a => IsSystemWide || a.ClinicId == ScopedClinicId);
         modelBuilder.Entity<FileUploadSession>().HasQueryFilter(u => IsSystemWide || u.ClinicId == ScopedClinicId);
+        modelBuilder.Entity<ClinicCamera>().HasQueryFilter(c => IsSystemWide || c.ClinicId == ScopedClinicId);
+        modelBuilder.Entity<PhotoOriginalsCopy>().HasQueryFilter(c => IsSystemWide || c.ClinicId == ScopedClinicId);
         modelBuilder.Entity<PatientFolder>().HasQueryFilter(f => IsSystemWide || f.ClinicId == ScopedClinicId);
         modelBuilder.Entity<MedicalDocument>().HasQueryFilter(d => IsSystemWide || d.ClinicId == ScopedClinicId);
         modelBuilder.Entity<DentalRecord>().HasQueryFilter(r => IsSystemWide || r.ClinicId == ScopedClinicId);
         modelBuilder.Entity<ToothState>().HasQueryFilter(t => IsSystemWide || t.ClinicId == ScopedClinicId);
         modelBuilder.Entity<PatientMedicalHistory>().HasQueryFilter(h => IsSystemWide || h.ClinicId == ScopedClinicId);
         modelBuilder.Entity<PatientFamilyHistory>().HasQueryFilter(h => IsSystemWide || h.ClinicId == ScopedClinicId);
+        modelBuilder.Entity<PatientLegacyHistoryEntry>().HasQueryFilter(h => IsSystemWide || h.ClinicId == ScopedClinicId);
         modelBuilder.Entity<Appointment>().HasQueryFilter(a => IsSystemWide || a.ClinicId == ScopedClinicId);
 
         // The Google→App import ledger. Filtered like every other clinic-owned root: a run names what a pass
@@ -329,7 +356,9 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
         // (plan R-5).
         modelBuilder.Entity<StaffNotification>().HasQueryFilter(n => IsSystemWide || n.ClinicId == ScopedClinicId);
         modelBuilder.Entity<StaffMessage>().HasQueryFilter(m => IsSystemWide || m.ClinicId == ScopedClinicId);
+        modelBuilder.Entity<ProductFeedback>().HasQueryFilter(f => IsSystemWide || f.ClinicId == ScopedClinicId);
         modelBuilder.Entity<StaffChatReadMarker>().HasQueryFilter(r => IsSystemWide || r.ClinicId == ScopedClinicId);
+        modelBuilder.Entity<PlatformNewsReadMarker>().HasQueryFilter(m => IsSystemWide || m.ClinicId == ScopedClinicId);
         modelBuilder.Entity<StaffQuickMessageList>().HasQueryFilter(l => IsSystemWide || l.ClinicId == ScopedClinicId);
         // Invoice is directly clinic-owned → filtered like the other aggregate roots. Its children
         // (InvoiceLine/Payment) are reached only through the invoice, so they need no filter of their own.
@@ -367,6 +396,11 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
         // StockItem's own child StockMovement was filtered while its PARENT was not: the backstop protected the
         // ledger but not the item it belongs to.
         modelBuilder.Entity<Doctor>().HasQueryFilter(d => IsSystemWide || d.ClinicId == ScopedClinicId);
+        modelBuilder.Entity<DoctorLeave>().HasQueryFilter(l => IsSystemWide || l.ClinicId == ScopedClinicId);
+        modelBuilder.Entity<StaffLeaveRequest>().HasQueryFilter(l => IsSystemWide || l.ClinicId == ScopedClinicId);
+        modelBuilder.Entity<StaffLeaveAllowanceEntry>().HasQueryFilter(e => IsSystemWide || e.ClinicId == ScopedClinicId);
+        modelBuilder.Entity<AttendanceTerminal>().HasQueryFilter(t => IsSystemWide || t.ClinicId == ScopedClinicId);
+        modelBuilder.Entity<AttendanceEntry>().HasQueryFilter(e => IsSystemWide || e.ClinicId == ScopedClinicId);
         modelBuilder.Entity<StockItem>().HasQueryFilter(s => IsSystemWide || s.ClinicId == ScopedClinicId);
         modelBuilder.Entity<Supplier>().HasQueryFilter(s => IsSystemWide || s.ClinicId == ScopedClinicId);
         // StockBatch is a child of StockItem, reached only through its filtered parent → no filter of its own,
@@ -526,6 +560,9 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
         typeof(SessionFamily),
         // clinic-pc-copy: written by the PC's heartbeat every few seconds; a lifecycle step must not 409 against it.
         typeof(ClinicRelay),
+        // guided-first-days E: « shown » / « plus tard » on one person's own question, from two tabs at worst —
+        // nothing anyone typed lives on this row, so last-write-wins is right and a 409 would be noise.
+        typeof(UserFeedbackPrompt),
     };
 
     /// <summary>

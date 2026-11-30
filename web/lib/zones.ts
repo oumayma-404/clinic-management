@@ -1,6 +1,6 @@
 import {
-  ShieldCheck, UserRound, Users, type LucideIcon } from "lucide-react"
-import { buildNavSections } from "@/lib/nav"
+  Camera, CalendarOff, Fingerprint, ShieldCheck, UserRound, Users, type LucideIcon } from "lucide-react"
+import { buildNavSections, NEWS_NAV_ITEM } from "@/lib/nav"
 
 /**
  * The app's five **zones**, and the one place their colour is decided.
@@ -129,15 +129,20 @@ export const ZONES: Record<ZoneKey, Zone> = {
  */
 const ROUTE_ZONES: Array<[string, ZoneKey]> = [
   ["/appointments", "daily"],
+  // The salle d'attente is the agenda's day as it happens, so it shares the agenda's zone.
+  ["/salle-attente", "daily"],
   // « À clôturer » is the agenda's other half — finishing the séances the agenda booked — so it shares its zone.
   ["/a-cloturer", "daily"],
   ["/recurring-series", "daily"],
   ["/waiting-list", "daily"],
+  ["/conges", "daily"],
   ["/patients", "daily"],
   // « Fichiers » is the patient list read a different way, so it shares its zone — and it must be listed
   // explicitly rather than left to the `daily` fall-back, or the rail would highlight one hue while the page
   // header drew the default and the two surfaces would stop reading as the same place.
   ["/fichiers", "daily"],
+  // « Importer les photos » files into those same drawers (`features/camera-photo-import`), so it shares their zone.
+  ["/photos", "daily"],
   ["/documents", "clinical"],
   ["/treatment-plans", "clinical"],
   ["/lab-orders", "clinical"],
@@ -163,6 +168,7 @@ const ROUTE_ZONES: Array<[string, ZoneKey]> = [
   ["/abonnement", "config"],
   // This account's own second factor — administration of oneself, not of the clinic's money or its records.
   ["/securite", "config"],
+  ["/nouveautes", "config"],
 ]
 
 /**
@@ -211,8 +217,15 @@ const NAV_ICONS: Array<[string, LucideIcon]> = buildNavSections("admin").flatMap
  */
 const EXTRA_ICONS: Array<[string, LucideIcon]> = [
   ["/mon-profil", UserRound],
+  // A secretary's own congés: in her rail only, and only while the cabinet has them switched on.
+  ["/conges", CalendarOff],
+  // Her own pointage: in her rail only while her account pointe.
+  ["/mes-presences", Fingerprint],
   ["/securite", ShieldCheck],
+  [NEWS_NAV_ITEM.href, NEWS_NAV_ITEM.icon],
   ["/patients", Users],
+  // Opened from « Fichiers », a patient's files and the Windows app — never from the rail.
+  ["/photos", Camera],
 ]
 
 export function navIconForPath(pathname: string | null | undefined): LucideIcon | undefined {

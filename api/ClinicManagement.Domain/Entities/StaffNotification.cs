@@ -48,6 +48,14 @@ public class StaffNotification : AggregateRoot<Guid>
     public string? TargetUserId { get; private set; }
 
     /// <summary>
+    /// A second user who sees a targeted row besides <see cref="TargetUserId"/> — today only the person who booked
+    /// the RDV a post-visit review is about (<c>cabinet-de-groupe</c> D6, owner's call 2026-11-16): in a cabinet where
+    /// the secretary fills the fiches she keeps the prompt once the RDV names the dentist. Meaningless while
+    /// <see cref="TargetUserId"/> is null, since the row is then clinic-wide.
+    /// </summary>
+    public string? AlsoTargetUserId { get; private set; }
+
+    /// <summary>
     /// Which subscription-expiry threshold this row announces — 7, 3, 1 or 0 days
     /// (<c>clinic-subscription</c> FR-5). The dedupe key for « one genuinely new unread row per threshold », and a
     /// real column rather than a French message prefix, because recovering behaviour by matching prose is the
@@ -201,6 +209,68 @@ public class StaffNotification : AggregateRoot<Guid>
     }
 
     /// <summary>
+    /// « Stockage presque plein » (<c>features/camera-photo-import</c>), for the clinic's administrators only: both ways
+    /// out — deleting large files, asking APEXA for more space from « Abonnement » — are theirs, and reception can use
+    /// neither. No actor (nobody « did » a disk filling up) and no target user.
+    /// </summary>
+    public static StaffNotification ForStorageNearlyFull(
+        Guid id, Guid clinicId, string title, string message, DateTime effectiveFeedTimeUtc)
+    {
+        var notification = new StaffNotification(
+            id, clinicId, NotificationCategory.StorageNearlyFull, title, message,
+            effectiveFeedTimeUtc, NotificationTargetKind.Subscription);
+        notification.TargetRole = User.RoleAdmin;
+        return notification;
+    }
+
+    /// <summary>A congé event: for one secretary (<paramref name="targetUserId"/>) or, when null, for every admin.</summary>
+    public static StaffNotification ForStaffLeave(
+        Guid id, Guid clinicId, NotificationCategory category, string title, string message,
+        string actorUserId, string? targetUserId)
+    {
+        if (category is not (NotificationCategory.StaffLeaveRequested or NotificationCategory.StaffLeaveApproved
+            or NotificationCategory.StaffLeaveRejected or NotificationCategory.StaffLeaveCancelled))
+            throw new ArgumentOutOfRangeException(nameof(category), category, "Not a congé category.");
+        var notification = new StaffNotification(
+            id, clinicId, category, title, message, DateTime.UtcNow, NotificationTargetKind.StaffLeaveRequest,
+            actorUserId: actorUserId, targetUserId: targetUserId);
+        if (targetUserId == null)
+            notification.TargetRole = User.RoleAdmin;
+        return notification;
+    }
+
+    /// <summary>
+    /// A pointage setup event: for one person (<paramref name="targetUserId"/>, opening her pointage) or, when null, for
+    /// every admin (opening « Paramètres → Équipe »).
+    /// </summary>
+    public static StaffNotification ForAttendance(
+        Guid id, Guid clinicId, NotificationCategory category, string title, string message, string? targetUserId,
+        string? actorUserId, DateTime nowUtc)
+    {
+        if (category is not (NotificationCategory.AttendanceSchemaToCreate or NotificationCategory.AttendanceBorneInstalled
+            or NotificationCategory.AttendanceBorneNotReceived or NotificationCategory.AttendanceSchemaBlocked))
+            throw new ArgumentOutOfRangeException(nameof(category), category, "Not a pointage setup category.");
+        var notification = new StaffNotification(
+            id, clinicId, category, title, message, nowUtc,
+            targetUserId is null ? NotificationTargetKind.AttendanceSettings : NotificationTargetKind.Attendance,
+            actorUserId: actorUserId, targetUserId: targetUserId);
+        if (targetUserId is null)
+            notification.TargetRole = User.RoleAdmin;
+        return notification;
+    }
+
+    /// <summary>« Départ non pointé » (<c>pointage-obligatoire</c> AC-6): for her alone; nobody « did » it.</summary>
+    public static StaffNotification ForDepartureMissing(
+        Guid id, Guid clinicId, string title, string message, string targetUserId, DateTime nowUtc)
+    {
+        if (string.IsNullOrWhiteSpace(targetUserId))
+            throw new ArgumentException("The reminder is for one person.", nameof(targetUserId));
+        return new StaffNotification(
+            id, clinicId, NotificationCategory.AttendanceDepartureMissing, title, message, nowUtc,
+            NotificationTargetKind.Attendance, targetUserId: targetUserId);
+    }
+
+    /// <summary>
     /// Repoints a pending reminder to a new due time (used when its appointment is rescheduled),
     /// refreshing the French title/message to reflect the new time.
     /// </summary>
@@ -221,6 +291,15 @@ public class StaffNotification : AggregateRoot<Guid>
         TargetUserId = targetUserId;
         Title = title ?? throw new ArgumentNullException(nameof(title));
         Message = message ?? throw new ArgumentNullException(nameof(message));
+    }
+
+    /// <summary>
+    /// Sets the second recipient of a targeted row (<see cref="AlsoTargetUserId"/>). Cleared when it is the target
+    /// itself, so one person never reads one prompt as two.
+    /// </summary>
+    public void SetAlsoTarget(string? userId)
+    {
+        AlsoTargetUserId = string.IsNullOrWhiteSpace(userId) || userId == TargetUserId ? null : userId;
     }
 
     /// <summary>

@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { MARITAL_STATUS_NONE, maritalStatusOptions } from "@/lib/marital-status"
 import {
   MAX_TOBACCO_PER_DAY,
   SMOKING_STATUSES,
@@ -38,6 +39,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
+import { showErrorToast } from "@/lib/errors"
 import { FormErrorBanner } from "@/components/ui/form-error-banner"
 import { useConflict } from "@/lib/hooks/use-conflict"
 import { useCarriedDraft } from "@/lib/hooks/use-carried-draft"
@@ -289,6 +291,10 @@ export function EditPatientDialog({ open, onOpenChange, patient, onSuccess, focu
   const [addressLine, setAddressLine] = useState("")
   // « Adressé par » — the referring practitioner. Optional, free text (usually a doctor outside this clinic).
   const [referredBy, setReferredBy] = useState("")
+  // « Profession », « Situation familiale », « Pays d'origine » — free text, all optional.
+  const [occupation, setOccupation] = useState("")
+  const [maritalStatus, setMaritalStatus] = useState("")
+  const [countryOfOrigin, setCountryOfOrigin] = useState("")
   const [reminderConsent, setReminderConsent] = useState<ReminderConsent>("NotRecorded")
 
   // Who took the answer and when. Shown rather than hidden because a consent nobody can date is one the cabinet
@@ -413,6 +419,9 @@ export function EditPatientDialog({ open, onOpenChange, patient, onSuccess, focu
       setEmail(v.email)
       setAddressLine(v.addressLine)
       setReferredBy(v.referredBy)
+      setOccupation(v.occupation)
+      setMaritalStatus(v.maritalStatus)
+      setCountryOfOrigin(v.countryOfOrigin)
       setReminderConsent(v.reminderConsent)
     },
     reason: (v) => setConsultationReason(v.consultationReason),
@@ -435,7 +444,7 @@ export function EditPatientDialog({ open, onOpenChange, patient, onSuccess, focu
     firstName, lastName, gender, birthdate, dentition,
     phone, phoneCountry,
     extraPhones: extraPhones.map(({ value, country }) => ({ value, country })),
-    email, addressLine, referredBy, reminderConsent,
+    email, addressLine, referredBy, occupation, maritalStatus, countryOfOrigin, reminderConsent,
     consultationReason, allergies, medications, chronicDiseases,
     smokingStatus, smokingPerDay, smokingUnit,
     notes: patientNotes, importantNotes: patientImportantNotes,
@@ -1106,6 +1115,10 @@ export function EditPatientDialog({ open, onOpenChange, patient, onSuccess, focu
           // Always present (possibly ""), so emptying the box clears the stored value instead of
           // reading as "leave it alone" — same reason as the two contact fields above.
           referredBy: referredBy.trim(),
+          // Always present (possibly ""), for the same reason: emptying a box must clear it.
+          occupation: occupation.trim(),
+          maritalStatus: maritalStatus.trim(),
+          countryOfOrigin: countryOfOrigin.trim(),
           // Always sent, like the fields above: the control has three explicit states and « non renseigné » is
           // one of them, so omitting it would make un-recording an answer impossible.
           reminderConsent,
@@ -1238,6 +1251,9 @@ export function EditPatientDialog({ open, onOpenChange, patient, onSuccess, focu
           medications: medications.trim() || undefined,
           address: addressObj,
           referredBy: referredBy.trim() || undefined,
+          occupation: occupation.trim() || undefined,
+          maritalStatus: maritalStatus.trim() || undefined,
+          countryOfOrigin: countryOfOrigin.trim() || undefined,
           // Omitted at « non renseigné » so a new patient is created with an honest « nobody has asked »
           // rather than a recorded answer with today's date on it.
           reminderConsent: reminderConsent === "NotRecorded" ? undefined : reminderConsent,
@@ -1298,10 +1314,7 @@ export function EditPatientDialog({ open, onOpenChange, patient, onSuccess, focu
          * edited it — the conflict branch deliberately does NOT resync, or a retry would overwrite a real one.
          */
         await resync()
-        toast.error(patient ? "La mise à jour a échoué" : "La création a échoué", {
-          description: conflict.error ?? fallback,
-          duration: 4000,
-        })
+        showErrorToast(err, { title: patient ? "La mise à jour a échoué" : "La création a échoué", fallback })
       }
     } finally {
       setLoading(false)
@@ -1318,7 +1331,7 @@ export function EditPatientDialog({ open, onOpenChange, patient, onSuccess, focu
         prop, so a successful save closes without being asked to confirm — no `markClean` bookkeeping, and no
         way for the two to fall out of step (AC-23). */}
     <Dialog open={open} onOpenChange={guard.onOpenChange}>
-      <DialogContent mobile="sheet" className="gap-0 p-0 md:max-h-[90dvh] md:max-w-4xl">
+      <DialogContent mobile="sheet" className="gap-0 p-0 md:max-h-[90dvh] md:max-w-4xl" data-guide="patient-dialog">
         <DialogHeader className="p-6 pb-4">
           <div className="flex items-start justify-between">
             <div>
@@ -1412,7 +1425,7 @@ export function EditPatientDialog({ open, onOpenChange, patient, onSuccess, focu
                   *consequence* — the telephone — that consequence is still stated, which is the half that matters.
                 */}
                 {/* First Name */}
-                <div className="space-y-2">
+                <div className="space-y-2" data-guide="patient-names">
                   <Label htmlFor="firstName">
                     Prénom <span className="text-destructive">*</span>
                   </Label>
@@ -1428,7 +1441,7 @@ export function EditPatientDialog({ open, onOpenChange, patient, onSuccess, focu
                 </div>
 
                 {/* Last Name */}
-                <div className="space-y-2">
+                <div className="space-y-2" data-guide="patient-names">
                   <Label htmlFor="lastName">
                     Nom <span className="text-destructive">*</span>
                   </Label>
@@ -1471,6 +1484,40 @@ export function EditPatientDialog({ open, onOpenChange, patient, onSuccess, focu
                     value={referredBy}
                     onChange={(e) => setReferredBy(e.target.value)}
                   />
+                </div>
+
+                {/* Profession · Situation familiale · Pays d'origine — one row of three, like the phone row below.
+                    « Pays d'origine » is where the patient is FROM, never the address's country. */}
+                <div className="grid grid-cols-1 gap-4 md:col-span-2 md:grid-cols-3 md:items-start">
+                  <div className="space-y-2">
+                    <Label htmlFor="occupation">Profession</Label>
+                    <Input id="occupation" value={occupation} onChange={(e) => setOccupation(e.target.value)} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="maritalStatus">Situation familiale</Label>
+                    <Select
+                      value={maritalStatus.trim() || MARITAL_STATUS_NONE}
+                      onValueChange={(value) => setMaritalStatus(value === MARITAL_STATUS_NONE ? "" : value)}
+                    >
+                      <SelectTrigger id="maritalStatus" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={MARITAL_STATUS_NONE}>Non renseignée</SelectItem>
+                        {maritalStatusOptions(maritalStatus).map((option) => (
+                          <SelectItem key={option} value={option}>{option}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="countryOfOrigin">Pays d'origine</Label>
+                    <Input
+                      id="countryOfOrigin"
+                      value={countryOfOrigin}
+                      onChange={(e) => setCountryOfOrigin(e.target.value)}
+                    />
+                  </div>
                 </div>
 
                 {/*
@@ -2371,7 +2418,7 @@ export function EditPatientDialog({ open, onOpenChange, patient, onSuccess, focu
             <X className="h-4 w-4 mr-2" />
             Annuler
           </Button>
-          <Button type="submit" onClick={handleSave} disabled={loading}>
+          <Button type="submit" onClick={handleSave} disabled={loading} data-guide="patient-submit">
             <Save className="h-4 w-4 mr-2" />
             {loading
               ? (patient ? "Enregistrement…" : "Création…")

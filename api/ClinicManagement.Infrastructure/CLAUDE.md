@@ -9,6 +9,12 @@ rendering, local JWT auth (every deployment — Auth0 management is retired with
 self-generated HTTPS trust material, and per-clinic reference-catalog seeding. All wiring lives in
 `Extensions.cs` (`AddInfrastructure`).
 
+> **A fourth kind, `PublicDemo` (`demo-cabinet`)** — demo.apexa.tn: the hosted images on their own database and keys,
+> anonymous visitors, nothing saved. Two capabilities only it holds — **`RefusesWrites`** and **`IssuesDemoSessions`**
+> (reached from Application through `IDemoPolicy`) — and **`ProtectsKeyRingWithCertificate`**, which replaced the two
+> `Kind == HostedMultiTenant` tests in `LocalDataProtection` (true for both hosted kinds). `PermitsOsPush` has an explicit
+> arm: a missing one throws at startup. See `features/demo-cabinet/`.
+>
 > **18 capabilities now** — the newest is **`SellsVendorMessaging`** (`HostedMultiTenant` only): does the *vendor*
 > buy this deployment's WhatsApp messages and meter them per cabinet? Where false the whole
 > `vendor-whatsapp-messaging-quota` feature is **absent** rather than present-and-refusing — no `/rappels` section,
@@ -47,6 +53,7 @@ self-generated HTTPS trust material, and per-clinic reference-catalog seeding. A
 
 ## EF Core Persistence (`Persistence/`)
 
+- **`WaitingRoomPaymentInterceptor.cs`** (`salle-attente`) — any added `Payment` / `InstallmentPayment` ends the chair of the visit its note or fiche names (`Appointment.EndChairIfOpen`); never throws. ⚠️ Registered **first** in `AddInterceptors`, before the audit one, or the appointment it closes is missing from that save's audit rows (`WaitingRoomCoverageTests`).
 - **`AuditSaveChangesInterceptor.cs`** — writes the audit ledger (`adoption-qa-i-access-control-and-audit` I6).
   One row per mutated **aggregate root**, carrying the actor (`IAuditActorProvider`), the clinic, the entity, the
   action, and for updates/deletes a compact changed-field summary.
@@ -205,7 +212,7 @@ self-generated HTTPS trust material, and per-clinic reference-catalog seeding. A
   is null and every global clinic filter is inactive — no `IgnoreQueryFilters()` needed. `SchemaVerificationReader`
   is the only class here that queries **PostgreSQL's own catalog** (`pg_extension`, `pg_constraint`, `pg_index`,
   `information_schema.columns`) over raw ADO, because those views are not in the EF model at all; it also projects
-  the **model's** declared indexes/FKs/precisions so the service can diff the two sides. Note it excludes owned-type
+  the **model's** declared indexes/FKs/precisions so the service can diff the two sides. ⚠️ « admins without a factor holding a live session » is read only where `RequiresAdminSecondFactor` (hosted, PC de secours): on the LAN install and the demo it is the allowed state, and on the demo every visitor is that admin. Note it excludes owned-type
   and table-splitting identity "foreign keys" (`Patients(Id) -> Patients`) — PostgreSQL has no such constraint and
   reporting them produced 7 false positives on the first run.
 - **`UnitOfWork.cs`** — `IUnitOfWork`: wraps `SaveChangesAsync` + `BeginTransaction/Commit/Rollback`.
@@ -347,6 +354,17 @@ documents, nullable-patient appointments, and the multi-tenant clinic/user/docto
   so no backfill and nothing for the destructive-before-backfill hazard to bite on; EF emitted no `xmin` because
   an `AddColumn` creates no table. Verified against the live database: the drift set before and after is
   **identical** (4 pre-existing, none touching `Users`).
+- **`20261103115435_AddOnboardingSignInColumns`** (`guided-first-days` A/B) — three nullable `Users` columns:
+  `TotpEnrolmentStartedAt` (a pending authenticator QR is shown again for 24 h instead of re-minted), and
+  `PhoneAppFirstSignInAt` / `PhoneAppPlatform` (`varchar(32)`, first sign-in from the phone app). Hand-written
+  (migration + Designer derived from the snapshot). No default, no backfill. Verified on a throwaway database:
+  `verify-schema` identical before and after, no `xmin` column.
+- **`20261103154609_AddStaffInvitations`** (`guided-first-days` C) — one new `StaffInvitations` table: unique `UserId`
+  (re-armed in place) and unique `TokenHash`, a `(ConsumedAtUtc, ExpiresAtUtc)` purge index, and a **required FK to
+  `Users`, cascade** — so deleting an account or a cabinet takes its invitation by the model (`ClinicPurge` reaches it
+  through that FK). Scaffolded; the `xmin` column EF emitted was removed by hand. Excluded from the archive and the PC
+  de secours (`ClinicArchiveScope.Excluded`); swept by `SessionFamilyPurgeJob`. Verified on a throwaway database:
+  `verify-schema` diff = the 4 new items only.
 - **`20260815110947_AddSuppliers`** (`stock-fournisseurs`) — one new `Suppliers` table, `SupplierId` on
   `StockItems` **and** `LabWorkOrders`, four backfills, and the drop of the free-text `StockItems.Supplier`.
   ⚠️ **The statement order is the design, not the scaffolder's.** EF emitted `DropColumn("Supplier")` as the
@@ -405,7 +423,8 @@ Concrete EF Core impls of Domain repo interfaces. Pattern: ctor-inject `Applicat
 | `IDentalRecordRepository` | `DentalRecordRepository` |
 | `IToothStateRepository` | `ToothStateRepository` (persistent odontogram) |
 | `IPatientFolderRepository` | `PatientFolderRepository` |
-| `IPatientFileRepository` | `PatientFileRepository` |
+| `IPatientFileRepository` | `PatientFileRepository`. Camera half (`camera-photo-import`): imported capture keys, the originals each clinic PC holds (`GetCameraOriginalTotalsAsync`, `GetUncoveredOriginalsAsync`), hosted bytes per cabinet. ⚠️ **`GetClinicManifestPageAsync` lists HOSTED files only**: a coffre file's download answers 400, and ten in a row stopped every mirror run at the first imaging series |
+| `IClinicCameraRepository` · `IPhotoOriginalsCopyRepository` · `IClinicStorageQuotaReader` | `ClinicCameraRepository`, `PhotoOriginalsCopyRepository` (unique `(ClinicId, HeldBy)`), `ClinicStorageQuotaReader` (a cabinet's own ceiling, or null for the default). Tables `ClinicCameras`, `PhotoOriginalsCopies`; `Clinics.StorageQuotaBytes` (nullable, no default). `ClinicActivityRepository`'s portfolio join gained a correlated hosted-bytes `SUM` and the `Storage` sort |
 | `IMedicalDocumentRepository` | `MedicalDocumentRepository` |
 | `IUserRepository` | `UserRepository`. ⚠️ `GetByAuth0SubAsync` and `GetByEmailAsync` **include `RecoveryCodes`**, and every second-factor path depends on it. `User.RecoveryCodes` projects a private backing list, so an unloaded collection is not stale — it is **empty**, and every question asked of it answers as if the account held no codes: « Sécurité » reported « 0 code inutilisé » over eight live rows, `ReplaceRecoveryCodes`' `Clear()` revoked nothing so a regeneration *added* eight instead of replacing, `DisableTotp` left spendable rows behind an un-enrolled factor, and `ConsumeRecoveryCode` matched nothing — so the one way back a user can take alone refused every code they owned. Nothing threw in any of the four. ⚠️ `GetByAuth0SubAsync` returns the **already-tracked** caller when both includes are `IsLoaded` — it is asked 2–3 times per request (middleware, clinic resolver, post-commit broadcast), and the tracked instance is what a re-query would return anyway. `GetByIdAsync` deliberately does **not** include them (the per-request enforcement middleware reads it); `RecoveryCodeLoadingCoverageTests` derives which reads must, from which files touch the collection |
 | `IClinicRepository` | `ClinicRepository` |
@@ -608,7 +627,8 @@ no consent flag and no audit of which patient was sent.
   (one read per page, same « newest row » order as the card) through `PlatformClinicRowMapper`.
   The same job e-mails the **vendor** once per problem episode (`RelayIncidents`, `RelayVendorAlertRules`) through
   `Application/Features/Platform/VendorAlertRecipients` — the channel shared with `server-loss-recovery`'s backup
-  alerts (`Backup:AlertEmail`, else every active console account). ⚠️ `RelayIncident` is on `ClinicArchiveScope.Excluded`
+  alerts (`Backup:AlertEmail`, else every active console account). ⚠️ **Off since 2026-10-26** at the vendor's request:
+  episodes are still recorded, and only `Relay:EmailVendorAlerts=true` sends them. ⚠️ `RelayIncident` is on `ClinicArchiveScope.Excluded`
   (hence the copy's too) and is deliberately not an aggregate root, so it never reaches the cabinet's journal.
 - **Retired PC (PC side)**: `RelayLocalStatus` (singleton, re-reads the state file every 5 s) is what the login and
   `RelayLeaseGateMiddleware` ask — a retired PC opens for admins only, and nothing about it is written to the DB.
@@ -840,6 +860,7 @@ no consent flag and no audit of which patient was sent.
   between them behind the text, the only part ever stretched); with no letterhead the page
   is byte-for-byte the old A4 + 2 cm. The four money documents share `ClinicIdentityHeader`. A page that sets its
   own margins ignores the letterhead — `LetterheadRenderTests` fails on it. See `features/document-letterhead/notes.md`.
+- **`SpecimenPdfGenerationService`** + **`SpecimenStamp`** (`demo-cabinet` AC-5.5) — on the demo only (`For(IDemoPolicy, inner)` in `Extensions.cs`), every PDF leaving `IPdfGenerationService` gets a light diagonal « SPÉCIMEN — DÉMONSTRATION », a footer line and `/Keywords`, stamped with PdfSharp on the finished bytes. ⚠️ Not in `DocumentPage`: the P 061 and BS1 overlays never reach it. `SpecimenPdfTests` invokes every interface method through the wrap.
 - **`CnamBs1BulletinRenderer`** (internal) — stamps `bulletin-cnam` data onto the genuine CNAM **BS1** form
   (`Assets/BS1.pdf`) at calibrated coordinates (2-page A4-landscape) using **PdfSharp**; fills only the
   dentist-relevant regions (IDU comb, régime/lien ticks, assuré/malade identity, the 6-row dental acts table incl.

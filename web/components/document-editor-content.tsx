@@ -57,8 +57,10 @@ import type { BillableActLine } from "@/lib/api/dental-records"
 import { useMedications, useProcedureTypes } from "@/lib/hooks/use-catalogues"
 import type { PatientDto, MedicationDto } from "@/lib/api/types"
 import { ApiError } from "@/lib/api/client"
-import { getErrorMessage } from "@/lib/errors"
+import { getErrorMessage, showErrorToast } from "@/lib/errors"
 import { useDoctors } from "@/lib/hooks/use-doctors"
+import { PractitionerSelect, PRACTITIONER_CHOICE_REQUIRED, isGroupPractice } from "@/components/practitioner-select"
+import type { DoctorDto } from "@/lib/api/clinics"
 import { specialtyLabel } from "@/lib/specialties"
 import { format, parseISO } from "date-fns"
 import { fr } from "date-fns/locale"
@@ -414,6 +416,23 @@ function MedicationItem({
   )
 }
 
+/** A printed name that only ever meant « nobody » — the editor's own placeholder. */
+function isPlaceholderName(name: string | null | undefined): boolean {
+  const trimmed = (name ?? "").trim()
+  return trimmed === "" || trimmed === "Dr. [Nom]"
+}
+
+/**
+ * A document written before it recorded its dentist, matched by its printed name — exact and case-insensitive, the
+ * fiche's « Dr. » prefix ignored. Two dentists sharing the name match nobody: a guess is not a match.
+ */
+function doctorByPrintedName(roster: DoctorDto[], printed: string): DoctorDto | undefined {
+  if (isPlaceholderName(printed)) return undefined
+  const key = (name: string) => name.trim().replace(/^dr\.?\s+/i, "").toLocaleLowerCase("fr")
+  const matches = roster.filter((d) => d.id && key(d.name) === key(printed))
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 export function DocumentEditorContent() {
   const router = useRouter()
   const params = useParams()
@@ -581,18 +600,6 @@ export function DocumentEditorContent() {
     loadClinicInfo()
   }, [])
 
-  // FR-2.5: the CNOMDT ordre from the current doctor's profile, for the A4 preview's letterhead — never
-  // retyped. Only fills when empty, so a legacy document's stored ordre is kept. Re-runs on `documentId` too:
-  // loading a document sets it to "" (possibly after the doctor already resolved), so depending on the id
-  // re-applies the profile fallback instead of leaving the preview's letterhead a line short of the PDF's.
-  // ⚠️ The certificat does not print it at all — see `DocumentIdentity.CarriesOrdreNumber`.
-  useEffect(() => {
-    const ordre = currentUserDoctor?.ordreNumberCnomdt
-    if (ordre) {
-      setFormFields((prev) => (prev.doctorOrderNumber ? prev : { ...prev, doctorOrderNumber: ordre }))
-    }
-  }, [currentUserDoctor, documentId])
-
   /*
    * ── K3: the treating practitioner is chosen, never guessed ──────────────────────────────────────────────────
    *
@@ -607,30 +614,74 @@ export function DocumentEditorContent() {
    * (`features/cnam-ui-withdrawal/notes.md`), so what is left here is the defaulting effect alone.
    */
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>("")
+  /** The named refusal under « Émis par » (cabinet de groupe A1) — never a silently disabled button. */
+  const [doctorError, setDoctorError] = useState<string | null>(null)
+  const doctorFieldRef = useRef<HTMLButtonElement>(null)
+  /** The loaded document's own issuer — what it reopens on, before any default. */
+  const [loadedIssuer, setLoadedIssuer] = useState<{
+    issuingDoctorId: string | null
+    doctorName: string
+    doctorSpecialty: string
+  } | null>(null)
+  /** The RDV's dentist when the editor was opened from a visit (`?appointmentId=`), and whether that read settled. */
+  const [appointmentDoctorId, setAppointmentDoctorId] = useState<string | null>(null)
+  const [appointmentDoctorSettled, setAppointmentDoctorSettled] = useState(!(urlAppointmentId && !urlDocumentId))
+  const groupPractice = isGroupPractice(doctors)
 
   /*
-   * Default the selection: the logged-in user's own doctor record when there is one, otherwise — and only when the
-   * clinic has **exactly one** practitioner — that one. The single-dentist case is not a guess (there is nothing to
-   * guess between), and the spec is explicit that such a cabinet must not be handed a pointless empty picker; the
-   * control stays visible and pre-filled. With two or more practitioners and no linked doctor, this deliberately
-   * leaves the field empty.
-   *
-   * Fills only while empty, so it never overrides a choice the user has made, and re-runs on `documentId` for the
-   * same reason the ordre effect does: loading a document can land after the roster has already resolved.
+   * Default the selection, in this order (cabinet de groupe A1): the document's own issuer › a legacy document's
+   * printed name matched exactly › the RDV's dentist › the signed-in dentist › the only active one › nobody.
+   * It waits for the document and the RDV to load — filling from the signed-in dentist first is how reopening a
+   * colleague's ordonnance used to re-issue it in the reader's name. Fills only while empty, so it never overrides
+   * a choice the user made.
    */
   useEffect(() => {
     if (selectedDoctorId) return
-    if (currentUserDoctor?.id) {
+    if (loadingDocument || !appointmentDoctorSettled) return
+    if (loadedIssuer) {
+      const own = loadedIssuer.issuingDoctorId
+        ? allDoctors.find((d) => d.id === loadedIssuer.issuingDoctorId)
+        : undefined
+      const named = own ?? doctorByPrintedName(allDoctors, loadedIssuer.doctorName)
+      if (named?.id) {
+        setSelectedDoctorId(named.id)
+        return
+      }
+      // A legacy document naming nobody on the roster keeps its printed name — except at one dentist, where the
+      // editor has always printed that dentist.
+      if (doctors.length === 1 && doctors[0].id) setSelectedDoctorId(doctors[0].id)
+      return
+    }
+    const rdvDoctor = appointmentDoctorId ? doctors.find((d) => d.id === appointmentDoctorId) : undefined
+    if (rdvDoctor?.id) {
+      setSelectedDoctorId(rdvDoctor.id)
+      return
+    }
+    if (currentUserDoctor?.id && currentUserDoctor.isActive !== false) {
       setSelectedDoctorId(currentUserDoctor.id)
       return
     }
     if (doctors.length === 1 && doctors[0].id) {
       setSelectedDoctorId(doctors[0].id)
     }
-  }, [currentUserDoctor, doctors, selectedDoctorId, documentId])
+  }, [
+    allDoctors, appointmentDoctorId, appointmentDoctorSettled, currentUserDoctor, doctors, loadedIssuer,
+    loadingDocument, selectedDoctorId,
+  ])
 
   // A reopened document keeps its prescriber even once retired (I3) — the roster is only for the default.
   const chosenDoctor = allDoctors.find((d) => d.id === selectedDoctorId) ?? null
+  /** A legacy document's printed identity, kept when nobody on the roster matches it. */
+  const legacyIssuer = !chosenDoctor && loadedIssuer && !isPlaceholderName(loadedIssuer.doctorName) ? loadedIssuer : null
+  /** 2+ dentists and nobody named: save, print and download are refused by name. */
+  const issuerMissing = groupPractice && !chosenDoctor && !legacyIssuer
+  const refuseWithoutIssuer = (): boolean => {
+    if (!issuerMissing) return false
+    setDoctorError(PRACTITIONER_CHOICE_REQUIRED)
+    toast.error(PRACTITIONER_CHOICE_REQUIRED)
+    doctorFieldRef.current?.focus()
+    return true
+  }
 
   /*
    * ⚠️ The `doctors[0]` fall-back is **gone**, for every document type — the narrow scoping K3 left in place no
@@ -648,12 +699,24 @@ export function DocumentEditorContent() {
    * Note what did *not* change: the defaulting effect above still pre-fills the caller's own record, and still
    * pre-fills the single-practitioner cabinet — there is nothing to guess between there. This only stops the
    * ≥2-practitioner case from silently picking one, which is exactly the case reception works in.
+   *
+   * ⚠️ And no fall-back to `currentUserDoctor` either (A1): the defaulting effect already offers it for a NEW
+   * document, and falling back here re-issued every reopened document in the reader's name.
    */
-  const selectedDoctor = chosenDoctor ?? currentUserDoctor ?? null
+  const selectedDoctor = chosenDoctor
 
+  // FR-2.5: the issuer's CNOMDT ordre on the A4 preview's letterhead — never retyped, and the chosen dentist's,
+  // since the server prints that one. A dentist with none leaves a legacy document's stored ordre in place.
+  // ⚠️ The certificat does not print it at all — see `DocumentIdentity.CarriesOrdreNumber`.
+  useEffect(() => {
+    const ordre = selectedDoctor?.ordreNumberCnomdt
+    if (ordre) {
+      setFormFields((prev) => (prev.doctorOrderNumber === ordre ? prev : { ...prev, doctorOrderNumber: ordre }))
+    }
+  }, [selectedDoctor?.id, selectedDoctor?.ordreNumberCnomdt, documentId])
 
   const formData = {
-    doctorName: selectedDoctor?.name || "Dr. [Nom]",
+    doctorName: selectedDoctor?.name || legacyIssuer?.doctorName || "Dr. [Nom]",
     /**
      * AC-P2.42 — mapped **here**, at the single point every printed surface derives from: the letterhead, the
      * certificat body sentence, the DOCX letterhead + signature block, and the on-screen preview's letterhead +
@@ -667,7 +730,8 @@ export function DocumentEditorContent() {
      * English catalog key (AC-P2.43). `specialtyLabel` passes unknown values through, so re-saving an older
      * French snapshot is idempotent.
      */
-    doctorSpecialty: specialtyLabel(selectedDoctor?.specialty) || "[Spécialité]",
+    doctorSpecialty:
+      (selectedDoctor ? specialtyLabel(selectedDoctor.specialty) : legacyIssuer?.doctorSpecialty) || "[Spécialité]",
     clinicName: clinicInfo?.name || "[Nom du cabinet]",
     clinicAddress: clinicInfo?.address || "[Adresse]",
     clinicCity: clinicInfo?.city || "",
@@ -755,8 +819,12 @@ export function DocumentEditorContent() {
         if (!cancelled && appointment.patientId) {
           setSelectedPatient(appointment.patientId)
         }
+        // The visit's dentist is who the document defaults to (cabinet de groupe A1).
+        if (!cancelled) setAppointmentDoctorId(appointment.doctorId ?? null)
       } catch {
         // Non-blocking — the user can still pick the patient manually.
+      } finally {
+        if (!cancelled) setAppointmentDoctorSettled(true)
       }
     }
     preselectFromAppointment()
@@ -801,6 +869,13 @@ export function DocumentEditorContent() {
           // reached from three places and the only copy that can be trusted is the one the GET just returned.
           setDocumentVersion(doc.version)
           setSelectedPatient(doc.patientId)
+          // Reopen on THIS document's dentist, never on whoever is reading it (cabinet de groupe A1).
+          setLoadedIssuer({
+            issuingDoctorId: doc.issuingDoctorId ?? null,
+            doctorName: doc.doctorName,
+            doctorSpecialty: doc.doctorSpecialty,
+          })
+          setSelectedDoctorId("")
 
           // Parse and set form fields from contentJson
           const content = JSON.parse(doc.contentJson)
@@ -1143,6 +1218,10 @@ export function DocumentEditorContent() {
       return;
     }
 
+    if (refuseWithoutIssuer()) {
+      return;
+    }
+
     if (saving) {
       return; // Prevent action while saving
     }
@@ -1372,6 +1451,10 @@ export function DocumentEditorContent() {
       return;
     }
 
+    if (refuseWithoutIssuer()) {
+      return;
+    }
+
     const loadingToast = toast.loading("Génération du PDF…", {
       description: "Un instant, le document se prépare.",
     });
@@ -1439,11 +1522,7 @@ export function DocumentEditorContent() {
     } catch (error) {
       console.error('Error saving PDF to files:', error);
       toast.dismiss(loadingToast);
-      const errorMessage = error instanceof ApiError ? error.message : "Une erreur est survenue";
-      toast.error("L'enregistrement du PDF a échoué", {
-        description: errorMessage,
-        duration: 4000,
-      });
+      showErrorToast(error, { title: "L'enregistrement du PDF a échoué", fallback: "Une erreur est survenue" });
     }
   };
 
@@ -1475,6 +1554,10 @@ export function DocumentEditorContent() {
         description: "Sélectionnez un patient avant d'imprimer le document.",
         duration: 3000,
       });
+      return;
+    }
+
+    if (refuseWithoutIssuer()) {
       return;
     }
 
@@ -1573,6 +1656,8 @@ export function DocumentEditorContent() {
       return
     }
 
+    if (refuseWithoutIssuer()) return
+
     // No « destinataire requis » refusal any more: a lettre de liaison has no recipient field to fill, so the
     // only thing that guard could do is refuse every letter this editor can now write.
 
@@ -1634,10 +1719,8 @@ export function DocumentEditorContent() {
           recipientDoctorName: recipientDoctorName || undefined,
           recipientDoctorSpecialty: recipientDoctorSpecialty || undefined,
           contentJson,
-          // Re-assert the practitioner on every save: the editor rebuilds contentJson from its own fields, so the
-          // reserved cachet/ordre keys are not in the payload and the server re-resolves them. Omitted, it would
-          // fall back to the stored snapshot — right for the background PDF job, wrong here, where the user may
-          // have just changed who the document is issued by.
+          // The chosen dentist re-issues the document (name, spécialité, cachet from that record). Omitted — a
+          // legacy document nobody on the roster matches — the server keeps the identity it was issued with.
           issuingDoctorId: selectedDoctor?.id || undefined,
           version: documentVersion,
         })
@@ -1697,11 +1780,7 @@ export function DocumentEditorContent() {
 
     } catch (error) {
       console.error("Failed to save document:", error)
-      const errorMessage = error instanceof ApiError ? error.message : "Une erreur est survenue"
-      toast.error("L'enregistrement a échoué", {
-        description: errorMessage,
-        duration: 4000,
-      })
+      showErrorToast(error, { title: "L'enregistrement a échoué", fallback: "Une erreur est survenue" })
     } finally {
       setSaving(false)
     }
@@ -1881,6 +1960,26 @@ export function DocumentEditorContent() {
                 </PopoverContent>
               </Popover>
             </div>
+
+            {/* Cabinet de groupe A1 — who signs. Only at 2+ dentists: a one-dentist cabinet sees what it always saw. */}
+            {groupPractice && (
+              <PractitionerSelect
+                ref={doctorFieldRef}
+                id="issuing-doctor"
+                label="Émis par *"
+                value={selectedDoctorId}
+                onChange={(id) => {
+                  setSelectedDoctorId(id)
+                  setDoctorError(null)
+                }}
+                allDoctors={allDoctors}
+                keepId={selectedDoctorId || loadedIssuer?.issuingDoctorId}
+                placeholder={legacyIssuer ? legacyIssuer.doctorName : "Choisir le praticien"}
+                error={doctorError}
+                labelClassName="text-sm font-semibold text-foreground"
+                triggerClassName="data-[size=default]:h-11"
+              />
+            )}
 
             {/*
               THE PATIENT'S ALERTS, on the types that PRESCRIBE — see `DOCUMENT_TYPES_WITH_MEDICAL_ALERTS`,

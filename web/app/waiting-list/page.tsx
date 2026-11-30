@@ -198,14 +198,16 @@ export default function WaitingListPage() {
    * unchecked `slotTime` would travel straight into the booking form's time field.
    */
   const seed = useUrlFilterSeed()
-  const [slot, setSlot] = useState<{ date: string; time: string; minutes: number } | null>(() => {
+  const [slot, setSlot] = useState<{ date: string; time: string; minutes: number; doctorId?: string } | null>(() => {
     const date = seed.get("slotDate")
     const time = seed.get("slotTime")
     const minutes = Number(seed.get("slotMinutes"))
     if (!date || !time) return null
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return null
     if (!Number.isFinite(minutes) || minutes <= 0) return null
-    return { date, time, minutes }
+    // A cabinet de groupe's gap is one dentist's free time (the dashboard's « Plages libres »).
+    const doctorId = seed.get("slotDoctorId") ?? undefined
+    return { date, time, minutes, doctorId: doctorId && /^[0-9a-fA-F-]{36}$/.test(doctorId) ? doctorId : undefined }
   })
 
   /*
@@ -275,7 +277,7 @@ export default function WaitingListPage() {
       const data = await patientsApi.list()
       setPatients(data)
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Échec du chargement des patients")
+      showErrorToast(err, "Échec du chargement des patients")
     }
   }, [])
 
@@ -284,7 +286,7 @@ export default function WaitingListPage() {
     loadPatients()
   }, [loadEntries, loadPatients])
 
-  // AC-P4.21/4.26 — the salle d'attente is the canonical two-user screen: one person adds a walk-in at the
+  // AC-P4.21/4.26 — the liste d'attente is the canonical two-user screen: one person adds a walk-in at the
   // desk while another works from the same queue. It had no subscription, so both saw a stale list until
   // somebody reloaded. `waitinglist` covers the queue itself; `appointments` because promoting an entry
   // creates a rendez-vous and removes the row, which the other viewer must see too.
@@ -387,7 +389,7 @@ export default function WaitingListPage() {
       await loadEntries()
     } catch (err) {
       // The appointment was already created; only the promotion link failed.
-      toast.error(err instanceof ApiError ? err.message : "Rendez-vous créé, mais la promotion a échoué")
+      showErrorToast(err, "Rendez-vous créé, mais la promotion a échoué")
     } finally {
       setPromotingId(null)
     }
@@ -458,7 +460,7 @@ export default function WaitingListPage() {
       setEntryToDelete(null)
       await loadEntries()
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Échec du retrait")
+      showErrorToast(err, "Échec du retrait")
     } finally {
       setDeleting(false)
     }
@@ -559,7 +561,7 @@ export default function WaitingListPage() {
                   />
                 </div>
                 {/* « Promouvoir » stays a visible button rather than sinking into the menu: it is the whole
-                    point of the salle d'attente and the one action taken dozens of times a day. */}
+                    point of the liste d'attente and the one action taken dozens of times a day. */}
                 <CardList
                   className={CARDS_ONLY_LG}
                   ariaLabel="Liste d'attente"
@@ -892,6 +894,8 @@ export default function WaitingListPage() {
           if (!open) setPromoteBookEntry(null)
         }}
         defaultPatientId={promoteBookEntry?.patientId}
+        /* The slot's dentist first: the free time being filled is theirs, whoever the entry would have preferred. */
+        defaultDoctorId={slot?.doctorId ?? promoteBookEntry?.preferredDoctorId ?? undefined}
         /* The slot, when we were sent here to fill one — one instant, see `slotDefaultDate`; passing
            `defaultTime` beside it would be ignored. Deliberately NOT `defaultDurationMinutes`: a 2 h hole is
            room, not an appointment length, and defaulting it would make every use start by shortening the

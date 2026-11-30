@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using ClinicManagement.Application.Common.Services;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
@@ -35,7 +36,7 @@ public class StaffNotificationRepository : IStaffNotificationRepository
     public async Task<IReadOnlyList<StaffNotification>> GetRecentForUserAsync(
         Guid clinicId, string userId, DateTime nowUtc, int take, CancellationToken cancellationToken = default)
     {
-        return await VisibleQuery(_context, clinicId, userId, nowUtc)
+        return await VisibleQuery(_context, clinicId, userId, nowUtc, await ColleaguesOfAsync(clinicId, userId, cancellationToken))
             .OrderByDescending(n => n.EffectiveFeedTime)
             .Take(take)
             .ToListAsync(cancellationToken);
@@ -44,9 +45,22 @@ public class StaffNotificationRepository : IStaffNotificationRepository
     public async Task<IReadOnlyCollection<Guid>> GetVisibleIdsForUserAsync(
         Guid clinicId, string userId, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
-        return await VisibleQuery(_context, clinicId, userId, nowUtc)
+        return await VisibleQuery(_context, clinicId, userId, nowUtc, await ColleaguesOfAsync(clinicId, userId, cancellationToken))
             .Select(n => n.Id)
             .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The practitioners whose RDV notices this viewer does not get (cabinet-de-groupe C3) — decided by
+    /// <see cref="StaffNotificationRules.ColleaguesOf"/>, the rule the push fan-out applies too. Read once per call.
+    /// </summary>
+    private async Task<IReadOnlyCollection<Guid>> ColleaguesOfAsync(
+        Guid clinicId, string userId, CancellationToken cancellationToken)
+    {
+        var roster = await _context.Doctors.AsNoTracking()
+            .Where(d => d.ClinicId == clinicId)
+            .ToListAsync(cancellationToken);
+        return StaffNotificationRules.ColleaguesOf(roster, userId).ToList();
     }
 
     /// <summary>
@@ -59,12 +73,36 @@ public class StaffNotificationRepository : IStaffNotificationRepository
     /// compiles the very expression that ships.</para>
     /// </summary>
     public static IQueryable<StaffNotification> VisibleQuery(
-        ApplicationDbContext db, Guid clinicId, string userId, DateTime nowUtc)
+        ApplicationDbContext db, Guid clinicId, string userId, DateTime nowUtc,
+        IReadOnlyCollection<Guid>? colleagues = null)
     {
-        return db.StaffNotifications
-            .Where(n => n.ClinicId == clinicId && n.EffectiveFeedTime <= nowUtc)
-            .Where(AddressedTo(db, userId))
+        return ForViewer(db.StaffNotifications
+                .Where(n => n.ClinicId == clinicId && n.EffectiveFeedTime <= nowUtc), db, userId, colleagues)
             .Where(NotAReviewOfAVisitThatDidNotHappen(db));
+    }
+
+    /// <summary>
+    /// <see cref="AddressedTo"/> plus the cabinet-de-groupe narrowing: an RDV notice about a <paramref name="colleagues"/>'
+    /// RDV is not this viewer's (C3). The list, the unread count, « Tout effacer » and the popup all come through here.
+    /// <para>⚠️ The RDV's CURRENT dentist decides, so a reassigned RDV's notices follow it. An empty set adds no clause:
+    /// a one-dentist cabinet and every desk account read exactly what they read before.</para>
+    /// </summary>
+    public static IQueryable<StaffNotification> ForViewer(
+        IQueryable<StaffNotification> rows, ApplicationDbContext db, string userId, IReadOnlyCollection<Guid>? colleagues)
+    {
+        rows = rows.Where(AddressedTo(db, userId));
+        if (colleagues is null || colleagues.Count == 0)
+        {
+            return rows;
+        }
+
+        var theirs = colleagues.ToList();
+        var categories = StaffNotificationRules.VisitDentistCategories.ToList();
+        return rows.Where(n => !categories.Contains(n.Category)
+                               || n.AppointmentId == null
+                               || !db.Appointments.Any(a => a.Id == n.AppointmentId
+                                                            && a.DoctorId != null
+                                                            && theirs.Contains(a.DoctorId.Value)));
     }
 
     /// <summary>
@@ -77,8 +115,11 @@ public class StaffNotificationRepository : IStaffNotificationRepository
     public static System.Linq.Expressions.Expression<Func<StaffNotification, bool>> AddressedTo(
         ApplicationDbContext db, string userId) =>
         n => (n.ActorUserId == null || n.ActorUserId != userId)
-             && (n.TargetUserId == null || n.TargetUserId == userId)
-             && (n.TargetRole == null || db.Users.Any(u => u.Id == userId && u.Role == n.TargetRole))
+             && (n.TargetUserId == null || n.TargetUserId == userId || n.AlsoTargetUserId == userId)
+             && (n.TargetRole == null || db.Users.Any(u => u.Id == userId
+                 && (u.Role == n.TargetRole
+                     // An « admin » row (PC de secours, stockage, congés, pointage) is the gestionnaire's work too.
+                     || (n.TargetRole == User.RoleAdmin && u.Role == User.RoleManager))))
              && !db.NotificationDismissals.Any(d => d.NotificationId == n.Id && d.UserId == userId);
 
     /// <summary>
@@ -104,21 +145,24 @@ public class StaffNotificationRepository : IStaffNotificationRepository
     public async Task<int> CountUnreadAsync(
         Guid clinicId, string userId, DateTime userCreatedAtUtc, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
-        return await UnreadQuery(_context, clinicId, userId, userCreatedAtUtc, nowUtc)
+        return await UnreadQuery(_context, clinicId, userId, userCreatedAtUtc, nowUtc,
+                await ColleaguesOfAsync(clinicId, userId, cancellationToken))
             .CountAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<StaffNotification>> GetUnreadForUserAsync(
         Guid clinicId, string userId, DateTime userCreatedAtUtc, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
-        return await UnreadQuery(_context, clinicId, userId, userCreatedAtUtc, nowUtc)
+        return await UnreadQuery(_context, clinicId, userId, userCreatedAtUtc, nowUtc,
+                await ColleaguesOfAsync(clinicId, userId, cancellationToken))
             .ToListAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyCollection<Guid>> GetUnreadIdsForUserAsync(
         Guid clinicId, string userId, DateTime userCreatedAtUtc, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
-        return await UnreadQuery(_context, clinicId, userId, userCreatedAtUtc, nowUtc)
+        return await UnreadQuery(_context, clinicId, userId, userCreatedAtUtc, nowUtc,
+                await ColleaguesOfAsync(clinicId, userId, cancellationToken))
             .Select(n => n.Id)
             .ToListAsync(cancellationToken);
     }
@@ -133,14 +177,15 @@ public class StaffNotificationRepository : IStaffNotificationRepository
     // a review whose row the same person had just cleared. The same is true of the role clause: a secretary's badge
     // must not count an admin row she cannot open.
     public static IQueryable<StaffNotification> UnreadQuery(
-        ApplicationDbContext db, Guid clinicId, string userId, DateTime userCreatedAtUtc, DateTime nowUtc)
+        ApplicationDbContext db, Guid clinicId, string userId, DateTime userCreatedAtUtc, DateTime nowUtc,
+        IReadOnlyCollection<Guid>? colleagues = null)
     {
-        return db.StaffNotifications
-            .Where(n => n.ClinicId == clinicId
-                        && n.EffectiveFeedTime <= nowUtc
-                        && n.EffectiveFeedTime >= userCreatedAtUtc
-                        && !db.NotificationReads.Any(r => r.NotificationId == n.Id && r.UserId == userId))
-            .Where(AddressedTo(db, userId))
+        return ForViewer(db.StaffNotifications
+                .Where(n => n.ClinicId == clinicId
+                            && n.EffectiveFeedTime <= nowUtc
+                            && n.EffectiveFeedTime >= userCreatedAtUtc
+                            && !db.NotificationReads.Any(r => r.NotificationId == n.Id && r.UserId == userId)),
+                db, userId, colleagues)
             .Where(NotAReviewOfAVisitThatDidNotHappen(db));
     }
 
@@ -229,6 +274,30 @@ public class StaffNotificationRepository : IStaffNotificationRepository
                 cancellationToken);
     }
 
+    public async Task<StaffNotification?> GetPhotoOriginalsCopyStaleAsync(
+        Guid clinicId, CancellationToken cancellationToken = default)
+    {
+        // IgnoreQueryFilters for GetVaultCopyStaleAsync's reason: the daily pass runs UseSystemWide.
+        return await _context.StaffNotifications
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(
+                n => n.ClinicId == clinicId && n.Category == NotificationCategory.PhotoOriginalsCopyStale,
+                cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<StaffNotification>> GetStorageNearlyFullAlertsAsync(
+        Guid clinicId, CancellationToken cancellationToken = default)
+    {
+        // IgnoreQueryFilters for GetVaultCopyStaleAsync's reason (the console's quota change runs system-wide); the
+        // parameter is the authoritative check.
+        return await _context.StaffNotifications
+            .IgnoreQueryFilters()
+            .Where(n => n.ClinicId == clinicId && n.Category == NotificationCategory.StorageNearlyFull)
+            .OrderBy(n => n.CreatedAt)
+            .ThenBy(n => n.Id)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<StaffNotification?> GetBackupStaleAsync(
         Guid clinicId, CancellationToken cancellationToken = default)
     {
@@ -301,7 +370,8 @@ public class StaffNotificationRepository : IStaffNotificationRepository
     public async Task<IReadOnlyList<StaffNotification>> GetPendingReviewsForUserAsync(
         Guid clinicId, string userId, DateTime userCreatedAtUtc, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
-        return await UnreadQuery(_context, clinicId, userId, userCreatedAtUtc, nowUtc)
+        return await UnreadQuery(_context, clinicId, userId, userCreatedAtUtc, nowUtc,
+                await ColleaguesOfAsync(clinicId, userId, cancellationToken))
             .Where(n => n.Category == NotificationCategory.PostVisitReview)
             .OrderByDescending(n => n.EffectiveFeedTime)
             .ToListAsync(cancellationToken);
@@ -315,6 +385,15 @@ public class StaffNotificationRepository : IStaffNotificationRepository
             .IgnoreQueryFilters()
             .Where(n => n.ClinicId == clinicId && n.Category == NotificationCategory.RelayAttention)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<bool> ExistsForUserSinceAsync(
+        Guid clinicId, NotificationCategory category, string targetUserId, DateTime sinceUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.StaffNotifications
+            .AnyAsync(n => n.ClinicId == clinicId && n.Category == category && n.TargetUserId == targetUserId
+                           && n.CreatedAt >= sinceUtc, cancellationToken);
     }
 
     public async Task<IReadOnlyList<Guid>> GetClinicIdsWithRelayAlertsAsync(CancellationToken cancellationToken = default)

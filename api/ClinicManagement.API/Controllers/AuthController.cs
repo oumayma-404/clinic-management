@@ -12,6 +12,7 @@ using ClinicManagement.Application.Features.Auth.Commands;
 using ClinicManagement.Application.Features.Auth.Queries;
 using ClinicManagement.Application.Features.Clinics.Commands;
 using ClinicManagement.Application.Features.Relay.Commands;
+using ClinicManagement.API.BackgroundJobs;
 using ClinicManagement.API.Models;
 using ClinicManagement.Infrastructure.Auth;
 using ClinicManagement.Infrastructure.Deployment;
@@ -36,6 +37,7 @@ namespace ClinicManagement.API.Controllers;
 // change-password is authenticated, clinic-scoped and non-GET, i.e. genuinely refused without this.
 [AllowsWithoutSubscription("AC-4.7, EC-2 — a cabinet locked out of its own account cannot even read its records.")]
 [AllowedWhileCloudFenced("FR-11 — signing in and a person's own credentials stay on the cloud during a cut.")]
+[AllowsBeforeClockIn("Signing in and out, and keeping a session alive, is not clinic work.")]
 public class AuthController : ApiControllerBase
 {
     private readonly IMediator _mediator;
@@ -43,17 +45,23 @@ public class AuthController : ApiControllerBase
 
     private readonly DeploymentProfile _deployment;
     private readonly ISubscriptionPolicy _subscriptionPolicy;
+    private readonly ISubscriptionPricing _subscriptionPricing;
+    private readonly DemoCabinetBuilds _demoBuilds;
 
     public AuthController(
         IMediator mediator,
         IConfiguration configuration,
         DeploymentProfile deployment,
-        ISubscriptionPolicy subscriptionPolicy)
+        ISubscriptionPolicy subscriptionPolicy,
+        ISubscriptionPricing subscriptionPricing,
+        DemoCabinetBuilds demoBuilds)
     {
         _mediator = mediator;
         _configuration = configuration;
         _deployment = deployment;
         _subscriptionPolicy = subscriptionPolicy;
+        _subscriptionPricing = subscriptionPricing;
+        _demoBuilds = demoBuilds;
     }
 
     // Injected, not re-resolved per request: AddInfrastructure already registers the resolved profile as a
@@ -96,6 +104,9 @@ public class AuthController : ApiControllerBase
             // screen has no way to tell a LAN install (no SMTP, no self-service) from a hosted one. Served here so
             // the screen cannot offer a door the endpoint below would 404.
             passwordResetEnabled = deployment.AllowsPasswordResetByEmail,
+            // guided-first-days C. « Inviter » and its e-mailed first-password link, or the temporary password a
+            // cabinet's own PC keeps — the users screen picks its branch from here, never from AUTH_MODE.
+            invitesStaffByLink = deployment.InvitesStaffByLink,
             // clinic-subscription Part C. The client mounts the « Abonnement » entry and (Part D) the banner from
             // this flag, never from probing the endpoint: a network failure and a genuine 404 are indistinguishable
             // to a probe, and EC-13 requires a failed read to be retryable rather than read as « aucun abonnement ».
@@ -118,7 +129,45 @@ public class AuthController : ApiControllerBase
             // clinic-pc-copy: whether this server can have a PC de secours, and whether it IS one.
             relayFeedEnabled = deployment.PublishesChangeFeed,
             isClinicRelay = deployment.MirrorsCloudClinic,
+            // Who rescues an account whose authenticator AND recovery codes are gone, named on the recovery
+            // screen: the vendor's console where one is served, the server PC's `reset-user-totp` verb otherwise.
+            vendorResetsSecondFactor = deployment.ServesPlatformConsole,
+            supportPhone = deployment.ServesPlatformConsole ? _subscriptionPricing.ContactPhone : null,
+            // demo-cabinet: the web shows the band, the refusal notice and the entry page from this one flag.
+            isDemo = deployment.RefusesWrites,
+            demoSignupUrl = deployment.RefusesWrites ? DemoSignupUrl : null,
+            // The day the cabinet visitors enter was built for; a stale one means the nightly rebuild failed (AC-7.6).
+            demoBuiltOn = deployment.IssuesDemoSessions ? _demoBuilds.CurrentBuiltOn?.ToString("yyyy-MM-dd") : null,
         });
+    }
+
+    /// <summary>Where a demo visitor goes to create a real cabinet; <c>Demo:SignupUrl</c>, else the site's download section.</summary>
+    private string DemoSignupUrl =>
+        string.IsNullOrWhiteSpace(_configuration["Demo:SignupUrl"])
+            ? "https://apexa.tn/#telecharger"
+            : _configuration["Demo:SignupUrl"]!;
+
+    /// <summary>
+    /// « Entrer dans la démo » (<c>demo-cabinet</c> US-1): a session of the visitor's own as the demo dentist — no
+    /// password, no code. 404 anywhere but the public demo, before the mediator; under <c>/api/auth</c> so the
+    /// anonymous window and the per-address ceiling both apply. 503 when no complete cabinet exists yet.
+    /// </summary>
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimiting.AnonymousAuthPolicy)]
+    [OnlineOnly("A demo session belongs to the public demo deployment, never to a copy.")]
+    [AllowedInDemo("Entering the demo: mints the visitor's own session and writes nothing else.")]
+    [HttpPost("demo-session")]
+    public async Task<IActionResult> DemoSession()
+    {
+        if (!Deployment.IssuesDemoSessions)
+        {
+            return NotFound();
+        }
+
+        var result = await _mediator.Send(new StartDemoSessionCommand());
+        return result.IsSuccess
+            ? Ok(result)
+            : HandleFailure(result, StatusCodes.Status503ServiceUnavailable);
     }
 
     /// <summary>
@@ -270,6 +319,68 @@ public class AuthController : ApiControllerBase
     }
 
     /// <summary>
+    /// The invitation page's greeting (<c>guided-first-days</c> C): first name, identifiant, cabinet. A POST so the
+    /// token never lands in a URL; a used, expired, re-armed or unknown link is <b>410</b> with
+    /// <c>invitation_invalid</c>, the password reset's shape.
+    /// </summary>
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimiting.AnonymousAuthPolicy)]
+    [OnlineOnly("guided-first-days C — an invitation lives on the cloud only; it is never carried to the PC de secours.")]
+    [HttpPost("invitation/preview")]
+    public async Task<IActionResult> PreviewInvitation([FromBody] InvitationTokenRequest request)
+    {
+        if (!Deployment.InvitesStaffByLink)
+        {
+            return NotFound();
+        }
+
+        var result = await _mediator.Send(new PreviewStaffInvitationQuery { Token = request.Token });
+        if (result.IsSuccess)
+        {
+            return Ok(result.Value);
+        }
+
+        return result.Code == Application.Features.Users.StaffInvitations.InvalidCode
+            ? HandleFailure(result, StatusCodes.Status410Gone)
+            : HandleFailure(result);
+    }
+
+    /// <summary>
+    /// The colleague chooses her password from the invitation (<c>guided-first-days</c> C). <b>No session</b> — she
+    /// signs in at <c>/login</c>, like after a password reset.
+    /// </summary>
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimiting.AnonymousAuthPolicy)]
+    [OnlineOnly("FR-5 — a password changes on the cloud only: it keeps signing people in during a cut (FR-11).")]
+    [HttpPost("invitation/accept")]
+    public async Task<IActionResult> AcceptInvitation([FromBody] InvitationAcceptRequest request)
+    {
+        if (!Deployment.InvitesStaffByLink)
+        {
+            return NotFound();
+        }
+
+        var result = await _mediator.Send(new AcceptStaffInvitationCommand
+        {
+            Token = request.Token,
+            Password = request.Password,
+        });
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { });
+        }
+
+        return result.Code == Application.Features.Users.StaffInvitations.InvalidCode
+            ? HandleFailure(result, StatusCodes.Status410Gone)
+            : HandleFailure(result);
+    }
+
+    public sealed record InvitationTokenRequest(string Token);
+
+    public sealed record InvitationAcceptRequest(string Token, string Password);
+
+    /// <summary>
     /// Local-mode login: email + password → signed JWT. Returns 401 on any failure.
     /// </summary>
     [AllowAnonymous]
@@ -292,7 +403,8 @@ public class AuthController : ApiControllerBase
             Password = request.Password,
             TotpCode = request.TotpCode,
             TrustDevice = request.TrustDevice,
-            DeviceLabel = request.DeviceLabel
+            DeviceLabel = request.DeviceLabel,
+            ClientSurface = request.ClientSurface
         };
 
         var result = await _mediator.Send(command);
@@ -413,7 +525,8 @@ public class AuthController : ApiControllerBase
         {
             Email = request.Email,
             Password = request.Password,
-            RecoveryCode = request.RecoveryCode
+            RecoveryCode = request.RecoveryCode,
+            ClientSurface = request.ClientSurface
         });
 
         return result.IsSuccess ? Ok(result) : RefuseAuth(result);
@@ -551,6 +664,7 @@ public class AuthController : ApiControllerBase
     [AllowAnonymous]
     [EnableRateLimiting(RateLimiting.AnonymousAuthPolicy)]
     [AllowedOnStandbyRelay("Keeping a session on the PC alive; sessions are each install's own and never copied.")]
+    [AllowedInDemo("Keeping the session alive: rotates the visitor's own session, capped at its fixed end.")]
     [HttpPost("refresh")]
     public async Task<IActionResult> Refresh([FromBody] RefreshRequest request)
     {
@@ -587,6 +701,7 @@ public class AuthController : ApiControllerBase
     [EnableRateLimiting(RateLimiting.AnonymousAuthPolicy)]
     [AllowsWithoutSubscription("Signing out is not recording clinic work, and a cabinet must always be able to.")]
     [AllowedOnStandbyRelay("Signing out of a shared PC must always work, and sessions are never copied.")]
+    [AllowedInDemo("Leaving the demo: ends the visitor's own session.")]
     [HttpPost("logout")]
     public async Task<IActionResult> Logout([FromBody] LogoutRequest request)
     {

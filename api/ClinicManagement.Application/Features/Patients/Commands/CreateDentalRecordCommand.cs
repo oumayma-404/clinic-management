@@ -1,4 +1,4 @@
-using MediatR;
+﻿using MediatR;
 using Microsoft.Extensions.Logging;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.Common;
@@ -114,6 +114,13 @@ public class CreateDentalRecordCommand : IRequest<Result<DentalRecordDto>>
     /// </para>
     /// </summary>
     public PrescriptionInput? Prescription { get; set; }
+
+    /// <summary>
+    /// « Terminer la séance » — the dentist says the séance is over, so the visit becomes « Terminé » now. Absent
+    /// (false), the clock decides: a fiche saved while its séance is still running leaves the visit as it is. See
+    /// <see cref="FicheVisitCompletion"/>.
+    /// </summary>
+    public bool FinishSeance { get; set; }
 }
 
 public class CreateDentalRecordCommandHandler : IRequestHandler<CreateDentalRecordCommand, Result<DentalRecordDto>>
@@ -297,11 +304,9 @@ public class CreateDentalRecordCommandHandler : IRequestHandler<CreateDentalReco
             // L9 — who performed the séance. Derived from the documented appointment when there is one (that is the
             // most reliable source: the visit was booked with a practitioner), else the caller's own Doctor record.
             // A fiche with no attribution is a real outcome and is left null rather than guessed at.
-            var recordAppointmentDoctorId = appointmentId.HasValue
-                ? (await _appointmentRepository.GetByIdAsync(appointmentId.Value, cancellationToken))?.DoctorId
-                : null;
-            record.SetDoctor(await ResolveAttributedDoctorAsync(
-                request.DoctorId, recordAppointmentDoctorId, clinicResult.Value, cancellationToken));
+            record.SetDoctor(await FichePractitioner.ResolveAsync(
+                request.DoctorId, appointmentId, clinicResult.Value, _clinicContext.GetUserId(),
+                _doctorRepository, _appointmentRepository, cancellationToken));
 
             await _dentalRecordRepository.AddAsync(record, cancellationToken);
 
@@ -397,13 +402,15 @@ public class CreateDentalRecordCommandHandler : IRequestHandler<CreateDentalReco
             // (finding #10) — best-effort, never rolls back the committed record.
             //
             // ⚠️ Since the link is now also INFERRED, this fires for a fiche charted from the patient's page —
-            // charting the séance marks that day's visit « Terminé » and withdraws its post-visit prompt. That is
-            // the loop, not a side effect of it: filling the record *is* the evidence the patient came. It stays
-            // safe because MarkVisitCompleted returns Contradicted rather than throwing for a visit the schedule
-            // says was cancelled or missed, and because the inference refuses every ambiguous day.
+            // charting the séance withdraws that day's post-visit prompt, and marks the visit « Terminé » once the
+            // séance is over (or when the dentist presses « Terminer la séance »). Filling the record *is* the
+            // evidence the patient came; it is not evidence the séance has ended. See FicheVisitCompletion.
             if (appointmentId.HasValue)
             {
-                await CompleteReviewedAppointmentAsync(appointmentId.Value, clinicResult.Value, cancellationToken);
+                await FicheVisitCompletion.ApplyAsync(
+                    appointmentId.Value, clinicResult.Value, request.FinishSeance, isCreate: true, DateTime.UtcNow,
+                    _appointmentRepository, _unitOfWork, _notificationGenerator, _realtimeNotifier, _logger,
+                    cancellationToken);
             }
 
             // AC-P4.10 — draw each recorded act's material list out of stock. Post-commit and best-effort, so a
@@ -427,6 +434,9 @@ public class CreateDentalRecordCommandHandler : IRequestHandler<CreateDentalReco
             // both or neither, and the two are separate papers with separate ids.
             dto.ExamensDocumentId = ordonnance.ExamensDocumentId;
             dto.ExamensSummary = ordonnance.ExamensSummary.ToList();
+            // Read after the commit: a fiche kept open after « Enregistrer » sends these back on its next save.
+            dto.PrescriptionDocumentVersion = ordonnance.Document?.Version ?? 0;
+            dto.ExamensDocumentVersion = ordonnance.ExamensDocument?.Version ?? 0;
             dto.Billing = await DentalRecordAutoBilling.BillIfPaidAsync(
                 _sender, record, request.AmountPaid, _logger, cancellationToken);
 
@@ -452,82 +462,6 @@ public class CreateDentalRecordCommandHandler : IRequestHandler<CreateDentalReco
             _logger.LogError(ex, "Unhandled failure creating a dental record");
             return Result<DentalRecordDto>.Failure("Erreur lors de l'enregistrement de la fiche de soins. Veuillez réessayer.");
         }
-    }
-
-    // Marks the documented appointment Completed (if it resolves in the caller's clinic) and removes its
-    // pending post-visit review — mirrors CreateMedicalDocumentCommand.CompleteReviewedAppointmentAsync.
-    // A cross-clinic/missing id is a silent no-op. Wrapped so any failure only logs — never rolls back the
-    // already-committed dental record.
-    private async Task CompleteReviewedAppointmentAsync(Guid appointmentId, Guid clinicId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var appointment = await _appointmentRepository.GetByIdAsync(appointmentId, cancellationToken);
-            if (appointment == null || appointment.ClinicId != clinicId)
-            {
-                return; // cross-clinic or unknown id → leave everything unchanged
-            }
-
-            // AC-P1.12: three outcomes, not two. `Contradicted` means the fiche documents a visit the schedule
-            // says was cancelled or missed — logged as a Warning so it is discoverable, and the appointment is
-            // deliberately NOT reopened (silently un-cancelling a visit is the invisible state change this part
-            // exists to remove).
-            var outcome = appointment.MarkVisitCompleted();
-            if (outcome == VisitCompletionOutcome.Contradicted)
-            {
-                _logger.LogWarning(
-                    "Fiche de soins recorded against appointment {AppointmentId}, which is {Status}. The "
-                    + "appointment was left unchanged; its post-visit review is cleared regardless.",
-                    appointmentId, appointment.Status);
-            }
-
-            // Only Completed actually changed the row; the other two outcomes have nothing to persist, so the
-            // save is skipped rather than issuing an UPDATE that sets nothing.
-            if (outcome == VisitCompletionOutcome.Completed)
-            {
-                // Change-tracked from GetByIdAsync, so SaveChanges persists MarkVisitCompleted().
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
-            }
-
-            // The review is fulfilled either way — including on AlreadyCompleted (idempotent) and on
-            // Contradicted, where leaving the prompt up would nag about a visit that is not going to happen.
-            await _notificationGenerator.CancelPostVisitReviewAsync(appointment.ClinicId, appointmentId, cancellationToken);
-
-            // This command broadcasts "patients"; also tell "appointments" consumers so the calendar reflects
-            // the now-Completed status.
-            await _realtimeNotifier.NotifyEntityChangedAsync(appointment.ClinicId, "appointments", cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Post-visit completion side-effect failed for appointment {AppointmentId}", appointmentId);
-        }
-    }
-
-    /// <summary>
-    /// The practitioner to attribute this to, through the one shared precedence rule
-    /// (<see cref="PractitionerAttribution"/>): an explicitly named one, else the visit's, else the caller's own
-    /// <c>Doctor</c> record.
-    /// <para>
-    /// The caller is the <b>last</b> resort, not the first: a secretary recording a dentist's work must not credit
-    /// themselves. In the common Tunisian single-dentist practice the owner *is* the caller, which is exactly where
-    /// the fall-back is correct.
-    /// </para>
-    /// </summary>
-    private async Task<Guid?> ResolveAttributedDoctorAsync(
-        Guid? explicitDoctorId, Guid? appointmentDoctorId, Guid clinicId, CancellationToken cancellationToken)
-    {
-        var clinicDoctorIds = await PractitionerAttribution.LoadClinicDoctorIdsAsync(
-            _doctorRepository, clinicId, cancellationToken);
-
-        Guid? callerDoctorId = null;
-        var userId = _clinicContext.GetUserId();
-        if (!string.IsNullOrEmpty(userId))
-        {
-            callerDoctorId = (await _doctorRepository.GetByUserIdAsync(userId, cancellationToken))?.Id;
-        }
-
-        return PractitionerAttribution.Resolve(
-            explicitDoctorId, appointmentDoctorId, callerDoctorId, clinicDoctorIds);
     }
 
 }

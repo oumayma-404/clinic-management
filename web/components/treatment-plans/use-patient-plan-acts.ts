@@ -293,6 +293,8 @@ export async function materialiseTreatments(
   procedureTypes: ProcedureTypeDto[],
   patientId: string,
   created: Map<string, TreatmentPlanDto>,
+  /** The booking's dentist — the followed treatment, and every note raised from it, is theirs (cabinet de groupe A4). */
+  doctorId?: string | null,
 ): Promise<MaterialisedProtocols> {
   const resolved = resolvePlannedProtocols(acts, procedureTypes)
   const followed = followedProtocolActs(resolved)
@@ -359,6 +361,7 @@ export async function materialiseTreatments(
         // The figure typed in the row is the treatment's TOTAL, not this séance's — the field says so.
         agreedTotal: agreedCostOf(act),
         toothNumbers: [],
+        doctorId: doctorId || null,
         /*
          * ⚠️ Sent even when untouched, and that is deliberate: this list is what the dentist saw and
          * approved. Omitting it would let the server re-read the catalogue, so a protocol edited in

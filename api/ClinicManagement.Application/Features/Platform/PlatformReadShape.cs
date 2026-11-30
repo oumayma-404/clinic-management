@@ -154,6 +154,8 @@ public static class PlatformReadShape
         "AdminName",
         "AdminEmail",
         "AdminIsActive",
+        // The cabinet's own number, typed at sign-up — `Clinic` prefixed for the reason `Admin` is: never a patient's.
+        "ClinicPhone",
 
         // The six-month trend (AC-3.1). Counts per month and how many days of it were measured — never a per-day
         // list of what was done, which is a different and much sharper read.
@@ -296,6 +298,51 @@ public static class PlatformReadShape
         // ── PC de secours (clinic-pc-copy AC-9.1). A state key and its short French label, derived from a
         // heartbeat — never the PC's machine name, its addresses or anything it holds.
         "RelayState",
-        "RelayLabel"
+        "RelayLabel",
+
+        // ── Storage (features/camera-photo-import, phase 3): how many hosted bytes a cabinet stores and its ceiling —
+        // sizes, never which files. The deployment-wide total and the declared disk size feed the disk warning.
+        "StorageUsedBytes",
+        "StorageQuotaBytes",
+        "StorageQuotaIsCustom",
+        "HostedBytesTotal",
+        "ServerDiskBytes",
+        // ── « Retours » (guided-first-days E). A message WRITTEN BY A CLINIC USER TO THE VENDOR, never copied from a
+        // record: the form asks for no patient name and says so in the field (owner's answer 4, 2026-11-03). The
+        // author is a staff account — `AdminEmail`'s category — and `ContactEmail` is that account's address only
+        // when the person ticked « on peut me recontacter ». Ratings, areas and kinds are closed vocabularies;
+        // `LikedOther`/`HardOther` are the « Autre : … » lines beside the areas — the same free text as `Message`.
+        "FeedbackId",
+        "AuthorName",
+        "AuthorRoleLabel",
+        "Source",
+        "HelpRating",
+        "EaseRating",
+        "LikedAreas",
+        "HardAreas",
+        "LikedOther",
+        "HardOther",
+        "Message",
+        "FromScreen",
+        "ContactEmail",
+        // ── News (console-news-broadcast): vendor-written subject/items/HTML, counts, instants, cabinet names.
+        // `RecipientList` (owner's ask, 2026-11-09) carries the admin addresses a send reaches, reusing the portfolio's
+        // `ClinicName` / `AdminName` / `AdminEmail` — staff accounts, never anyone a practice treats.
+        "Recipients",
+        "RecipientList",
+        "ClinicsWithoutAdminEmail",
+        "SkippedClinics",
+        "NewsHtml",
+        "TestSentTo",
+        "BroadcastId",
+        "AlreadyQueued",
+        "InProgress",
+        "Subject",
+        "SentAt",
+        "SentByName",
+        "Sent",
+        "Failed",
+        "FailedClinics",
+        "VisibleInApp"
     };
 }

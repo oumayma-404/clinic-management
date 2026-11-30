@@ -77,7 +77,7 @@ public class ChangeUserRoleCommandHandler : IRequestHandler<ChangeUserRoleComman
 
             // The controller is AdminOnly, but the authoritative check is the DB role — the same
             // defense-in-depth every other admin command applies rather than trusting the JWT claim.
-            if (!admin.IsAdmin())
+            if (!admin.RunsTheClinic())
             {
                 return Result<ClinicUserDto>.Failure("Seuls les administrateurs peuvent modifier le rôle d'un utilisateur.");
             }
@@ -94,7 +94,7 @@ public class ChangeUserRoleCommandHandler : IRequestHandler<ChangeUserRoleComman
             if (role == null)
             {
                 return Result<ClinicUserDto>.Failure(
-                    "Rôle invalide. Choisissez « admin », « doctor » ou « secretary ».");
+                    "Rôle invalide. Choisissez « admin », « doctor », « secretary » ou « manager ».");
             }
 
             var target = await _userRepository.GetByIdAsync(request.TargetUserId, cancellationToken);
@@ -102,6 +102,15 @@ public class ChangeUserRoleCommandHandler : IRequestHandler<ChangeUserRoleComman
             if (target == null || target.ClinicId != admin.ClinicId)
             {
                 return Result<ClinicUserDto>.Failure("Utilisateur introuvable.");
+            }
+
+            if (!StaffAccountAuthority.MayManage(admin, target))
+            {
+                return Result<ClinicUserDto>.Failure(StaffAccountAuthority.AdminAccountRefusal);
+            }
+            if (!StaffAccountAuthority.MayGrant(admin, role))
+            {
+                return Result<ClinicUserDto>.Failure(StaffAccountAuthority.AdminRoleRefusal);
             }
 
             // AC-P2.26: the self-lockout guard, extended from SetUserActiveCommand's deactivation case. An
@@ -149,17 +158,30 @@ public class ChangeUserRoleCommandHandler : IRequestHandler<ChangeUserRoleComman
                 if (role == User.RoleDoctor
                     && await _doctorRepository.GetByUserIdAsync(target.Id, cancellationToken) is null)
                 {
-                    var (firstName, lastName) = SplitName(target.FullName, target.Email);
-                    var doctor = new Doctor(
-                        Guid.NewGuid(),
-                        target.ClinicId,
-                        firstName,
-                        lastName,
-                        DefaultSpecialty,
-                        phone: null,
-                        email: target.Email);
-                    doctor.LinkToUser(target.Id);
-                    await _doctorRepository.AddAsync(doctor, cancellationToken);
+                    // A practitioner added earlier in Paramètres → Praticiens with this very e-mail IS this person:
+                    // linking it keeps their cachet and history, where creating one more made a duplicate nothing
+                    // could merge (cabinet-de-groupe D12). Exactly one match, or none is taken.
+                    var roster = await _doctorRepository.GetByClinicIdAsync(target.ClinicId, cancellationToken) ?? [];
+                    var existing = PractitionerLink.SoleUnlinkedWithEmail(roster, target.Email);
+                    if (existing is not null)
+                    {
+                        existing.LinkToUser(target.Id);
+                        _doctorRepository.Update(existing);
+                    }
+                    else
+                    {
+                        var (firstName, lastName) = SplitName(target.FullName, target.Email);
+                        var doctor = new Doctor(
+                            Guid.NewGuid(),
+                            target.ClinicId,
+                            firstName,
+                            lastName,
+                            DefaultSpecialty,
+                            phone: null,
+                            email: target.Email);
+                        doctor.LinkToUser(target.Id);
+                        await _doctorRepository.AddAsync(doctor, cancellationToken);
+                    }
                 }
 
                 // staff-chat EC-14: a new secretary joins every secretariat thread with its history already read.

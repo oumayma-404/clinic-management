@@ -6,6 +6,7 @@
 |---|---|
 | `docker-compose.hosted.yml` | **`HostedMultiTenant`** — the deployment. The product's **own** accounts; many clinics, one backend, each clinic running the Windows desktop client and reaching it over the internet. **This is the file you bring up.** |
 | `docker-compose.prod.yml` | The shared **infrastructure base**: certs, postgres, minio, caddy, backup, pitr. Not runnable on its own. |
+| `docker-compose.demo.yml` | **Optional overlay** — the public demo cabinet (demo.apexa.tn) beside production, own database/keys/bucket, capped. Off unless the server's `.env` has `DEMO_DOMAIN`. Runbook: [`demo/README.md`](demo/README.md). |
 
 ⚠️ `docker-compose.prod.yml` used to be a deployment in its own right — `CloudBrowser`, logging in through Auth0.
 That kind is **retired** with Auth0, and its `api`/`web` services are gone from the file. What remains is the
@@ -86,6 +87,11 @@ pulls and restarts.
 **Why the build does not happen on the server.** Two Next production builds and a `dotnet publish` want
 gigabytes of RAM and minutes of CPU. Doing that on the box that is meanwhile serving clinics is the one avoidable
 self-inflicted outage in this design — and it is what lets a modest VPS (4 vCPU) host this comfortably.
+
+**The last step gives the disk back.** Once the new stack answers `/health`, the workflow removes every image no
+container uses and any build cache unused for a week, then writes the disk usage to the run summary — a warning
+from 80 %. Nothing did that before, and on 2026-11-20 the full disk (old images, build cache, and WAL Backblaze
+was refusing) stopped Postgres. ⚠️ It never touches volumes: those hold the database and the patient files.
 
 ### One-time server preparation
 

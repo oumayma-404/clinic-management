@@ -113,7 +113,7 @@ function Row({ slot }: { slot: DaySlot }) {
         slot.isCurrent && "rounded-lg px-2",
       )}
     >
-      {/* The act's colour at full strength: a 3px rail is the small mark a pastel would erase. */}
+      {/* The RDV's colour (`appointment-hue.ts`) at full strength: a 3px rail is the small mark a pastel would erase. */}
       <span aria-hidden="true" className="rounded-full" style={actSolidStyle(slot.colorHex)} />
 
       {/* Above `sm:`, the time has its own column so the hours align down the page. */}

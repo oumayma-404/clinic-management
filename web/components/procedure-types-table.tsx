@@ -1,4 +1,5 @@
 "use client"
+import { isClinicMember } from "@/lib/auth/can"
 
 import { useCallback, useEffect, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -66,7 +67,7 @@ export function ProcedureTypesTable({ onEdit, onAdd, reloadKey = 0 }: ProcedureT
   // the three admin-only catalog pages are: everyone still needs to see the catalogue. Hiding the write
   // controls rather than letting a non-admin press them and collect an unexplained 403 (AC-7.4).
   const { user } = useSession()
-  const isAdmin = user?.role === "admin"
+  const canEdit = isClinicMember(user?.role)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [procedureToDelete, setProcedureToDelete] = useState<ProcedureTypeDto | null>(null)
   const [search, setSearch] = useState("")
@@ -173,12 +174,12 @@ export function ProcedureTypesTable({ onEdit, onAdd, reloadKey = 0 }: ProcedureT
         title="Aucun type d'acte défini"
         joke={<EmptyJoke surface="firstProcedures" />}
         description={
-          isAdmin
+          canEdit
             ? "Les actes de ce catalogue donnent à l'agenda sa couleur et sa durée, et préremplissent les devis et les fiches de soins. « Charger les actes courants » installe les actes tunisiens usuels en une fois."
             : "Ce catalogue donne à l'agenda ses couleurs et ses durées. Demandez à un administrateur d'y ajouter vos actes."
         }
         action={
-          isAdmin ? (
+          canEdit ? (
             <Button onClick={onAdd} className="gap-2">
               <Plus className="h-4 w-4" />
               Ajouter un type d&apos;acte
@@ -186,7 +187,7 @@ export function ProcedureTypesTable({ onEdit, onAdd, reloadKey = 0 }: ProcedureT
           ) : undefined
         }
         secondaryAction={
-          isAdmin ? (
+          canEdit ? (
             <Button variant="outline" onClick={handleLoadDefaults} disabled={seeding} className="gap-2">
               {seeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListPlus className="h-4 w-4" />}
               Charger les actes courants
@@ -303,7 +304,7 @@ export function ProcedureTypesTable({ onEdit, onAdd, reloadKey = 0 }: ProcedureT
                 {pageInfo.totalCount} {pageInfo.totalCount === 1 ? "type" : "types"}
               </Badge>
             </CardTitle>
-            {isAdmin && (
+            {canEdit && (
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
                 <Button
                   onClick={handleLoadDefaults}
@@ -414,7 +415,7 @@ export function ProcedureTypesTable({ onEdit, onAdd, reloadKey = 0 }: ProcedureT
               underTitle={(p) => (
                 <ProcedureStepsCell
                   procedureType={p}
-                  onEdit={isAdmin ? setStepsTarget : undefined}
+                  onEdit={canEdit ? setStepsTarget : undefined}
                   className="mt-1.5"
                 />
               )}
@@ -429,7 +430,7 @@ export function ProcedureTypesTable({ onEdit, onAdd, reloadKey = 0 }: ProcedureT
                 },
               ]}
               actions={
-                isAdmin
+                canEdit
                   ? (p) => (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -486,17 +487,17 @@ export function ProcedureTypesTable({ onEdit, onAdd, reloadKey = 0 }: ProcedureT
                     so restoring it is re-adding the two controls and the dialog mount. Stock deduction on a
                     fiche is server-side and never read this table.
                   */}
-                  {/* Dropped for a read-only role: the cells below are behind `isAdmin`, so a secretary got a
+                  {/* Dropped for a read-only role: the cells below are behind `canEdit`, so a secretary got a
                       column headed « Actions » with 76 px of empty cell on every row. The card tree already
                       rendered no menu at all — the two trees simply disagreed. */}
-                  {isAdmin && <TableHead className="w-px text-right">Actions</TableHead>}
+                  {canEdit && <TableHead className="w-px text-right">Actions</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {procedures.length === 0 ? (
                   <TableRow>
                     {/* Follows the header count, which is one shorter for a read-only role. */}
-                    <TableCell colSpan={isAdmin ? 6 : 5}>{renderEmpty("default")}</TableCell>
+                    <TableCell colSpan={canEdit ? 6 : 5}>{renderEmpty("default")}</TableCell>
                   </TableRow>
                 ) : (
                   procedures.map((procedure) => (
@@ -546,7 +547,7 @@ export function ProcedureTypesTable({ onEdit, onAdd, reloadKey = 0 }: ProcedureT
                         */}
                         <ProcedureStepsCell
                           procedureType={procedure}
-                          onEdit={isAdmin ? setStepsTarget : undefined}
+                          onEdit={canEdit ? setStepsTarget : undefined}
                           className="mt-1 font-normal"
                         />
                       </TableCell>
@@ -581,7 +582,7 @@ export function ProcedureTypesTable({ onEdit, onAdd, reloadKey = 0 }: ProcedureT
                         )}
                       </TableCell>
 
-                      {isAdmin && (
+                      {canEdit && (
                       <TableCell className="text-right">
                         {(
                           /*

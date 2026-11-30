@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using ClinicManagement.Application.Common;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
 using ClinicManagement.Domain.Enums;
@@ -256,7 +257,13 @@ public class AppointmentRepository : IAppointmentRepository
         return db.Appointments
             .Where(a => (a.Status == AppointmentStatus.Scheduled || a.Status == AppointmentStatus.Confirmed)
                         && a.AppointmentDateTime <= nowUtc
-                        && a.AppointmentDateTime > earliestStart)
+                        && a.AppointmentDateTime > earliestStart
+                        // Salle d'attente: a patient reception has marked arrived is waiting, not in the chair, and
+                        // the board — never the clock — says when he is called in. Null for every cabinet that does
+                        // not use the board, which is what keeps this pass unchanged for them. A patient called in
+                        // with no recorded arrival is on the board too (round 2, C8).
+                        && a.ArrivedAtUtc == null
+                        && a.CalledInAtUtc == null)
             // Unique column last: this read is not paged today, but an unstable order over a set the pass mutates
             // makes a partial failure report a different subset every tick.
             .OrderBy(a => a.AppointmentDateTime)
@@ -270,7 +277,7 @@ public class AppointmentRepository : IAppointmentRepository
             .ToListAsync(cancellationToken);
 
         // The half SQL cannot do — see the interface for why `AppointmentDateTime + Duration` has no translation.
-        return candidates.Where(a => a.AppointmentDateTime + a.Duration > nowUtc).ToList();
+        return candidates.Where(a => !a.HasEndedBy(nowUtc)).ToList();
     }
 
     /// <summary>
@@ -282,13 +289,22 @@ public class AppointmentRepository : IAppointmentRepository
         ApplicationDbContext db, DateTime nowUtc, TimeSpan lookback)
     {
         var earliestStart = nowUtc - lookback;
+        var startOfToday = ClinicClock.TodayRangeUtc(nowUtc).From;
 
         return db.Appointments
             .Where(a => (a.Status == AppointmentStatus.Scheduled
                          || a.Status == AppointmentStatus.Confirmed
                          || a.Status == AppointmentStatus.InProgress)
                         && a.AppointmentDateTime <= nowUtc
-                        && a.AppointmentDateTime > earliestStart)
+                        && a.AppointmentDateTime > earliestStart
+                        // Salle d'attente: a patient still waiting, or still in the chair, has not had his séance
+                        // « passée » — the slot ending says nothing while reception says he is here. Only on his own
+                        // day: tomorrow the leftovers are closed by the ordinary rule, with no invented time.
+                        // Round 2: « on the board » is an arrival OR a call — a patient seated straight from « À venir »
+                        // has no arrival, and this pass would otherwise close him the minute his slot ended (C1).
+                        && ((a.ArrivedAtUtc == null && a.CalledInAtUtc == null)
+                            || a.LeftChairAtUtc != null
+                            || a.AppointmentDateTime < startOfToday))
             .OrderBy(a => a.AppointmentDateTime)
             .ThenBy(a => a.Id);
     }
@@ -300,7 +316,7 @@ public class AppointmentRepository : IAppointmentRepository
             .ToListAsync(cancellationToken);
 
         // Mirror of the start pass's residual test: `<=` where that one reads `>`.
-        return candidates.Where(a => a.AppointmentDateTime + a.Duration <= nowUtc).ToList();
+        return candidates.Where(a => a.HasEndedBy(nowUtc)).ToList();
     }
 
     public async Task<IReadOnlyList<Appointment>> GetClosureCandidatesAsync(
@@ -338,7 +354,10 @@ public class AppointmentRepository : IAppointmentRepository
                                 // fiche and owes no money. Excluded so the in-memory rule never has to un-say them.
                                 && a.Status != AppointmentStatus.Cancelled
                                 && a.Status != AppointmentStatus.NoShow))
-                        && (doctorId == null || a.DoctorId == doctorId)
+                        // A dentist's view keeps the visits that name NO dentist (cabinet-de-groupe D10): booked
+                        // before every RDV had to name one, they are nobody's in particular, and a strict filter
+                        // would hide them from every dentist's « À clôturer » at once.
+                        && (doctorId == null || a.DoctorId == doctorId || a.DoctorId == null)
                         // Outside the disregarded branch, like `doctorId`: a retired séance of THIS patient must
                         // still be findable, and narrowing to one patient never widens the set.
                         && (patientId == null || a.PatientId == patientId))
@@ -442,6 +461,45 @@ public class AppointmentRepository : IAppointmentRepository
                             || a.Procedures.Any(p => p.TreatmentPlanItemId != null
                                                      && treatmentPlanItemIds.Contains(p.TreatmentPlanItemId.Value))))
             .OrderBy(a => a.AppointmentDateTime)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<PhotoImportVisitRow>> GetPhotoImportVisitsAsync(
+        Guid clinicId,
+        DateTime fromUtc,
+        DateTime toUtcExclusive,
+        Guid? doctorId,
+        CancellationToken cancellationToken = default)
+    {
+        // A visit that did not happen photographed nobody, and a blocked slot (no patient) is nobody to file to.
+        var query =
+            from appointment in _context.Appointments
+            join patient in _context.Patients on appointment.PatientId equals (Guid?)patient.Id
+            where appointment.ClinicId == clinicId
+                  && appointment.AppointmentDateTime >= fromUtc
+                  && appointment.AppointmentDateTime < toUtcExclusive
+                  && appointment.Status != AppointmentStatus.Cancelled
+                  && appointment.Status != AppointmentStatus.NoShow
+            select new { appointment, patient };
+
+        if (doctorId is { } doctor)
+        {
+            // A visit booked with no practitioner is the cabinet's, so it belongs to every agenda (see the interface).
+            query = query.Where(row => row.appointment.DoctorId == doctor || row.appointment.DoctorId == null);
+        }
+
+        return await query
+            .OrderBy(row => row.appointment.AppointmentDateTime)
+            .ThenBy(row => row.appointment.Id)
+            .Select(row => new PhotoImportVisitRow(
+                row.appointment.Id,
+                row.patient.Id,
+                row.patient.FirstName + " " + row.patient.LastName,
+                row.appointment.DoctorId,
+                row.appointment.AppointmentDateTime,
+                row.appointment.Duration,
+                row.appointment.LateArrivalMinutes,
+                row.appointment.Status))
             .ToListAsync(cancellationToken);
     }
 

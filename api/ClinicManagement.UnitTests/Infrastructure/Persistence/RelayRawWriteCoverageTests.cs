@@ -36,11 +36,13 @@ public class RelayRawWriteCoverageTests
         ["ClinicRelayRowStore.cs"] = "the relay's own applier and reader; it writes on the PC, where nothing is captured",
         ["RestoreBackupCommand.cs"] = "a whole-database restore, app stopped; the PC's continuity check (D12) then refuses the older cloud",
         ["SchemaVerificationReader.cs"] = "catalog reads only",
+        ["UserRepository.cs"] = "SELECT … FOR UPDATE, a row lock for the borne's punch, no write",
         ["PgDumpBackupService.cs"] = "pg_database_size, a read",
         ["NumberPromises.cs"] = "RelayNumberPromise only — the PC's own promised numbers, never carried (D16)",
         ["ClinicRelayRowStore.Handback.cs"] =
             "the return (D18): the cloud applies a cut AND appends its ClinicChanges in the same transaction; the PC drops its own log",
         ["IdempotencyStore.cs"] = "IdempotencyRecord only — the replay keys are each side's own and never carried (D17)",
+        ["PlatformNewsRepository.cs"] = "PlatformNewsReadMarker only — an admin's read marker on the vendor's news, never carried",
     };
 
     private static readonly Regex BulkWrite = new(@"\.Execute(Delete|Update)(Async)?\s*\(", RegexOptions.Compiled);

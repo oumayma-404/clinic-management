@@ -567,6 +567,7 @@ try
     // to broadcast "appointments changed" to a clinic's connected clients. Runs in both auth modes.
     builder.Services.AddSignalR();
     builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
+    builder.Services.AddScoped<IDocumentPdfQueue, ClinicManagement.API.Services.HangfireDocumentPdfQueue>();
     builder.Services.AddSingleton<StaffPresence>();
     builder.Services.AddSingleton<IStaffPresence>(sp => sp.GetRequiredService<StaffPresence>());
 
@@ -677,6 +678,8 @@ try
     builder.Services.AddSingleton<ClinicManagement.API.BackgroundJobs.PushDispatchWake>();
     builder.Services.AddSingleton<IPushDispatchWake>(sp => sp.GetRequiredService<ClinicManagement.API.BackgroundJobs.PushDispatchWake>());
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ClinicManagement.API.BackgroundJobs.PushDispatchWake>());
+    // demo-cabinet: the agenda job leaves a cabinet alone while the demo rebuild is writing it.
+    builder.Services.AddSingleton<ClinicManagement.API.BackgroundJobs.DemoCabinetBuilds>();
 
     // A Windows service is killed by the SCM if it does not report "running" within its ~30s start timeout.
     // Applying the migrations synchronously on a fresh DB (see the migrate block below) exceeded that on first
@@ -1049,6 +1052,10 @@ try
 
     app.UseMiddleware<ExceptionMiddleware>();
 
+    // Directly inside it: a request Kestrel could not read (too slow, too large) keeps its own 408/413 instead of
+    // reaching ExceptionMiddleware as a 500 « erreur » for a fact about the client's connection.
+    app.UseMiddleware<ClinicManagement.API.Middleware.ClientRequestFaultMiddleware>();
+
     // A shell below the operator's floor is refused here, BEFORE authentication, so its login 426s rather than
     // 401ing — the client reads 401 as « signed out », and AC-33 requires « mettez à jour » instead. Emits the
     // canonical { error } body so ExceptionMiddleware's contract is not shadowed. Every profile: a client too
@@ -1091,6 +1098,10 @@ try
         app.UseMiddleware<ClinicManagement.API.Middleware.LocalAuthEnforcementMiddleware>();
     }
 
+    // demo-cabinet FR-2: the public demo refuses writes (403 demo_read_only). After the token checks so a 401 still wins;
+    // before idempotency so a refused save claims no key. Inert off the PublicDemo kind.
+    app.UseMiddleware<ClinicManagement.API.Middleware.DemoReadOnlyMiddleware>();
+
     // clinic-pc-copy D17: a cabinet's save pressed again is answered again, never recorded twice. After the token checks
     // (a revoked token replays nothing), BEFORE the lease and subscription gates: a save that went through before the
     // cloud locked is still answered « fait » when re-pressed during the lock.
@@ -1106,6 +1117,10 @@ try
     // the screen that unblocks them. It needs nothing the earlier position would have given it — the tenant scope is
     // set, the account is cached, and routing has already run. Inert where RequiresSubscription is false.
     app.UseMiddleware<ClinicManagement.API.Middleware.SubscriptionGateMiddleware>();
+
+    // pointage-obligatoire: a tracked secretary's saves wait for her arrival at the borne (423 clock_in_required) —
+    // after the subscription gate, so a lapsed cabinet hears « pay » first.
+    app.UseMiddleware<ClinicManagement.API.Middleware.AttendanceLockMiddleware>();
 
     // « Mode discret »: refuses the reads marked [HiddenWhenMoneyMasked] while a cabinet has hidden its money.
     app.UseMiddleware<ClinicManagement.API.Middleware.MoneyMaskGateMiddleware>();
@@ -1275,6 +1290,44 @@ try
         RecurringJob.RemoveIfExists("start-running-appointments");
     }
 
+    // pointage-obligatoire AC-6: « Départ non pointé » 15 min after closing — every 5 minutes, so it lands within five
+    // of that. In-app plus a push; not connectivity-gated (a bell row), and never on a PC de secours (it runs no clinic jobs).
+    if (profile.RunsClinicJobs)
+    {
+        RecurringJob.AddOrUpdate<ClinicManagement.API.BackgroundJobs.AttendanceDepartureReminderJob>(
+            "remind-missing-departures",
+            job => job.RemindMissingDepartures(),
+            "*/5 * * * *");
+    }
+    else
+    {
+        RecurringJob.RemoveIfExists("remind-missing-departures");
+    }
+
+    // demo-cabinet: the public demo builds its own cabinet on first boot (or when an operator asks with
+    // Demo:RebuildOnStart=true), inside this host because the scenario runs through the MediatR pipeline.
+    if (profile.IssuesDemoSessions)
+    {
+        if (string.Equals(builder.Configuration["Demo:RebuildOnStart"], "true", StringComparison.OrdinalIgnoreCase))
+        {
+            BackgroundJob.Enqueue<ClinicManagement.API.BackgroundJobs.DemoCabinetRebuilder>(job => job.Rebuild());
+        }
+        else
+        {
+            BackgroundJob.Enqueue<ClinicManagement.API.BackgroundJobs.DemoCabinetRebuilder>(job => job.EnsureCabinet());
+        }
+
+        // FR-7: a fresh cabinet dated to the new day, every night at 03:00 Tunis (Hangfire crons are UTC).
+        RecurringJob.AddOrUpdate<ClinicManagement.API.BackgroundJobs.DemoCabinetRebuilder>(
+            ClinicManagement.API.BackgroundJobs.DemoCabinetRebuilder.RecurringJobId,
+            job => job.Rebuild(),
+            ClinicManagement.API.BackgroundJobs.DemoCabinetRebuilder.NightlyCron);
+    }
+    else
+    {
+        RecurringJob.RemoveIfExists(ClinicManagement.API.BackgroundJobs.DemoCabinetRebuilder.RecurringJobId);
+    }
+
     // Approaching-expiry stock alerts (AC-P4.6) — daily, deliberately NOT connectivity-gated: the alert is
     // in-app, so it has to work on an offline LAN install. An expiry is crossed by the passage of time rather
     // than by a write, so without this scan the notification would never fire for the case it exists for (a
@@ -1402,6 +1455,19 @@ try
     else
     {
         RecurringJob.RemoveIfExists("take-recovery-points");
+    }
+
+    // The console's news e-mails: every 5 minutes, finish any send a crash or exhausted retries left « en cours ».
+    if (profile.ServesPlatformConsole)
+    {
+        RecurringJob.AddOrUpdate<ClinicManagement.API.BackgroundJobs.PlatformNewsDispatchJob>(
+            ClinicManagement.API.BackgroundJobs.PlatformNewsDispatchJob.ResumeJobId,
+            job => job.ResumeUnfinished(CancellationToken.None),
+            "*/5 * * * *");
+    }
+    else
+    {
+        RecurringJob.RemoveIfExists(ClinicManagement.API.BackgroundJobs.PlatformNewsDispatchJob.ResumeJobId);
     }
 
     // OS push dispatcher (mobile-native-shells Part 6) — minutely, connectivity-gated, and registered ONLY where

@@ -1,6 +1,8 @@
 import { apiGet, apiPost, apiPut } from './client';
 import type {
+  SeanceToCollectDto,
   AppointmentDto,
+  FreeSlotsDto,
   RecurringAppointmentDto,
   RecurringSeriesResultDto,
   VisitToCloseDto,
@@ -91,6 +93,8 @@ export const appointmentsApi = {
     patientId?: string;
     doctorId?: string;
     doctorName?: string;
+    /** With `doctorId`: keep the RDV that name no dentist too. */
+    includeUnassigned?: boolean;
   }): Promise<AppointmentDto[]> => {
     return apiGet<AppointmentDto[]>('/appointments', params);
   },
@@ -123,6 +127,14 @@ export const appointmentsApi = {
     },
   ): Promise<VisitsToCloseResponse> =>
     apiGet<VisitsToCloseResponse>('/appointments/to-close', params),
+
+  /**
+   * « À encaisser » (`seance-au-fauteuil`): the day's séances whose fiche is saved and whose money the desk still has to
+   * take — the amount is the server's (the fiche's total, the note's balance), never summed here. `day` is a
+   * clinic-local `YYYY-MM-DD`, today by default. ⚠️ 403 while « Mode discret » hides money.
+   */
+  toCollect: (day?: string): Promise<SeanceToCollectDto[]> =>
+    apiGet<SeanceToCollectDto[]>('/appointments/to-collect', day ? { day } : undefined),
 
   /**
    * « Retirer de la liste » — take séances off « À clôturer » without claiming anything clinical about them,
@@ -210,6 +222,13 @@ export const appointmentsApi = {
     return apiGet<AppointmentDto>(`/appointments/${id}`);
   },
 
+  /**
+   * Where this visit can move to: its practitioner's free starts for its own length, from `from` (`YYYY-MM-DD`,
+   * default the clinic's today) over `days` (1–31, default 14). Built from the save's own rules on the server.
+   */
+  freeSlots: async (id: string, params?: { from?: string; days?: number }): Promise<FreeSlotsDto> =>
+    apiGet<FreeSlotsDto>(`/appointments/${id}/free-slots`, params),
+
   create: async (data: {
     patientId?: string | null;
     appointmentDateTime: string;
@@ -296,6 +315,8 @@ export const appointmentsApi = {
     treatmentPlanId?: string;
     /** `null` clears the plan-act link. */
     treatmentPlanItemId?: string | null;
+    /** « Retard » in minutes; `null` clears it. Omit it on every save that is not about the retard. */
+    lateArrivalMinutes?: number | null;
   }): Promise<AppointmentDto> => {
     return apiPut<AppointmentDto>(`/appointments/${id}`, data);
   },

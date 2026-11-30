@@ -48,6 +48,9 @@ public class DoctorConfiguration : IEntityTypeConfiguration<Doctor>
         builder.Property(d => d.CachetStorageKey)
             .HasMaxLength(400);
 
+        builder.Property(d => d.AgendaColorHex)
+            .HasMaxLength(7);
+
         builder.Property(d => d.CachetContentType)
             .HasMaxLength(100);
 
@@ -63,6 +66,12 @@ public class DoctorConfiguration : IEntityTypeConfiguration<Doctor>
         builder.Property(d => d.IsActive)
             .IsRequired()
             .HasDefaultValue(true);
+
+        // « 2 fauteuils » (`salle-attente` round 2, Q3). ⚠️ No `HasDefaultValue`, like `Appointment.IsWalkIn`: the
+        // archive and the PC de secours skip store-generated columns, so a defaulted column would restore every
+        // two-chair dentist as one-chair. The migration supplies `false` for existing rows.
+        builder.Property(d => d.WorksTwoChairs)
+            .IsRequired();
 
         builder.HasOne(d => d.Clinic)
             .WithMany()

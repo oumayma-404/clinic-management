@@ -1,3 +1,4 @@
+using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
 
@@ -60,6 +61,10 @@ public static class StaffNotificationRules
         // « Branchez le disque et laissez la copie se faire » happens at the machine holding the coffre. A phone
         // is never that machine, so a banner there could only be read and dismissed.
         NotificationCategory.VaultCopyStale => false,
+        // The same at the PC holding the camera originals: plug the archive disk in there, and the copy does itself.
+        NotificationCategory.PhotoOriginalsCopyStale => false,
+        // Deleting files or calling APEXA happens at a desk, and nothing breaks before the ceiling itself.
+        NotificationCategory.StorageNearlyFull => false,
         // What it asks for is a birth date and a telephone number typed into a fiche, which happens at a keyboard;
         // and the record stays marked provisional on the patient itself, so nothing is lost by waiting.
         NotificationCategory.PatientImportedNeedsReview => false,
@@ -67,6 +72,20 @@ public static class StaffNotificationRules
         NotificationCategory.RelayAttention => false,
         // « La patiente est arrivée » is time-critical to the person it rings, and the push waits to see it unread first.
         NotificationCategory.StaffChatMessage => true,
+        // A congé request or answer waits for the next opening of the app; the decision also goes by e-mail.
+        NotificationCategory.StaffLeaveRequested => false,
+        NotificationCategory.StaffLeaveApproved => false,
+        NotificationCategory.StaffLeaveRejected => false,
+        NotificationCategory.StaffLeaveCancelled => false,
+        // « Départ non pointé » is read after she has left the desk — a banner on her phone is the whole point (AC-6).
+        NotificationCategory.AttendanceDepartureMissing => true,
+        // A borne went live and she has no schéma: she may not open the app before she needs it at the borne.
+        NotificationCategory.AttendanceSchemaToCreate => true,
+        // Setup facts read at the next opening of the app — by the admins, or by the device's owner on that very device.
+        NotificationCategory.AttendanceBorneInstalled => false,
+        NotificationCategory.AttendanceBorneNotReceived => false,
+        // The admin lifts it from « Paramètres → Équipe » or « Équipe aujourd'hui », both at a keyboard.
+        NotificationCategory.AttendanceSchemaBlocked => false,
         // A new category does not silently start pushing. Deciding is the point — a default of `true` would put
         // an unreviewed message on a lock screen, and `false` would look like a decision nobody made.
         _ => throw new ArgumentOutOfRangeException(
@@ -91,9 +110,81 @@ public static class StaffNotificationRules
         NotificationCategory.PostVisitReview => "Compte rendu de visite",
         // No feed row to match: the message's own text is free text and never leaves the app (AC-47).
         NotificationCategory.StaffChatMessage => "Nouveau message",
+        NotificationCategory.AttendanceDepartureMissing => Features.Team.AttendanceLockRules.ReminderTitle,
+        NotificationCategory.AttendanceSchemaToCreate => Features.Team.AttendanceNotices.SchemaToCreateTitle,
         _ => throw new ArgumentOutOfRangeException(
             nameof(category), category, "Cette catégorie ne produit pas de notification système.")
     };
+
+    // ---- Cabinet de groupe (round 2, C3): an RDV notice reaches its own dentist, not every dentist ----------
+
+    /// <summary>
+    /// The four RDV notices that follow the visit's dentist in a cabinet de groupe. The post-visit prompt is not one
+    /// of them: it is already addressed to one person (<c>TargetUserId</c>).
+    /// </summary>
+    public static readonly IReadOnlyList<NotificationCategory> VisitDentistCategories = new[]
+    {
+        NotificationCategory.AppointmentCreated,
+        NotificationCategory.AppointmentCancelled,
+        NotificationCategory.AppointmentRescheduled,
+        NotificationCategory.Reminder,
+    };
+
+    /// <summary>
+    /// The practitioners whose RDV notices <paramref name="userId"/> does NOT get: in a cabinet with 2+ active
+    /// practitioners, a user linked to an active one is reached only for that practitioner's RDV and for RDV naming
+    /// no dentist. Empty — reached for everything — for a one-dentist cabinet and for anybody with no active
+    /// practitioner record (secrétaire, gestionnaire, admin non dentiste).
+    ///
+    /// <para>⚠️ The ONE rule behind both the bell (<c>StaffNotificationRepository</c>, as SQL) and the phone
+    /// (<c>PushNotificationGeneratorDecorator</c>): both only test membership of this set, so they cannot disagree
+    /// about who is told.</para>
+    /// </summary>
+    public static IReadOnlySet<Guid> ColleaguesOf(IEnumerable<Doctor> clinicDoctors, string userId)
+    {
+        var roster = clinicDoctors.ToList();
+        if (roster.Count(d => d.IsActive) < 2)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var own = roster
+            .Where(d => d.IsActive && string.Equals(d.UserId, userId, StringComparison.Ordinal))
+            .Select(d => d.Id)
+            .ToHashSet();
+
+        return own.Count == 0
+            ? new HashSet<Guid>()
+            : roster.Where(d => !own.Contains(d.Id)).Select(d => d.Id).ToHashSet();
+    }
+
+    /// <summary>Does a <paramref name="category"/> notice about an RDV with <paramref name="visitDoctorId"/> reach this user?</summary>
+    public static bool ReachesForVisit(
+        IReadOnlySet<Guid> colleagues, NotificationCategory category, Guid? visitDoctorId) =>
+        !VisitDentistCategories.Contains(category)
+        || visitDoctorId is not { } doctorId
+        || !colleagues.Contains(doctorId);
+
+    /// <summary>
+    /// « Dr X » for the text of an RDV notice — only when the cabinet has 2+ active practitioners (a one-dentist
+    /// cabinet reads exactly what it read before) and the RDV names one. Retired practitioners keep their name.
+    /// </summary>
+    public static async Task<string?> VisitDentistNameAsync(
+        IDoctorRepository doctors, Guid clinicId, Guid? doctorId, CancellationToken cancellationToken)
+    {
+        if (doctorId is not { } id)
+        {
+            return null;
+        }
+
+        var roster = (await doctors.GetByClinicIdAsync(clinicId, cancellationToken)).ToList();
+        if (roster.Count(d => d.IsActive) < 2 || roster.FirstOrDefault(d => d.Id == id) is not { } doctor)
+        {
+            return null;
+        }
+
+        return Features.StaffChat.StaffChatRoster.DentistName(doctor.FullName);
+    }
 
     /// <summary>
     /// The user a doctor-targeted notification belongs to: the appointment's <c>DoctorId</c> → its linked

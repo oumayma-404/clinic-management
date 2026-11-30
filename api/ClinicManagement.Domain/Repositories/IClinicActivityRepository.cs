@@ -73,7 +73,20 @@ public interface IClinicActivityRepository
     /// </param>
     Task<PlatformClinicRow?> GetClinicRowAsync(
         Guid clinicId, string? messagingMonthKey = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Who a news e-mail goes to: every cabinet the portfolio's « Actif » filter matches (trial included), each with
+    /// its active admin accounts that have an address. A cabinet with no such admin is returned with none.
+    /// </summary>
+    Task<IReadOnlyList<PlatformNewsAudienceClinic>> GetNewsAudienceAsync(
+        DateTime clinicToday, CancellationToken cancellationToken = default);
 }
+
+/// <summary>One cabinet a news e-mail may reach, and the admin addresses it would reach there.</summary>
+public sealed record PlatformNewsAudienceClinic(Guid ClinicId, string Name, IReadOnlyList<PlatformNewsAudienceAdmin> Admins);
+
+/// <summary>One admin account of an eligible cabinet.</summary>
+public sealed record PlatformNewsAudienceAdmin(string Email, string? FullName);
 
 /// <summary>How the portfolio list is narrowed. Every field but the day is optional; an omitted one narrows nothing.</summary>
 /// <param name="ClinicToday">
@@ -191,7 +204,10 @@ public enum PlatformPortfolioSort
     /// with no entitlement at all sort <b>last</b>: neither is a deadline, and PostgreSQL's default of NULLS LAST on
     /// an ascending sort is the answer this read wants rather than one it inherits by accident.
     /// </summary>
-    EndsOn = 3
+    EndsOn = 3,
+
+    /// <summary>The hosted bytes a cabinet stores, largest first (<c>features/camera-photo-import</c>, phase 3).</summary>
+    Storage = 4
 }
 
 /// <summary>
@@ -216,6 +232,7 @@ public enum PlatformPortfolioSort
 /// envoyé » is a claim about the practice. It is a separate flag rather than a null in the two figures below so no screen
 /// can get the distinction wrong by forgetting one of them.
 /// </param>
+/// <param name="ClinicPhone">The cabinet's own number — the one the sign-up form asks for.</param>
 public record PlatformClinicRow(
     Guid ClinicId,
     string Name,
@@ -237,7 +254,10 @@ public record PlatformClinicRow(
     DateTime? CountersComputedAt,
     bool HasMessagingMonth = false,
     int MessagingAllowance = 0,
-    int MessagingConsumed = 0);
+    int MessagingConsumed = 0,
+    string? ClinicPhone = null,
+    long HostedBytes = 0,
+    long? StorageQuotaBytes = null);
 
 /// <summary>
 /// Portfolio-wide counts for the summary strip (AC-2.7).
@@ -262,4 +282,5 @@ public record PlatformPortfolioTotals(
     int ExpiringWithin14Days,
     int Expired,
     int Suspended,
-    int NoEntitlement);
+    int NoEntitlement,
+    long HostedBytesTotal = 0);

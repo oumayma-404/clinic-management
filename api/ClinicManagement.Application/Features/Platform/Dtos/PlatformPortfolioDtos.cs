@@ -34,6 +34,7 @@ namespace ClinicManagement.Application.Features.Platform.Dtos;
 /// vendor bills and telephones — never somebody the practice treats. The <c>Admin</c> prefix is what keeps that
 /// reviewable; a bare <c>Email</c> would be one careless reuse away from a patient's.</para>
 /// </param>
+/// <param name="ClinicPhone">The number to ring — the cabinet's own, typed at sign-up; the admin account has none.</param>
 /// <param name="MessagingMeasured">
 /// Whether a WhatsApp-forfait counting row exists for the current Tunisian month
 /// (<c>vendor-whatsapp-messaging-quota</c> AC-8.3). ⚠️ <b>False is « non mesuré », not « zéro »</b>: one row exists per
@@ -54,6 +55,7 @@ public record PlatformClinicRowDto(
     string? City,
     DateTime CreatedAt,
     string? AdminEmail,
+    string? ClinicPhone,
     string? Plan,
     string? PlanLabel,
     string? State,
@@ -75,7 +77,10 @@ public record PlatformClinicRowDto(
     int? MessagingRemaining = null,
     bool MessagingExhausted = false,
     string RelayState = "none",
-    string RelayLabel = "Aucun");
+    string RelayLabel = "Aucun",
+    long StorageUsedBytes = 0,
+    long StorageQuotaBytes = 0,
+    bool StorageQuotaIsCustom = false);
 
 /// <summary>
 /// One page of the portfolio.
@@ -98,6 +103,13 @@ public record PlatformClinicRowDto(
 /// predicate and the chip's label are then one figure, where two spellings of a threshold is how a filter and its own
 /// label come to disagree with neither screen looking wrong on its own.</para>
 /// </param>
+/// <summary>A cabinet's storage after the console changed its ceiling (features/camera-photo-import, phase 3).</summary>
+public record PlatformStorageQuotaChangedDto(
+    Guid ClinicId,
+    long StorageUsedBytes,
+    long StorageQuotaBytes,
+    bool StorageQuotaIsCustom);
+
 public record PlatformClinicPageDto(
     IReadOnlyList<PlatformClinicRowDto> Items,
     int Page,
@@ -133,4 +145,6 @@ public record PlatformSummaryDto(
     int Expired,
     int Suspended,
     int NoEntitlement,
-    decimal VendorCollectedThisMonthDt);
+    decimal VendorCollectedThisMonthDt,
+    long HostedBytesTotal = 0,
+    long? ServerDiskBytes = null);

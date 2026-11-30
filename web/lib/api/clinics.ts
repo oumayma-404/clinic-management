@@ -17,6 +17,12 @@ export interface DoctorDto {
   hasCachet?: boolean;
   /** False once retired from the roster (I3): off every picker, still named on history. */
   isActive?: boolean;
+  /** When the practitioner joined the roster — the agenda tints dentists in this order (cabinet-de-groupe D7). */
+  createdAt?: string | null;
+  /** The colour the agenda paints this dentist's RDV at 2+ dentists — chosen, else automatic (`DoctorAgendaColor`). */
+  agendaColorHex?: string | null;
+  /** True while nobody has picked a colour for this dentist. */
+  agendaColorIsAutomatic?: boolean;
 }
 
 export interface UserStatusDto {
@@ -47,6 +53,12 @@ export interface ClinicDto {
   logoUrl?: string;
   /** « Mode discret »: the clinic-wide money screens are hidden on every device. Read through `useMoneyVisibility`. */
   isMoneyHidden?: boolean;
+  /** Secretaries may ask for a congé (Paramètres → « Équipe »). */
+  leaveRequestsEnabled?: boolean;
+  /** The secretaries pointe at the cabinet's borne (Paramètres → « Équipe »). */
+  attendanceEnabled?: boolean;
+  /** « Bloquer l'app tant que l'arrivée n'est pas pointée » — meaningful only while the pointage is on. */
+  attendanceLockEnabled?: boolean;
   // Billing / note-d'honoraires settings.
   matriculeFiscal?: string | null;
   vatApplicable?: boolean;
@@ -65,6 +77,13 @@ export interface ClinicDto {
 
 export interface ClinicMoneyMaskDto {
   isMoneyHidden: boolean;
+}
+
+export interface TeamModulesDto {
+  leaveRequestsEnabled: boolean;
+  attendanceEnabled: boolean;
+  attendanceLockEnabled: boolean;
+  version: number;
 }
 
 /** The step-up action « Afficher l'argent » spends. Mirrors `ClinicMoneyMask.ShowStepUpAction`. */
@@ -206,6 +225,14 @@ export const clinicsApi = {
     return result.value;
   },
 
+  /** Paramètres → « Équipe »: an omitted switch is left as it is. */
+  setTeamModules: async (body: {
+    leaveRequests?: boolean;
+    attendance?: boolean;
+    attendanceLock?: boolean;
+  }): Promise<TeamModulesDto> =>
+    apiPut<TeamModulesDto>('/clinics/team-modules', body),
+
   /** « Masquer l'argent » — one click. Refused with `totp_not_enrolled` to an admin with no authenticator. */
   hideMoney: async (): Promise<ClinicMoneyMaskDto> =>
     apiPost<ClinicMoneyMaskDto>('/clinics/money/hide', {}),
@@ -214,9 +241,12 @@ export const clinicsApi = {
   showMoney: async (confirmationToken: string): Promise<ClinicMoneyMaskDto> =>
     apiPost<ClinicMoneyMaskDto>('/clinics/money/show', { confirmationToken }),
 
-  updateDoctors: async (doctors: DoctorDto[]): Promise<DoctorDto[]> => {
-    // Send doctors array directly, backend expects UpdateDoctorsRequest with Doctors property
-    const result = await apiPut<Result<DoctorDto[]>>('/clinics/doctors', { doctors: doctors });
+  /**
+   * The roster save. `retiredDoctorIds` = the ids the screen loaded and the user removed — the only ones the server
+   * retires, so a colleague invited from another tab meanwhile is never retired by not being on this list.
+   */
+  updateDoctors: async (doctors: DoctorDto[], retiredDoctorIds: string[]): Promise<DoctorDto[]> => {
+    const result = await apiPut<Result<DoctorDto[]>>('/clinics/doctors', { doctors, retiredDoctorIds });
     if (!result.isSuccess || !result.value) {
       throw new Error(result.error || 'Failed to update doctors');
     }

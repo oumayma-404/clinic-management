@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using ClinicManagement.API.Startup;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using MediatR;
@@ -49,6 +51,7 @@ public class InvoicesController : ApiControllerBase
     /// <b>AdminOrDoctor</b>, like <c>invoices/revenue</c>: a CSV of every note d'honoraires is the clinic-wide
     /// money read in a file, and leaving it on the class policy would reopen spec I's hole from a different door.
     /// </remarks>
+    [RefusedInDemo("Hands the cabinet's data out of the demo as a CSV.")]
     [HttpGet("export")]
     [HiddenWhenMoneyMasked]
     [Authorize(Policy = AuthorizationPolicies.AdminOrDoctor)]
@@ -133,9 +136,11 @@ public class InvoicesController : ApiControllerBase
     public async Task<ActionResult<InvoiceRevenueDto>> GetRevenue(
         [FromQuery] DateTime? from,
         [FromQuery] DateTime? to,
+        // The list's « Praticien » filter, same semantics — the totals used to stay whole-cabinet under it (C5).
+        [FromQuery] Guid? doctorId = null,
         CancellationToken cancellationToken = default)
     {
-        var query = new GetInvoiceRevenueQuery { From = from, To = to };
+        var query = new GetInvoiceRevenueQuery { From = from, To = to, DoctorId = doctorId };
         var result = await _mediator.Send(query, cancellationToken);
 
         if (result.IsFailure)
@@ -161,6 +166,7 @@ public class InvoicesController : ApiControllerBase
     }
 
     /// <summary>Download the note-d'honoraires PDF.</summary>
+    [EnableRateLimiting(RateLimiting.DemoPdfPolicy)]
     [HttpGet("{id}/pdf")]
     public async Task<IActionResult> GetInvoicePdf(Guid id, CancellationToken cancellationToken = default)
     {
@@ -221,10 +227,17 @@ public class InvoicesController : ApiControllerBase
     public async Task<ActionResult<InvoiceDto>> CreateInvoiceFromDentalRecord(
         Guid dentalRecordId,
         [FromBody] DentalRecordPaymentRequest? paidNow = null,
+        [FromQuery] Guid? replacesDraft = null,
         CancellationToken cancellationToken = default)
     {
         var result = await _mediator.Send(
-            new BillDentalRecordCommand { DentalRecordId = dentalRecordId, PaidNow = paidNow },
+            new BillDentalRecordCommand
+            {
+                DentalRecordId = dentalRecordId,
+                PaidNow = paidNow,
+                // « Encaisser » on a séance whose note is a draft: the fiche's note replaces it (`seance-au-fauteuil`).
+                ReplacesDraftInvoiceId = replacesDraft,
+            },
             cancellationToken);
 
         if (result.IsFailure)
@@ -248,6 +261,20 @@ public class InvoicesController : ApiControllerBase
         }
 
         return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Change which practitioner the note is credited to (cabinet de groupe A6) — attribution only, on any status.
+    /// AdminDoctorOrManager, like the devis' <c>PUT /treatment-plans/{id}/doctor</c>.
+    /// </summary>
+    [HttpPut("{id:guid}/doctor")]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
+    public async Task<ActionResult<InvoiceDto>> SetInvoiceDoctor(
+        Guid id, [FromBody] SetInvoiceDoctorCommand command, CancellationToken cancellationToken = default)
+    {
+        command.Id = id;
+        var result = await _mediator.Send(command, cancellationToken);
+        return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
     }
 
     /// <summary>Issue a draft: assign the number and freeze VAT/stamp + totals.</summary>
@@ -290,7 +317,7 @@ public class InvoicesController : ApiControllerBase
     /// not a refund — money actually returned to the patient is an avoir.
     /// </para>
     /// </summary>
-    [Authorize(Policy = AuthorizationPolicies.AdminOrDoctor)]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
     [HttpPost("{id}/payments/{paymentId}/void")]
     public async Task<ActionResult<InvoiceDto>> VoidPayment(
         Guid id,
@@ -342,7 +369,7 @@ public class InvoicesController : ApiControllerBase
     }
 
     [HttpPost("{id}/cancel")]
-    [Authorize(Policy = AuthorizationPolicies.AdminOrDoctor)]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
     public async Task<ActionResult<InvoiceDto>> CancelInvoice(Guid id, [FromBody] CancelInvoiceCommand command, CancellationToken cancellationToken = default)
     {
         command.Id = id;
@@ -367,7 +394,7 @@ public class InvoicesController : ApiControllerBase
     /// back to the patient, a correction records that the note was wrong.</para>
     /// </summary>
     [HttpPost("{id}/correct")]
-    [Authorize(Policy = AuthorizationPolicies.AdminOrDoctor)]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
     public async Task<ActionResult<InvoiceDto>> CorrectInvoice(Guid id, [FromBody] CorrectInvoiceCommand command, CancellationToken cancellationToken = default)
     {
         command.Id = id;
@@ -388,7 +415,7 @@ public class InvoicesController : ApiControllerBase
     /// it was written. Refused once a cheque is banked.</para>
     /// </summary>
     [HttpPost("{id}/payments/{paymentId}/date")]
-    [Authorize(Policy = AuthorizationPolicies.AdminOrDoctor)]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
     public async Task<ActionResult<InvoiceDto>> AmendPaymentDate(
         Guid id,
         Guid paymentId,
@@ -409,7 +436,7 @@ public class InvoicesController : ApiControllerBase
 
     /// <summary>Establish an avoir (credit note) against a (partially) paid invoice (admin/doctor only).</summary>
     [HttpPost("{id}/avoir")]
-    [Authorize(Policy = AuthorizationPolicies.AdminOrDoctor)]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
     public async Task<ActionResult<CreditNoteDto>> CreateCreditNote(Guid id, [FromBody] CreateCreditNoteCommand command, CancellationToken cancellationToken = default)
     {
         command.InvoiceId = id;
@@ -441,6 +468,7 @@ public class InvoicesController : ApiControllerBase
     }
 
     /// <summary>Download an avoir's PDF — the patient's proof of the refund.</summary>
+    [EnableRateLimiting(RateLimiting.DemoPdfPolicy)]
     [HttpGet("avoirs/{creditNoteId}/pdf")]
     public async Task<IActionResult> GetCreditNotePdf(Guid creditNoteId, CancellationToken cancellationToken = default)
     {
@@ -458,7 +486,7 @@ public class InvoicesController : ApiControllerBase
     [HttpDelete("{id}")]
     // Only a draft can be deleted (no number consumed, no money attached), but it is still the removal of a
     // money document — the same bracket as cancelling a note or issuing an avoir.
-    [Authorize(Policy = AuthorizationPolicies.AdminOrDoctor)]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
     public async Task<IActionResult> DeleteInvoice(Guid id, CancellationToken cancellationToken = default)
     {
         var result = await _mediator.Send(new DeleteInvoiceCommand { Id = id }, cancellationToken);

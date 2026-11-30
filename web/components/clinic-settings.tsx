@@ -1,4 +1,5 @@
 "use client"
+import { runsTheClinic } from "@/lib/auth/can"
 
 import type React from "react"
 
@@ -35,6 +36,8 @@ import { ZONES, zoneChipClass } from "@/lib/zones"
 import { toast } from "sonner"
 import { refusalFor } from "@/lib/api/upload-policy"
 import { useUploadPolicy } from "@/lib/hooks/use-upload-policy"
+import { useDemo } from "@/lib/demo/demo-context"
+import { refuseInDemo } from "@/lib/demo/refuse-in-demo"
 import Image from "next/image"
 import { clinicsApi, type ClinicDto } from "@/lib/api/clinics"
 import { useFetchUserStatus } from "@/lib/hooks/use-user-status"
@@ -42,13 +45,19 @@ import { useAuthToken } from "@/lib/hooks/use-auth-token"
 import { useSession } from "@/lib/auth/session"
 import { BackupSettings } from "@/components/backup-settings"
 import { MoneyDiscreetCard } from "@/components/money-discreet-card"
+import { CamerasCard } from "@/components/settings/cameras-card"
+import { TeamModulesCard } from "@/components/team-modules-card"
+import { SETTINGS_HOURS_ANCHOR, SHOW_SETTINGS_HOURS_EVENT } from "@/components/team/attendance-settings-card"
 import { RelayCard } from "@/components/relay/relay-card"
 import { LetterheadCard } from "@/components/letterhead/letterhead-card"
 import { ReminderSmsCard } from "@/components/reminder-sms-card"
 import { useSelfRegistrationEnabled } from "@/lib/hooks/use-password-policy"
 import Link from "next/link"
+import { HelpRows, useHelpContact } from "@/components/help-menu"
 import { DoctorDocumentIdentityDialog } from "@/components/doctor-document-identity-dialog"
 import { DoctorWorkingHoursCard } from "@/components/doctor-working-hours-card"
+import { AgendaColorField } from "@/components/agenda/agenda-color-field"
+import { DoctorLeavesDisclosure } from "@/components/doctor-leaves/doctor-leaves-card"
 import {
   DEFAULT_WORKING_HOURS,
   WEEKDAY_LABELS_FR,
@@ -57,6 +66,7 @@ import {
 } from "@/lib/working-hours"
 import { DOCTOR_SPECIALTIES, specialtyLabel } from "@/lib/specialties"
 import { formatAmount, parseAmountInput } from "@/lib/format"
+import { showErrorToast } from "@/lib/errors"
 
 /**
  * The icon chip every section header on this page wears.
@@ -130,6 +140,8 @@ export default function ClinicSettings() {
   const { accessToken } = useAuthToken()
   const { mode, user } = useSession()
   const policy = useUploadPolicy("profile-image")
+  const helpContact = useHelpContact()
+  const { isDemo } = useDemo()
   const [isLoading, setIsLoading] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
 
@@ -174,7 +186,7 @@ export default function ClinicSettings() {
    * that `PUT /api/doctors/{id}` could not resolve.
    */
   const [documentIdentityTarget, setDocumentIdentityTarget] = useState<Doctor | null>(null)
-  const isClinicAdmin = user?.role === "admin"
+  const isClinicAdmin = runsTheClinic(user?.role)
 
   // Edit Modes and Notifications State
   const [isEditingClinicInfo, setIsEditingClinicInfo] = useState(false)
@@ -216,6 +228,18 @@ export default function ClinicSettings() {
   // Load clinic data on mount
   useEffect(() => {
     loadClinicData()
+  }, [])
+
+  // « Définir les horaires » in Équipe's setup: open the card and bring it into view.
+  useEffect(() => {
+    const reveal = () => {
+      setIsHoursCollapsed(false)
+      requestAnimationFrame(() =>
+        document.getElementById(SETTINGS_HOURS_ANCHOR)?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      )
+    }
+    window.addEventListener(SHOW_SETTINGS_HOURS_EVENT, reveal)
+    return () => window.removeEventListener(SHOW_SETTINGS_HOURS_EVENT, reveal)
   }, [])
 
   // The loader is for the FIRST read only: on a later one it unmounted every card and reopened them all closed.
@@ -300,6 +324,7 @@ export default function ClinicSettings() {
     // same file fires no `change` event.
     e.target.value = ""
     if (!file) return
+    if (refuseInDemo(isDemo)) return
 
     // ⚠️ The served policy, not `image/*`. The server's door takes PNG and JPEG only and caps them well below the
     // patient drawer's ceiling, so a WebP or an oversized logo was accepted here and refused there — after the
@@ -372,7 +397,10 @@ export default function ClinicSettings() {
   const [clinicVersion, setClinicVersion] = useState<number | undefined>(undefined)
   const [clinicNameError, setClinicNameError] = useState<string | null>(null)
 
+  // The « Équipe » switch writes this row too; its own broadcast is not a colleague's change.
+  const ownSwitchSavedAt = useRef(0)
   useClinicRealtime(RealtimeResource.Clinics, () => {
+    if (Date.now() - ownSwitchSavedAt.current < 5000) return
     if (!isEditingClinicInfo && !isEditingDoctors && !isEditingHours && !isEditingBilling) {
       loadClinicData()
       return
@@ -450,7 +478,7 @@ export default function ClinicSettings() {
       toast.success("Informations du cabinet enregistrées.")
       setIsEditingClinicInfo(false)
     } catch (error: any) {
-      toast.error(error.message || "Échec de l'enregistrement des informations du cabinet. Veuillez réessayer.")
+      showErrorToast(error, "Échec de l'enregistrement des informations du cabinet. Veuillez réessayer.")
     } finally {
       setIsSaving(false)
     }
@@ -466,12 +494,13 @@ export default function ClinicSettings() {
     setIsEditingDoctors(false)
   }
 
-  const handleSaveDoctors = () => saveRoster(doctors)
+  const handleSaveDoctors = () => saveRoster(doctors, originalDoctors)
 
   /** Put a retired practitioner back on the roster, with their history — they are sent back with their id. */
-  const reinstateDoctor = (retired: Doctor) => saveRoster([...doctors, retired], `${retired.name} est de nouveau dans l'équipe.`)
+  const reinstateDoctor = (retired: Doctor) => saveRoster([...doctors, retired], doctors, `${retired.name} est de nouveau dans l'équipe.`)
 
-  const saveRoster = async (roster: Doctor[], successMessage = "Informations des médecins enregistrées.") => {
+  /** `loaded` = the roster as the screen read it: only the ids missing from `roster` are retired (C1). */
+  const saveRoster = async (roster: Doctor[], loaded: Doctor[], successMessage = "Informations des médecins enregistrées.") => {
     setIsSaving(true)
     try {
       // Filter out empty doctors and convert IDs properly
@@ -513,8 +542,11 @@ export default function ClinicSettings() {
         return
       }
 
-      // Save doctors to backend
-      const savedDoctors = await clinicsApi.updateDoctors(validDoctors)
+      const kept = new Set<string>(validDoctors.map((d: { id?: string }) => d.id).filter((id): id is string => !!id))
+      const retiredDoctorIds = loaded
+        .map((d) => d.id)
+        .filter((id) => !id.startsWith("doctor-") && !kept.has(id))
+      const savedDoctors = await clinicsApi.updateDoctors(validDoctors, retiredDoctorIds)
 
       // Update local state with saved doctors (including IDs from backend). The server answers with every
       // practitioner, retired included, so the roster and the retired list are split again here.
@@ -537,7 +569,7 @@ export default function ClinicSettings() {
       toast.success(successMessage)
       setIsEditingDoctors(false)
     } catch (error: any) {
-      toast.error(error.message || "Échec de l'enregistrement des informations des médecins. Veuillez réessayer.")
+      showErrorToast(error, "Échec de l'enregistrement des informations des médecins. Veuillez réessayer.")
     } finally {
       setIsSaving(false)
     }
@@ -577,7 +609,7 @@ export default function ClinicSettings() {
       toast.success("Paramètres de facturation enregistrés.")
       setIsEditingBilling(false)
     } catch (error: any) {
-      toast.error(error.message || "Échec de l'enregistrement des paramètres de facturation.")
+      showErrorToast(error, "Échec de l'enregistrement des paramètres de facturation.")
     } finally {
       setIsSaving(false)
     }
@@ -619,7 +651,7 @@ export default function ClinicSettings() {
       toast.success("Horaires enregistrés.")
       setIsEditingHours(false)
     } catch (error: any) {
-      toast.error(error.message || "Échec de l'enregistrement des horaires.")
+      showErrorToast(error, "Échec de l'enregistrement des horaires.")
     } finally {
       setIsSaving(false)
     }
@@ -1162,6 +1194,11 @@ export default function ClinicSettings() {
                             )}
                           </div>
                         </div>
+                        {/* Cabinet de groupe (2+ active dentists): the colour the agenda paints this dentist's RDV in.
+                            Saved at once through its own endpoint, never with the roster's Modifier/Enregistrer. */}
+                        {!isEditingDoctors && doctor.id && !doctor.id.startsWith("doctor-") && (
+                          <AgendaColorField doctorId={doctor.id} fieldId={fieldId} />
+                        )}
                       </div>
                       {isEditingDoctors && doctors.length > 1 && (
                         <Button
@@ -1192,13 +1229,17 @@ export default function ClinicSettings() {
                     */}
                     {isClinicAdmin && !isEditingDoctors && doctor.id && !doctor.id.startsWith("doctor-") && (
                       <details className="mt-2">
-                        <summary className="touch-target cursor-pointer py-2 text-xs font-medium text-muted-foreground hover:text-foreground">
+                        {/* Grown, not `.touch-target`: « Congés de ce praticien » sits 4 px below and would lose taps. */}
+                        <summary className="cursor-pointer py-2 text-xs font-medium text-muted-foreground hover:text-foreground coarse:py-3.5">
                           Horaires de ce praticien
                         </summary>
                         <div className="mt-2">
                           <DoctorWorkingHoursCard doctorId={doctor.id} embedded />
                         </div>
                       </details>
+                    )}
+                    {isClinicAdmin && !isEditingDoctors && doctor.id && !doctor.id.startsWith("doctor-") && (
+                      <DoctorLeavesDisclosure doctorId={doctor.id} />
                     )}
                   </CardContent>
                 </Card>
@@ -1263,7 +1304,7 @@ export default function ClinicSettings() {
         </Card>
 
         {/* Working Hours Card Collapsible */}
-        <Card>
+        <Card id={SETTINGS_HOURS_ANCHOR} className="scroll-mt-20">
           <CardHeader className="pb-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
@@ -1412,6 +1453,16 @@ export default function ClinicSettings() {
           )}
         </Card>
 
+        {/* « Équipe » beside « Horaires »: the pointage's first step is the hours above it. */}
+        {isClinicAdmin && (
+          <TeamModulesCard
+            onSaved={(version) => {
+              ownSwitchSavedAt.current = Date.now()
+              setClinicVersion(version)
+            }}
+          />
+        )}
+
         {/* Billing / note-d'honoraires settings */}
         <Card>
           <CardHeader className="pb-3">
@@ -1499,7 +1550,7 @@ export default function ClinicSettings() {
           put the thing staff read daily underneath the thing an admin sets once. This link is left behind
           deliberately: someone who knows the setting as "in Paramètres" has to find where it went.
         */}
-        {user?.role === "admin" && (
+        {isClinicAdmin && (
           <Card>
             <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="space-y-0.5">
@@ -1515,8 +1566,11 @@ export default function ClinicSettings() {
           </Card>
         )}
 
+        {/* features/camera-photo-import — the cameras this cabinet imports from; each appears at its first import. */}
+        <CamerasCard />
+
         {/* Admin-only backup card — Local mode only (US-8 / FR-G). */}
-        {mode === "local" && user?.role === "admin" && <BackupSettings />}
+        {mode === "local" && isClinicAdmin && <BackupSettings />}
 
         {/* clinic-pc-copy: « PC de secours ». The card renders nothing where the deployment has none (its read 404s). */}
         {isClinicAdmin && <RelayCard />}
@@ -1537,16 +1591,23 @@ export default function ClinicSettings() {
                     this screen knows, so it now points at the person who installed the clinic rather than
                     inventing a contact that does not answer. */}
                 <p className="text-xs font-medium text-accent-foreground">Besoin d&apos;aide ?</p>
-                <p className="text-xs text-primary">
-                  Contactez la personne qui a installé votre logiciel de cabinet.
-                </p>
+                {/* The same rows as « Aide » in the header, where the vendor publishes a number; otherwise (a clinic's
+                    own PC) the person who installed it is still the right answer. */}
+                {helpContact.phone ? (
+                  <HelpRows phone={helpContact.phone} whatsapp={helpContact.whatsapp} />
+                ) : (
+                  <p className="text-xs text-primary">
+                    Contactez la personne qui a installé votre logiciel de cabinet.
+                  </p>
+                )}
               </div>
             </div>
           </CardContent>
         </Card>
 
         {/* « Mode discret » — last on the page, on the owner's call. */}
-        {isClinicAdmin && <MoneyDiscreetCard />}
+        {/* Admin only: a gestionnaire never switches the money screens on or off (owner's call, 2026-11-27). */}
+        {user?.role === "admin" && <MoneyDiscreetCard />}
       </div>
 
       {/* AC-P2.30 — set another practitioner's CNOMDT number and cachet (PUT /api/doctors/{id}). */}

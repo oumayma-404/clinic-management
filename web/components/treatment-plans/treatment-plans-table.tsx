@@ -830,6 +830,7 @@ export function TreatmentPlansTable({
           presetPatientName={booking.plan.patientName ?? undefined}
           presetPlanId={booking.plan.id}
           presetPlanActs={booking.presets}
+          defaultDoctorId={booking.plan.doctorId ?? undefined}
           onSuccess={() => {
             setBooking(null)
             afterMutation()

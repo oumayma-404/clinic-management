@@ -8,10 +8,14 @@ namespace ClinicManagement.Application.Common.Interfaces;
 /// </summary>
 public interface INotificationGenerator
 {
+    // ⚠️ The four RDV notices take the RDV's `doctorId` (cabinet-de-groupe round 2, C3): at 2+ active practitioners
+    // the text says « avec Dr X » and a dentist is reached only for their own RDV and unassigned ones
+    // (`StaffNotificationRules.ColleaguesOf`). Required, not optional, so no caller can forget to say whose RDV it is.
+
     /// <summary>A new appointment was booked. Excludes the creating user from their own feed.</summary>
     Task AppointmentCreatedAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default);
+        Guid? doctorId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Schedule the ~24h-before reminder for an appointment. No-op when the appointment is less than the
@@ -19,12 +23,12 @@ public interface INotificationGenerator
     /// </summary>
     Task ScheduleAppointmentReminderAsync(
         Guid clinicId, Guid appointmentId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default);
+        Guid? doctorId, CancellationToken cancellationToken = default);
 
     /// <summary>An appointment was cancelled. Also suppresses any pending reminder for it. Actor-excluded.</summary>
     Task AppointmentCancelledAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default);
+        Guid? doctorId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// An appointment was rescheduled. Also moves its reminder to reflect the new time (creates one if
@@ -32,7 +36,15 @@ public interface INotificationGenerator
     /// </summary>
     Task AppointmentRescheduledAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName,
-        DateTime oldDateTimeUtc, DateTime newDateTimeUtc, CancellationToken cancellationToken = default);
+        DateTime oldDateTimeUtc, DateTime newDateTimeUtc, Guid? doctorId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The RDV changed dentist with its date unchanged. No notice of its own: the pending ~24 h reminder is restated
+    /// to name the new dentist, and its push follows the new audience.
+    /// </summary>
+    Task AppointmentDentistChangedAsync(
+        Guid clinicId, Guid appointmentId, string patientName, DateTime appointmentDateTimeUtc,
+        Guid? doctorId, CancellationToken cancellationToken = default);
 
     /// <summary>A stock item crossed from not-low to low. Visible to all staff (no actor exclusion).</summary>
     Task LowStockAsync(
@@ -138,6 +150,37 @@ public interface INotificationGenerator
     Task ClearVaultCopyStaleAsync(Guid clinicId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Raises — or restates, when the PCs or their counts changed — « photos originales à copier »
+    /// (<c>features/camera-photo-import</c>): camera originals some clinic PC keeps have had no complete copy on the
+    /// archive disk for <see cref="Domain.Entities.PhotoOriginalsCopy.StaleAfterDays"/> days. One row per cabinet,
+    /// naming each PC. The caller passes a non-empty list; an empty one is <see cref="ClearPhotoOriginalsCopyStaleAsync"/>.
+    /// </summary>
+    Task EnsurePhotoOriginalsCopyStaleAsync(
+        Guid clinicId, IReadOnlyList<Domain.Repositories.StalePhotoOriginals> stale,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Removes the « photos originales à copier » alert, if there is one — every PC has copied.</summary>
+    Task ClearPhotoOriginalsCopyStaleAsync(Guid clinicId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// « Stockage presque plein » at <paramref name="percent"/> (80 or 95) of the cabinet's ceiling, for its admins. A
+    /// level HIGHER than any announced since the alert was last withdrawn replaces the row with a new one, so the 95 %
+    /// warning badges the bell again; the same or a lower level restates the row silently (files deleted, 95 → 85 %).
+    /// </summary>
+    Task EnsureStorageNearlyFullAsync(
+        Guid clinicId, int percent, long usedBytes, long quotaBytes, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Inside the 75–80 % band: restates a row that says more than <paramref name="percent"/> down to it, silently.
+    /// Never creates a row and never raises one — the band announces nothing.
+    /// </summary>
+    Task LowerStorageNearlyFullAsync(
+        Guid clinicId, int percent, long usedBytes, long quotaBytes, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes the storage alert — usage is back under the re-arm level, which re-arms both levels.</summary>
+    Task ClearStorageNearlyFullAsync(Guid clinicId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Ensures the cabinet carries exactly one warning row for <paramref name="thresholdDays"/> — 7, 3, 1 or 0 days
     /// before <paramref name="endsOn"/> (<c>clinic-subscription</c> AC-3.4). Visible to all staff (AC-3.7) and
     /// deep-links to « Abonnement ».
@@ -209,12 +252,15 @@ public interface INotificationGenerator
     /// Ensures a "post-visit review" notification for an appointment matches its current state — created if
     /// missing, otherwise moved. It becomes visible at the appointment's end (<paramref name="appointmentEndUtc"/> =
     /// start + duration; deferred visibility). The target user is resolved from <paramref name="doctorId"/>
-    /// (→ Doctor → linked User): if a linked user exists, only they see it; otherwise all clinic staff do.
+    /// (→ Doctor → linked User): if a linked user exists, only they — and <paramref name="bookedByUserId"/>, the
+    /// person who booked the RDV — see it; otherwise all clinic staff do (<c>cabinet-de-groupe</c> D6). A null
+    /// <paramref name="bookedByUserId"/> keeps the booker already recorded on the row, so an update that does not
+    /// know who booked changes nothing about it.
     /// Idempotent — safe to call on create, reschedule, duration/doctor change and reactivation.
     /// </summary>
     Task EnsurePostVisitReviewAsync(
         Guid clinicId, Guid appointmentId, Guid? doctorId, string patientName, DateTime appointmentEndUtc,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, string? bookedByUserId = null);
 
     /// <summary>Removes the post-visit review notification for an appointment, if one exists (cancel / fulfilled).</summary>
     Task CancelPostVisitReviewAsync(
@@ -334,4 +380,34 @@ public interface INotificationGenerator
     /// </summary>
     Task SyncRelayAlertsAsync(
         Guid clinicId, IReadOnlyList<Features.Relay.RelayAlertRow> wanted, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// A secretary congé event (<c>conges-secretaires</c>): for <paramref name="targetUserId"/> alone, or — when null —
+    /// for the cabinet's admins (<c>TargetRole</c>). In-app only; the categories are classified <c>false</c> in
+    /// <see cref="Common.Services.StaffNotificationRules.ReachesALockedPhone"/>.
+    /// </summary>
+    Task StaffLeaveAsync(
+        Guid clinicId,
+        Domain.Enums.NotificationCategory category,
+        string title,
+        string message,
+        string actorUserId,
+        string? targetUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// « Départ non pointé — Arrivée à 08:02 : pointez votre départ à la borne « Accueil ». » (<c>pointage-obligatoire</c> AC-6), for her alone
+    /// and pushed to her phone. The caller dedupes (once per line) on the bell row, so true only once that row is written.
+    /// </summary>
+    Task<bool> AttendanceDepartureMissingAsync(
+        Guid clinicId, string targetUserId, string since, IReadOnlyList<string> bornes,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// A pointage setup event (<c>StaffNotification.ForAttendance</c>): for one person, or for every admin when
+    /// <paramref name="targetUserId"/> is null. True once the row is written — the push follows only then.
+    /// </summary>
+    Task<bool> AttendanceNoticeAsync(
+        Guid clinicId, Domain.Enums.NotificationCategory category, string title, string message, string? targetUserId,
+        string? actorUserId, CancellationToken cancellationToken = default);
 }

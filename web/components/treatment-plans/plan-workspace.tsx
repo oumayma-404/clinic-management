@@ -118,6 +118,7 @@ import { PlanTimeline } from "./plan-timeline"
 import { seanceCountLabel } from "./plan-act-pips"
 import { InstallmentPaymentModal } from "./installment-payment-modal"
 import { ReviseInstallmentsModal } from "./revise-installments-modal"
+import { ficheHref } from "@/lib/visits/fiche-door"
 import { VoidInstallmentPayment } from "./void-installment-payment"
 import { SettlePlanModal } from "./settle-plan-modal"
 import { TreatmentPlanFormModal } from "./treatment-plan-form-modal"
@@ -507,6 +508,11 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
    * why « Encaisser » disappears from its échéancier. Here both documents are live and both collect.</p>
    */
   const carried = useMemo(() => plan.carriedInvoices ?? [], [plan.carriedInvoices])
+  /** The fiche whose note carries an act of this devis — the séance 1 of a continuation. */
+  const carriedFicheId = (invoiceId: string): string | null => {
+    const item = plan.items.find((i) => i.billedOnInvoiceId === invoiceId)
+    return item?.linkedDentalRecordId ?? item?.steps?.find((s) => s.linkedDentalRecordId)?.linkedDentalRecordId ?? null
+  }
   /** Served, never derived — see `treatmentTotal`. Null/absent means « nothing carried », not « zero ». */
   const treatmentMoney =
     carried.length > 0 && plan.treatmentOutstanding != null
@@ -1588,7 +1594,7 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
             kind: "record",
             label: `Enregistrer la fiche : ${step?.label ?? nextAct.designationFr}`,
             icon: FilePlus2,
-            run: () => router.push(`/patients/${plan.patientId}?addRecord=1&appointmentId=${appointmentId}`),
+            run: () => router.push(ficheHref(plan.patientId, appointmentId)),
           }
         }
         return null
@@ -2507,6 +2513,17 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
                       </Link>
                     </Button>
                   )}
+                  {/* A wrong « payé » on séance 1 is corrected on its fiche, where the fiche and its note move together. */}
+                  {carriedFicheId(note.invoiceId) && (
+                    <Button asChild size="sm" variant="outline" className="h-auto whitespace-normal coarse:min-h-11">
+                      <Link
+                        href={`/patients/${plan.patientId}?tab=medical-records&editRecord=${carriedFicheId(note.invoiceId)}`}
+                        aria-label={note.number ? `Corriger la séance 1 (note n° ${note.number})` : "Corriger la séance 1"}
+                      >
+                        Corriger
+                      </Link>
+                    </Button>
+                  )}
                 </div>
               ))}
               {/* The devis' own half — only when the figures above speak for both documents. */}
@@ -2874,6 +2891,8 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
         presetPatientName={plan.patientName ?? "Patient"}
         presetPlanId={plan.id}
         presetPlanActs={bookingQueue[0]}
+        // The treatment's own dentist books its next séance, not whoever is signed in (cabinet de groupe A5).
+        defaultDoctorId={plan.doctorId ?? undefined}
         onSuccess={finishCurrentBooking}
       />
 
