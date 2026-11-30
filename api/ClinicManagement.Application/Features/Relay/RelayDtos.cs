@@ -121,7 +121,9 @@ public sealed record RelayHeartbeatAck(
     // D18 phase 2: the cloud holds the cabinet's saves again after the handback this PC named — it may forget it.
     bool ReturnReleased = false,
     // D22: the prepared-session key, sealed with this PC's public key — sent until the PC says it holds it.
-    string? AssertionKey = null);
+    string? AssertionKey = null,
+    // The cut this PC says it holds was already taken back here: with nothing in it, the PC lets it go and copies again.
+    bool StaleCut = false);
 
 /// <summary>« Paramètres → PC de secours » (AC-2.1).</summary>
 /// <summary>The PC de secours's own view of itself (AC-8.1), read on the PC.</summary>

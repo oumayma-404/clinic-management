@@ -610,7 +610,9 @@ no consent flag and no audit of which patient was sent.
   good — it is never re-seeded toward), `RelayCloudClient`, `RelayCredentialStore` (`.local/relay.json`, key-ring
   encrypted) and `RelayFollowerStateStore` (`.local/relay-state.json` — ⚠️ never in the DB, which a re-seed replaces;
   an unreadable file reads as stopped). Small files go through `AtomicFile`, which retries the move (Windows refuses
-  replacing a just-written file). Driven by the API's `RelayFeedJob`. Reasoning: `features/clinic-pc-copy/`.
+  replacing a just-written file), writes to disk before the move, and **every read of a PC file goes through
+  `AtomicFile.ReadAllText`** (retries a file held a moment — a held read was turning into « stopped » or « holding
+  since 1970 »; `RelayFileReadCoverageTests`). Driven by the API's `RelayFeedJob`. Reasoning: `features/clinic-pc-copy/`.
   ⚠️ A stopped copy reports **`CopyStopped`** on every heartbeat — a flag, never the French reason — so the cloud
   reads it as « Copie arrêtée » instead of « Prêt » (its copy holds *more* than the cloud).
 - **Watching (cloud)**: the API's `RelayWatchJob` (minutely, `PublishesChangeFeed` only) syncs each cabinet's admin
@@ -640,7 +642,7 @@ no consent flag and no audit of which patient was sent.
 - **The write lease (PC side, D13/D14)** — `Relay/RelayLease.cs`. **`RelayLease`** (singleton) owns the last ack
   received and whether this PC **holds the cabinet's saves**, in memory under one lock and in **`.local/relay-lease.json`**
   — ⚠️ never in `relay-state.json`, which the copy loop rewrites from its tick-start copy, so a takeover or a pulse
-  saved there mid-tick would be put back. ⚠️ An unreadable lease file reads as **holding**. Every heartbeat goes
+  saved there mid-tick would be put back. ⚠️ An unreadable lease file reads as **holding** (since 1970) — and when the cloud answers `StaleCut` (that cut was already taken back) an EMPTY one is let go (`RelayHandback.DropStaleCutAsync`); 2026-11-16 one froze a copy 13 days, see `features/clinic-pc-copy/investigation-2026-11-29.md`. Every heartbeat goes
   through `RelayLease.ExchangeAsync` (one at a time, 15 s bound): an ack is timed on the monotonic clock, an exchange
   that brought none sets « asked and not answered ». **`RelayLeaseKeeper`** takes over when the copy is sound, the last
   ack said « armé », the cloud was asked and did not answer, 90 s passed (`ClinicWriteLease.SinceLastAckReceived`:
