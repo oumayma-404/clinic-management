@@ -34,19 +34,45 @@ public abstract class HttpReminderChannelSender
         _logger = logger;
     }
 
-    protected async Task<ReminderSendResult> PostJsonAsync(
+    protected Task<ReminderSendResult> PostJsonAsync(
         string url, object payload, string bearerToken, string channelLabel, CancellationToken cancellationToken)
+    {
+        var json = JsonSerializer.Serialize(payload);
+        return SendAsync(
+            () =>
+            {
+                var request = new HttpRequestMessage(HttpMethod.Post, url)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                };
+                request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {bearerToken}");
+                return request;
+            },
+            channelLabel,
+            clientName: null,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// A provider whose whole request is the URL (Tunisie SMS: the key travels in the query string).
+    ///
+    /// <para>⚠️ <paramref name="clientName"/> must name a client registered with <b>no logging handlers</b>: the
+    /// factory's default logging writes the full request URI at Information, which here is the account's key.</para>
+    /// </summary>
+    protected Task<ReminderSendResult> GetAsync(
+        string url, string channelLabel, string clientName, CancellationToken cancellationToken) =>
+        SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), channelLabel, clientName, cancellationToken);
+
+    private async Task<ReminderSendResult> SendAsync(
+        Func<HttpRequestMessage> buildRequest, string channelLabel, string? clientName, CancellationToken cancellationToken)
     {
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(SendTimeout);
 
-            var client = _httpClientFactory.CreateClient();
-            var json = JsonSerializer.Serialize(payload);
-            using var content = new StringContent(json, Encoding.UTF8, "application/json");
-            using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
-            request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {bearerToken}");
+            var client = clientName is null ? _httpClientFactory.CreateClient() : _httpClientFactory.CreateClient(clientName);
+            using var request = buildRequest();
 
             using var response = await client.SendAsync(request, timeoutCts.Token);
             if (response.IsSuccessStatusCode)

@@ -274,6 +274,7 @@ public static class Extensions
                     ConnectCallback = PublicEgressGuard.ConnectCallback(
                         provider.GetRequiredService<IOutboundEndpointPolicy>().AllowsPrivateNetworkEndpoints),
                 }));
+        services.AddTunisieSmsClient();
 
         // Connectivity probe (offline UX on a clinic's own box). Registered unconditionally — harmless where
         // the capability is off (the ConnectivityController 404s there and the frontend reads that as

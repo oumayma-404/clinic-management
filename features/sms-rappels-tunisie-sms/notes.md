@@ -56,9 +56,17 @@ Blueprint: [`blueprint.md`](blueprint.md) · impact list: [`blast-radius.md`](bl
   so « crédit insuffisant » would have been recorded « Envoyé ». `HttpReminderChannelSender.ClassifySuccess` is the new
   hook; `TunisieSmsSender` maps 400/401/402/442 → pause 15 min (`SmsProviderBreaker`) and Throttled, 420 → pause 1 h,
   441 → recipient unreachable, 430/431/440 → failed, other → transient. Throttled rows stay Pending and spend nothing.
-- ⚠️ **The request shape is provisional** (`{ sender, to: "216…", message }` + bearer) until the provider's API
-  document is in hand; only `TunisieSmsSender.BuildRequest` should have to change. If the key goes in a query string,
-  turn off request-URL logging for that client or the key lands in the logs. Ask them how a line break is encoded.
+- **The request is their « Url 2 Sms » API** (document received 2026-11-30): one GET on
+  `https://api.l2t.io/tn/v0/api/api.aspx?fct=sms&key=…&mobile=216XXXXXXXX&sms=…&sender=APEXA` — `TunisieSmsSender.
+  BuildRequestUri`, every value escaped (the key carries « / » and « = »). `Reminders:Sms:ApiUrl` is the page alone.
+- ⚠️ **The key is in the URL, so the URL is never logged**: the send uses the named client `tunisie-sms`, registered
+  with `RemoveAllLoggers()` (`AddTunisieSmsClient`) — the factory's default logging writes the full URI at
+  Information. `TunisieSmsSenderTests.The_Registered_Client_Never_Logs_The_Url_That_Holds_The_Key` proves it against
+  an ordinary client that does log it.
+- **First real send, 2026-11-30**: one reminder through the whole product (booking → outbox → forfait gate →
+  sender) to the owner's phone, sender APEXA — row `Sent`, forfait 1/1, key absent from the log. The test copy was
+  locked first (every other patient's consent Refused, one cabinet included, forfait capped at 1).
+- Still unknown: how a line break and non-GSM accents (ê, ç, ô) are encoded — check on a phone before a template uses them.
 - It **replaced** `HttpSmsSender`: `NotificationJob` keys senders by channel, so two SMS senders throw.
 
 ## Money: one SMS = one message of the forfait

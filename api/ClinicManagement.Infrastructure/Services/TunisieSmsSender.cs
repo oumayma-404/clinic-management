@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.Features.Messaging;
 using ClinicManagement.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace ClinicManagement.Infrastructure.Services;
@@ -15,13 +16,20 @@ namespace ClinicManagement.Infrastructure.Services;
 /// 402 « crédit insuffisant » arrives as an HTTP success. Trusting the status — what the generic sender did — marks a
 /// reminder « Envoyé » that never left. So the body is read on success too, and each code is mapped below.</para>
 ///
-/// <para>⚠️ <b>The request shape is provisional until the provider's API document is in hand</b>: it posts
-/// <c>{ sender, to, message }</c> with the key as a bearer token, and the number without its « + ». Only
-/// <see cref="BuildRequest"/> should have to change when the document arrives — the classification follows the codes
-/// the provider publishes.</para>
+/// <para><b>The request is the provider's « Url 2 Sms » API</b> (document received 2026-11-30): one GET on
+/// <c>…/api.aspx?fct=sms&amp;key=…&amp;mobile=216XXXXXXXX&amp;sms=…&amp;sender=…</c> — every field in the query string,
+/// the number in international form without its « + », the text at most 160 characters. The configured
+/// <c>Reminders:Sms:ApiUrl</c> is the page alone (<c>https://api.l2t.io/tn/v0/api/api.aspx</c>).</para>
+///
+/// <para>⚠️ <b>The key is in the URL, so the URL must never be logged.</b> The send goes through
+/// <see cref="HttpClientName"/>, registered with every logging handler removed (<c>AddTunisieSmsClient</c>): the
+/// factory's default logging writes the full request URI at Information.</para>
 /// </summary>
 public class TunisieSmsSender : HttpReminderChannelSender, IReminderChannelSender
 {
+    /// <summary>The named client the sends go through — registered with no logging handlers (the URL holds the key).</summary>
+    public const string HttpClientName = "tunisie-sms";
+
     /// <summary>How long « no credit / unknown key / sender not approved » stops the sends — long enough to stop a storm.</summary>
     public static readonly TimeSpan AccountRefusalPause = TimeSpan.FromMinutes(15);
 
@@ -70,16 +78,30 @@ public class TunisieSmsSender : HttpReminderChannelSender, IReminderChannelSende
             return Task.FromResult(ReminderSendResult.Throttled(pausedBecause ?? "Envoi SMS suspendu"));
         }
 
-        return PostJsonAsync(settings.SmsApiUrl, BuildRequest(phoneE164, message, settings), settings.SmsApiKey, "SMS", cancellationToken);
+        return GetAsync(BuildRequestUri(phoneE164, message, settings), "SMS", HttpClientName, cancellationToken);
     }
 
-    /// <summary>The provider's request body. Provisional — see the type note.</summary>
-    private static object BuildRequest(string phoneE164, string message, ResolvedReminderSettings settings) => new
+    /// <summary>
+    /// The provider's request: the configured page plus every field in the query string, each value escaped (the key
+    /// carries « / » and « = »; the text carries spaces and accents). Public so the shape is assertable.
+    /// </summary>
+    public static string BuildRequestUri(string phoneE164, string message, ResolvedReminderSettings settings)
     {
-        sender = settings.SmsSenderId,
-        to = phoneE164.TrimStart('+'),
-        message,
-    };
+        var page = settings.SmsApiUrl!.Trim();
+        var fields = new List<string>
+        {
+            "fct=sms",
+            $"key={Uri.EscapeDataString(settings.SmsApiKey!.Trim())}",
+            $"mobile={Uri.EscapeDataString(phoneE164.Trim().TrimStart('+'))}",
+            $"sms={Uri.EscapeDataString(message)}",
+        };
+        if (!string.IsNullOrWhiteSpace(settings.SmsSenderId))
+        {
+            fields.Add($"sender={Uri.EscapeDataString(settings.SmsSenderId.Trim())}");
+        }
+
+        return page + (page.Contains('?') ? "&" : "?") + string.Join("&", fields);
+    }
 
     protected override ReminderSendResult ClassifySuccess(string body, string channelLabel) =>
         StatusCodeIn(body) is { } code ? FromProviderCode(code) : ReminderSendResult.Sent;
@@ -140,5 +162,20 @@ public class TunisieSmsSender : HttpReminderChannelSender, IReminderChannelSende
         }
 
         return match.Success && int.TryParse(match.Groups[1].Value, out var code) ? code : null;
+    }
+}
+
+/// <summary>The Tunisie SMS client: the shared SSRF-guarded handler (it is the default for every client) and NO logging.</summary>
+public static class TunisieSmsClientRegistration
+{
+    /// <summary>
+    /// ⚠️ <c>RemoveAllLoggers</c> is the whole point: the factory's default logging writes « Sending HTTP request GET
+    /// https://…?key=… » at Information, and the provider takes its key in the query string — every reminder would put
+    /// the vendor's SMS account key into the logs.
+    /// </summary>
+    public static IServiceCollection AddTunisieSmsClient(this IServiceCollection services)
+    {
+        services.AddHttpClient(TunisieSmsSender.HttpClientName).RemoveAllLoggers();
+        return services;
     }
 }

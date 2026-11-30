@@ -3,6 +3,9 @@ using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.Features.Messaging;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Infrastructure.Services;
+using System.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -17,10 +20,13 @@ public class TunisieSmsSenderTests
     private static readonly ResolvedReminderSettings Configured = new()
     {
         EnabledChannels = [NotificationType.SMS],
-        SmsApiUrl = "https://api.tunisiesms.test/send",
+        SmsApiUrl = "https://api.l2t.io/tn/v0/api/api.aspx",
         SmsSenderId = "APEXA",
         SmsApiKey = "key",
     };
+
+    // The shape of a real key: slashes and « = » in it, which must survive the query string unchanged.
+    private const string KeyWithSlashes = "aB3/-/Cd+e/f9==";
 
     private static string Xml(int code) =>
         $"<?xml version=\"1.0\"?><status><status_code>{code}</status_code><status_msg>secret-detail</status_msg><message_id>42</message_id></status>";
@@ -33,20 +39,113 @@ public class TunisieSmsSenderTests
 
         public int Calls { get; private set; }
 
+        public HttpRequestMessage? LastRequest { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
+            LastRequest = request;
             return Task.FromResult(_respond());
         }
     }
 
     private static (TunisieSmsSender Sender, Gateway Gateway) Build(
-        Func<HttpResponseMessage> respond, SmsProviderBreaker? breaker = null)
+        Func<HttpResponseMessage> respond, SmsProviderBreaker? breaker = null) =>
+        Build(respond, out _, breaker);
+
+    private static (TunisieSmsSender Sender, Gateway Gateway) Build(
+        Func<HttpResponseMessage> respond, out Mock<IHttpClientFactory> factory, SmsProviderBreaker? breaker = null)
     {
         var gateway = new Gateway(respond);
-        var factory = new Mock<IHttpClientFactory>();
+        factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(gateway, disposeHandler: false));
         return (new TunisieSmsSender(factory.Object, breaker ?? new SmsProviderBreaker(), NullLogger<TunisieSmsSender>.Instance), gateway);
+    }
+
+    // ---- the request: the provider's « Url 2 Sms » API (document received 2026-11-30) -------------------------------
+
+    [Fact]
+    public async Task The_Request_Is_One_Get_With_Every_Field_In_The_Query_String()
+    {
+        var (sender, gateway) = Build(() => Ok(Xml(200)), out var factory);
+        var settings = Configured with { SmsApiKey = KeyWithSlashes };
+
+        await sender.SendAsync("+21620123456", "Rappel : RDV demain à 09:30", settings);
+
+        var request = gateway.LastRequest!;
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Null(request.Content);
+        Assert.False(request.Headers.Contains("Authorization"));
+        Assert.Equal("https://api.l2t.io/tn/v0/api/api.aspx", request.RequestUri!.GetLeftPart(UriPartial.Path));
+
+        var query = HttpUtility.ParseQueryString(request.RequestUri.Query);
+        Assert.Equal("sms", query["fct"]);
+        Assert.Equal(KeyWithSlashes, query["key"]);         // « / », « + » and « = » unchanged once decoded
+        Assert.Equal("21620123456", query["mobile"]);       // international, without the « + »
+        Assert.Equal("Rappel : RDV demain à 09:30", query["sms"]);
+        Assert.Equal("APEXA", query["sender"]);
+
+        // The send goes through the client registered without logging — the URL holds the key.
+        factory.Verify(f => f.CreateClient(TunisieSmsSender.HttpClientName), Times.Once);
+    }
+
+    [Fact]
+    public void A_Configured_Page_That_Already_Has_A_Query_Gets_The_Fields_Appended()
+    {
+        var uri = TunisieSmsSender.BuildRequestUri(
+            "+21620123456", "x", Configured with { SmsApiUrl = "https://api.l2t.io/tn/v0/api/api.aspx?lang=fr" });
+
+        Assert.StartsWith("https://api.l2t.io/tn/v0/api/api.aspx?lang=fr&fct=sms&", uri);
+    }
+
+    /// <summary>
+    /// The key is in the URL, and the factory's default logging writes the full request URI at Information — so the
+    /// registered client must log nothing. The control half proves the capture would have seen it.
+    /// </summary>
+    [Fact]
+    public async Task The_Registered_Client_Never_Logs_The_Url_That_Holds_The_Key()
+    {
+        static async Task<List<string>> LogsOf(Action<IServiceCollection> register, string clientName)
+        {
+            var logs = new List<string>();
+            var services = new ServiceCollection();
+            services.AddLogging(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(new CapturingProvider(logs)));
+            register(services);
+            services.ConfigureHttpClientDefaults(h => h.ConfigurePrimaryHttpMessageHandler(() => new Gateway(() => Ok(Xml(200)))));
+            using var provider = services.BuildServiceProvider();
+            var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(clientName);
+            await client.GetAsync($"https://api.l2t.io/tn/v0/api/api.aspx?fct=sms&key={Uri.EscapeDataString(KeyWithSlashes)}");
+            return logs;
+        }
+
+        var registered = await LogsOf(s => s.AddTunisieSmsClient(), TunisieSmsSender.HttpClientName);
+        var ordinary = await LogsOf(s => s.AddHttpClient("ordinary"), "ordinary");
+
+        Assert.DoesNotContain(registered, line => line.Contains("key=", StringComparison.Ordinal));
+        Assert.Contains(ordinary, line => line.Contains("key=", StringComparison.Ordinal)); // the capture works
+    }
+
+    private sealed class CapturingProvider(List<string> lines) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => new Capturing(lines);
+
+        public void Dispose() { }
+
+        private sealed class Capturing(List<string> lines) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                lock (lines)
+                {
+                    lines.Add(formatter(state, exception));
+                }
+            }
+        }
     }
 
     private static HttpResponseMessage Ok(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
