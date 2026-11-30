@@ -276,11 +276,26 @@ step "the PC restarts on an unreadable lease file: it repairs itself, the cloud 
 docker stop $P-pc >/dev/null
 docker run --rm -v $P-pc-local:/l --entrypoint sh node:22-bookworm-slim -c \
   'printf "{ not json" > /l/relay-lease.json && chown --reference=/l /l/relay-lease.json'
+# What 13 days of that left on Dr Hamdane's PC (2026-11-30): believing it held the saves, it ran the agenda job every
+# minute, so its cut was full of the robot's writes — which must not keep it, or the first fix repairs nothing.
+sql pc 'INSERT INTO "ClinicChangeCursors" ("ClinicId", "Epoch", "EpochFromSeq", "LastSeq")
+          SELECT "Id", NULL, 0, 3 FROM "Clinics"
+          ON CONFLICT ("ClinicId") DO UPDATE SET "LastSeq" = 3;
+        INSERT INTO "ClinicChanges" ("ClinicId", "Seq", "Automatic", "EntityKey", "IdempotencyKey", "Op", "Origin", "RecordedAtUtc", "Table")
+          SELECT c."Id", s, true, gen_random_uuid()::text, NULL, 0, 1, now(), '"'"'Appointment'"'"'
+          FROM "Clinics" c, generate_series(1, 3) s;' >/dev/null
+[ "$(sql pc 'SELECT count(*) FROM "ClinicChanges" WHERE "Automatic"')" = "3" ] || fail "could not plant the agenda job's writes"
 docker start $P-pc >/dev/null
 pc_link
 pc_let_go() { alive $P-pc && docker logs $P-pc 2>&1 | grep -q "already back in the cloud and held no work"; }
 wait_for 240 "the PC let go of a cut the cloud already had" pc_let_go
 pc_not_holding || fail "the PC still holds the cabinet's saves after letting the stale cut go"
+[ "$(sql pc 'SELECT count(*) FROM "ClinicChanges"')" = "0" ] || fail "the stale cut's log is still on the PC"
+# The safety net: what was let go is on the PC's disk, whole, before the log went.
+kept=$(docker run --rm -v $P-pc-local:/l --entrypoint sh node:22-bookworm-slim -c \
+  'ls /l/dropped-cuts/cut-*.json | wc -l; cat /l/dropped-cuts/cut-*.json | grep -o "\"automatic\":true" | wc -l' | tr '\n' ' ')
+[ "$kept" = "1 3 " ] || fail "no whole copy of the let-go cut on the PC's disk (files, robot writes: $kept)"
+echo "  ✓ a copy of the let-go cut is kept on the PC"
 [ "$(sql cloud 'SELECT ("PcHoldingSinceUtc" IS NULL)::text FROM "ClinicRelays" WHERE "Status" = 2')" = "true" ] \
   || fail "the cloud locked for a cut it had already taken back"
 drive work cloud apres-bail

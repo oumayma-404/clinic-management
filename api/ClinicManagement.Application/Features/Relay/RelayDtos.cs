@@ -55,7 +55,9 @@ public sealed record RelayHeartbeatRequest(
 
 /// <summary>D18: one change of the PC's own log of the cut — the key only; its row travels beside it.</summary>
 public sealed record RelayHandbackChange(
-    long Seq, string Table, string Key, bool Deleted, string? IdempotencyKey, DateTime RecordedAtUtc);
+    long Seq, string Table, string Key, bool Deleted, string? IdempotencyKey, DateTime RecordedAtUtc,
+    // A background job's write (the PC's agenda job runs while it holds), not a person's — the cloud's job redoes it.
+    bool Automatic = false);
 
 /// <summary>One row of the PC's « Journal d'activité » written during the cut (AC-5.5), re-chained on the cloud.</summary>
 public sealed record RelayHandbackJournalEntry(
