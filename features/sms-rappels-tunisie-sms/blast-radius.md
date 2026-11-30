@@ -63,3 +63,14 @@ Written before the first edit (`.claude/rules/regression-safety.md` § 1).
 | 42 | cabinet « Rappels SMS » save → re-sync when on/off or send times change | post-commit side effect | WhatsApp onboarding save (same handler) | must re-test — E13/E18 (send times, pause/resume) |
 | 43 | bell wording (`NotificationGenerator` messaging warning title + message) | text only; dedupe keys on threshold + month columns | `/rappels`, the bell | unaffected — no test or reader matches the text |
 | 44 | console cancel dialog + portfolio legend wording | text only | none | must re-test — E7 preview, D1 list |
+
+### WhatsApp hidden everywhere (owner, 2026-11-30)
+
+| # | Touching | What it is | Other consumers | Verdict |
+|---|----------|------------|-----------------|---------|
+| 45 | `IVendorMessagingAvailability.OffersWhatsApp` (new) + `CanOnboardCabinets` ANDs it | seam, one implementation | every `Mock<IVendorMessagingAvailability>` (defaults false) | must re-test — provider tests set it true |
+| 46 | `ReminderSettingsProvider.ResolveEnabledChannels` drops WhatsApp when off | channel gate | scheduler, dispatcher (parks queued WhatsApp rows), recall, log `sendingChannels` | must re-test — B2 |
+| 47 | `ReminderSettingsMappings.ToDto` gains a required `whatsAppOffered` | 5 producers | read, save, connect, disconnect ×2 | must change — all 5 pass it |
+| 48 | `WhatsAppOffered` on settings / allowance / log / console DTOs | wire | `/rappels`, channels sheet, strip, console fiche; `PlatformReadShape` | must change — read-shape name added |
+| 49 | sentences with no channel (bell, `MessagingRefusals`, recall refusal, PC de secours) | text | `MessagingAllowanceWarningTests` | must change — test now refuses « WhatsApp » |
+| 50 | the earlier walk's console heading wait | probe | `qa/promises/walk.mjs` | must change — waits on `#messaging-heading` |

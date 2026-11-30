@@ -109,6 +109,8 @@ export function ReminderSettings() {
    */
   const [vendorManagedWhatsApp, setVendorManagedWhatsApp] = useState(false)
   const [vendorManagedSms, setVendorManagedSms] = useState(false)
+  // Owner, 2026-11-30: WhatsApp is not offered for now — its block is hidden, its fields still go back as read.
+  const [whatsAppOffered, setWhatsAppOffered] = useState(false)
 
   /** The settings as last read — the base every save starts from, so fields this sheet does not edit survive. */
   const [loaded, setLoaded] = useState<ReminderSettingsDto | null>(null)
@@ -155,6 +157,7 @@ export function ReminderSettings() {
     setWaLastError(settings.whatsAppLastError)
     setVendorManagedWhatsApp(settings.whatsAppVendorManaged)
     setVendorManagedSms(settings.smsVendorManaged)
+    setWhatsAppOffered(settings.whatsAppOffered)
   }
 
   const loadDelivery = async () => {
@@ -227,7 +230,7 @@ export function ReminderSettings() {
   }
 
   const embeddedSignup = useWhatsAppEmbeddedSignup({
-    enabled: vendorManagedWhatsApp,
+    enabled: vendorManagedWhatsApp && whatsAppOffered,
     onOutcome: (outcome) => void finishConnect(outcome),
   })
 
@@ -374,7 +377,7 @@ export function ReminderSettings() {
           <div className="w-1 h-6 bg-primary rounded-full" />
           <CardTitle className="text-base flex items-center gap-2">
             <BellRing className="w-4 h-4 text-primary" />
-            Rappels (SMS / WhatsApp)
+            {whatsAppOffered ? "Rappels (SMS / WhatsApp)" : "Rappels"}
           </CardTitle>
         </div>
       </CardHeader>
@@ -454,7 +457,8 @@ export function ReminderSettings() {
             </div>
             )}
 
-            {/* WhatsApp */}
+            {/* WhatsApp — only where it is offered (owner, 2026-11-30: not for now). */}
+            {whatsAppOffered && (
             <div className="space-y-3 rounded-lg border p-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-sm font-medium">
@@ -591,6 +595,7 @@ export function ReminderSettings() {
                 </>
               )}
             </div>
+            )}
 
             {/*
               Outbound email (SMTP) — the channel that delivers generated documents (ordonnances, lettres de

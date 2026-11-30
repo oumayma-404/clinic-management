@@ -50,17 +50,20 @@ public class GetClinicReminderLogQueryHandler : IRequestHandler<GetClinicReminde
     private readonly IUserRepository _userRepository;
     private readonly IClinicContext _clinicContext;
     private readonly IReminderSettingsProvider _settingsProvider;
+    private readonly IVendorMessagingAvailability _messaging;
 
     public GetClinicReminderLogQueryHandler(
         INotificationRepository notificationRepository,
         IUserRepository userRepository,
         IClinicContext clinicContext,
-        IReminderSettingsProvider settingsProvider)
+        IReminderSettingsProvider settingsProvider,
+        IVendorMessagingAvailability messaging)
     {
         _notificationRepository = notificationRepository;
         _userRepository = userRepository;
         _clinicContext = clinicContext;
         _settingsProvider = settingsProvider;
+        _messaging = messaging;
     }
 
     public async Task<Result<ReminderLogDto>> Handle(
@@ -115,7 +118,10 @@ public class GetClinicReminderLogQueryHandler : IRequestHandler<GetClinicReminde
                 counts.Blocked,
                 counts.HeldByAllowance,
                 counts.HeldBySender,
-                sending));
+                sending,
+                // Owner, 2026-11-30: not for now. On every deployment kind — this read is the one « Rappels » always
+                // has, where the forfait read 404s on a clinic's own PC.
+                WhatsAppOffered: _messaging.OffersWhatsApp));
         }
         catch (Exception ex) when (ex is not ConflictException)
         {

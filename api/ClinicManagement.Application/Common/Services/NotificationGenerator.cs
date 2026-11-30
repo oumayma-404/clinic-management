@@ -1323,9 +1323,10 @@ public class NotificationGenerator : INotificationGenerator
     /// A count-bearing message differs on every send, so the ensure would restate the row and make every open browser
     /// refetch on every WhatsApp reminder the practice sends.
     ///
-    /// <para>⚠️ It names <b>both</b> channels as counted (AC-2.6, revised by <c>sms-rappels-tunisie-sms</c>): the
-    /// vendor sends SMS too and they spend the same forfait, so the old « Vos rappels SMS ne sont pas concernés » became
-    /// false. What it says is not affected is the agenda and the records — the chairside fear it answers first.</para>
+    /// <para>⚠️ It names <b>no channel</b> (AC-2.6, revised twice): the vendor sends SMS too and they spend the same
+    /// forfait, so the old « Vos rappels SMS ne sont pas concernés » became false; and WhatsApp is not offered for now
+    /// (owner, 2026-11-30), so no sentence may name it. What it says is not affected is the agenda and the records —
+    /// the chairside fear it answers first.</para>
     ///
     /// <para>⚠️ The 100 % wording states the renewal date as a fact about the <b>forfait</b> and offers the top-up as
     /// the remedy — it must never promise that the held reminders themselves go out on the 1st. They are for visits
@@ -1339,12 +1340,11 @@ public class NotificationGenerator : INotificationGenerator
         var renewal = resetsOn.ToString(MessagingRefusals.DateFormat, CultureInfo.InvariantCulture);
 
         return thresholdPercent >= 100
-            ? $"Votre forfait de {allowance} rappels (SMS et WhatsApp) pour {month} est épuisé. "
+            ? $"Votre forfait de {allowance} rappels pour {month} est épuisé. "
               + "Les rappels en attente partiront dès que nous augmentons votre forfait ; "
               + $"votre forfait se renouvelle le {renewal}. "
               + "Votre agenda et vos dossiers ne sont pas concernés."
-            : $"Vous avez utilisé {thresholdPercent} % de votre forfait de {allowance} rappels (SMS et WhatsApp) "
-              + $"pour {month}.";
+            : $"Vous avez utilisé {thresholdPercent} % de votre forfait de {allowance} rappels pour {month}.";
     }
 
     private const string ReminderTitle = "Rappel de rendez-vous";

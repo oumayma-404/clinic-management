@@ -272,6 +272,8 @@ export interface PlatformMessaging {
   carriedIn: number | null;
   /** « Rappels inclus » — the vendor's switch. Off, the cabinet sends nothing and accrues nothing. */
   remindersIncluded: boolean;
+  /** Whether WhatsApp is offered at all (owner, 2026-11-30: not for now). False → no sender, no template, no WhatsApp. */
+  whatsAppOffered: boolean;
   consumed: number | null;
   remaining: number | null;
   measured: boolean;

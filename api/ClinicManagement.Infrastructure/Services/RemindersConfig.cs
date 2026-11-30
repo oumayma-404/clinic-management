@@ -163,6 +163,13 @@ public static class RemindersConfig
     public static string? SmsSenderId(IConfiguration configuration) => configuration["Reminders:Sms:SenderId"];
     public static string? SmsApiKey(IConfiguration configuration) => configuration["Reminders:Sms:ApiKey"];
 
+    /// <summary>
+    /// Whether WhatsApp is offered at all (owner, 2026-11-30: not for now) — <b>false unless set</b>. Read through
+    /// <c>IVendorMessagingAvailability.OffersWhatsApp</c>, never directly.
+    /// </summary>
+    public static bool WhatsAppOffered(IConfiguration configuration) =>
+        configuration.GetValue<bool?>("Reminders:WhatsApp:Offered") ?? false;
+
     // WhatsApp Business (Graph API).
     public static string? WhatsAppApiUrl(IConfiguration configuration) => configuration["Reminders:WhatsApp:ApiUrl"];
     public static string? WhatsAppPhoneNumberId(IConfiguration configuration) => configuration["Reminders:WhatsApp:PhoneNumberId"];

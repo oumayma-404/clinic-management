@@ -323,12 +323,13 @@ public class MessagingAllowanceWarningTests
 
         var hundred = harness.Warnings.Single(n => n.MessagingThresholdPercent == 100).Message;
         Assert.Contains("dès que nous augmentons votre forfait", hundred);
-        // AC-2.6, revised by sms-rappels-tunisie-sms — both channels are named as COUNTED: the vendor sends SMS too,
-        // so « Vos rappels SMS ne sont pas concernés » (the old wording) is a false comfort read chairside.
+        // AC-2.6, revised twice — SMS count too, so « Vos rappels SMS ne sont pas concernés » (the old wording) is a
+        // false comfort read chairside; and WhatsApp is not offered for now (owner, 2026-11-30), so nothing names it.
         Assert.All(harness.Warnings, n =>
         {
-            Assert.Contains("SMS et WhatsApp", n.Message);
             Assert.DoesNotContain("SMS ne sont pas concernés", n.Message);
+            Assert.DoesNotContain("WhatsApp", n.Message);
+            Assert.DoesNotContain("WhatsApp", n.Title);
         });
     }
 

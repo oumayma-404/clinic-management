@@ -108,6 +108,21 @@ What was promised to customers (owner, 2026-11-30) — this replaces the 2026-10
   not included: « Les rappels ne sont pas inclus dans votre abonnement » (`/rappels`) and « Non inclus » + a link to
   « Abonnement » (the card). QA: `qa/promises/` (run 1 GREEN, 23 scenarios).
 
+## WhatsApp is not offered for now (owner, 2026-11-30)
+
+- **One switch:** `Reminders:WhatsApp:Offered` (env `Reminders__WhatsApp__Offered`), **false unless set**, read through
+  `IVendorMessagingAvailability.OffersWhatsApp` on every deployment kind. Off: `ReminderSettingsProvider` never resolves
+  the WhatsApp channel (nothing enqueued, a queued row parks « Canal WhatsApp désactivé »), `CanOnboardCabinets` is false,
+  and every screen hides WhatsApp. **The code stays** — set the key to `true` and the sending and the screens come back.
+- Screens read `whatsAppOffered` from the settings, allowance, log and console DTOs: `/rappels` (no channel filter, no
+  connection card, no sender line, « · SMS »), the channels sheet (WhatsApp block hidden, its fields still sent back as
+  read), the forfait strip, the console fiche (no « Expéditeur » / template). Sentences shown whatever the switch says
+  name **no channel** (bell, `MessagingRefusals`, recall refusal, PC de secours, patient consent label, settings link card).
+- **Kept by decision:** the doctor's own WhatsApp chat buttons (`wa.me` — patients, visits, fournisseurs, stock, lab
+  orders) and the vendor's contact (« Aide », Abonnement, news e-mails). Past WhatsApp rows, if any, keep their channel in
+  the log. The site's privacy page lost its « Rappels WhatsApp — Meta » line (ships with the next site build).
+- QA: `qa/no-whatsapp/` run 1 GREEN (27).
+
 ## Screens
 
 - **`/settings` → « Rappels SMS »** (`reminder-sms-card.tsx`, admins): the switch, up to 2 send times from 48/24/12/6/3/2 h,

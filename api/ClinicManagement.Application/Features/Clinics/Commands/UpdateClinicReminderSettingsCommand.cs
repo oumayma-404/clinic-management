@@ -207,7 +207,7 @@ public class UpdateClinicReminderSettingsCommandHandler
             {
                 await _reminderScheduler.ResyncUpcomingForClinicAsync(user.ClinicId, cancellationToken);
             }
-            var dto = settings.ToDto(_vendorMessaging.SellsVendorMessaging) with
+            var dto = settings.ToDto(_vendorMessaging.SellsVendorMessaging, _vendorMessaging.OffersWhatsApp) with
             {
                 SmsEffectiveStatus = resolved.SmsConfigured
                     ? ReminderEffectiveStatus.Configured

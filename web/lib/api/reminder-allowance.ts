@@ -69,6 +69,8 @@ export interface ReminderAllowanceDto {
    * real allowance, so the figures stay and only the offer to connect goes away.
    */
   canConnect: boolean;
+  /** Whether WhatsApp is offered at all (owner, 2026-11-30: not for now). False → no WhatsApp anywhere on « Rappels ». */
+  whatsAppOffered: boolean;
 }
 
 /** One month of the history table (AC-2.3). */

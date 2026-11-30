@@ -213,6 +213,8 @@ public static class PlatformReadShape
         // vendor switches on per cabinet (a boolean). Neither can reach a patient.
         "RemindersIncluded",
         "CarriedIn",
+        // Owner, 2026-11-30: WhatsApp is not offered for now — a deployment-wide boolean, nothing about a patient.
+        "WhatsAppOffered",
         "Allowance",
         "Consumed",
         "Remaining",

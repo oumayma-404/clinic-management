@@ -30,6 +30,7 @@ namespace ClinicManagement.Application.Features.Platform.Dtos;
 /// <param name="Allowance">What can be spent this month: the month's forfait plus <paramref name="CarriedIn"/>.</param>
 /// <param name="CarriedIn">What last month left over (unused messages roll over), or null where nothing is measured.</param>
 /// <param name="RemindersIncluded">Whether the vendor switched this cabinet's reminders option on.</param>
+/// <param name="WhatsAppOffered">Whether WhatsApp is offered at all — off, the console shows no sender or template.</param>
 public record PlatformMessagingDto(
     string Month,
     string MonthLabel,
@@ -47,7 +48,8 @@ public record PlatformMessagingDto(
     string? TemplateCategoryLabel,
     IReadOnlyList<PlatformMessagingEntryDto> Entries,
     int? CarriedIn = null,
-    bool RemindersIncluded = false);
+    bool RemindersIncluded = false,
+    bool WhatsAppOffered = false);
 
 /// <summary>
 /// What the console gets back after switching a cabinet's reminders option (owner, 2026-11-30).

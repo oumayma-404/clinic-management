@@ -68,7 +68,7 @@ public class GetClinicReminderSettingsQueryHandler
             // secrets decrypted) — so a channel toggled on but missing a URL/secret reads not_configured even
             // when a WhatsApp OAuth "connection" exists.
             var resolved = await _settingsProvider.ResolveAsync(user.ClinicId, cancellationToken);
-            var dto = settings.ToDto(_vendorMessaging.SellsVendorMessaging) with
+            var dto = settings.ToDto(_vendorMessaging.SellsVendorMessaging, _vendorMessaging.OffersWhatsApp) with
             {
                 SmsEffectiveStatus = resolved.SmsConfigured
                     ? ReminderEffectiveStatus.Configured

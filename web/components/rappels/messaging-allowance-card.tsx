@@ -144,8 +144,9 @@ export function MessagingAllowanceCard({
 
           {/* AC-1.4 — the sender state in WORDS, from the server's own label. Never a colour alone, and never
               re-derived here: « connecté » is not « prêt à envoyer », and only one place decides which. */}
-          {/* WhatsApp's own state, so only where WhatsApp can be connected here — an SMS-only cabinet has none. */}
-          {data?.canConnect && (
+          {/* WhatsApp's own state, so only where WhatsApp can be connected here — an SMS-only cabinet has none, and
+              neither does any cabinet while WhatsApp is not offered (`canConnect` is false then, server-side). */}
+          {data?.canConnect && data.whatsAppOffered && (
             <span
               className={cn(
                 "shrink-0 basis-full rounded-full border px-2.5 py-1 text-xs font-medium sm:basis-auto",
@@ -236,8 +237,10 @@ export function MessagingAllowanceCard({
         <div className="flex flex-col gap-2 border-t pt-3">
           {!notIncluded && (
             <p className="text-xs text-muted-foreground">
-              Chaque SMS et chaque message WhatsApp envoyé compte pour un rappel. Les rappels non utilisés passent au mois
-              suivant.{" "}
+              {data?.whatsAppOffered
+                ? "Chaque SMS et chaque message WhatsApp envoyé compte pour un rappel."
+                : "Chaque SMS envoyé compte pour un rappel."}{" "}
+              Les rappels non utilisés passent au mois suivant.{" "}
               {data?.measured && (
                 <>
                   Un rappel envoyé deux fois — c&apos;est rare — compte deux fois, parce qu&apos;il nous est facturé

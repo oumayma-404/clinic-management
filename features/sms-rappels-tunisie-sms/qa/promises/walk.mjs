@@ -222,7 +222,8 @@ const smsRows = (apptId) => apptId
 
 async function fiche() {
   await cpage.goto(`${CONSOLE}/cabinets/${IBN}`)
-  await cpage.getByRole('heading', { name: /Rappels \(SMS et WhatsApp\)/ }).waitFor({ timeout: 30000 })
+  // « Rappels », or « Rappels (SMS et WhatsApp) » where WhatsApp is offered.
+  await cpage.locator('#messaging-heading').waitFor({ timeout: 30000 })
   return cpage.locator('section[aria-labelledby="messaging-heading"]')
 }
 async function figure(section, label) {

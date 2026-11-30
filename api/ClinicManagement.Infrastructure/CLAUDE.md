@@ -566,6 +566,8 @@ no consent flag and no audit of which patient was sent.
   wording, Tunisia-local time formatting, per-clinic message template placeholders (`{patient}/{date}/{clinic}`).
   `ResyncUpcomingForClinicAsync` re-enqueues every future visit after « Activer » or a cabinet's on/off / send-time
   save, and **skips a visit already reminded** (else the « send now » fallback is a second SMS).
+- **WhatsApp is not offered for now** — `RemindersConfig.WhatsAppOffered` (`Reminders:WhatsApp:Offered`, false unless
+  set) via `IVendorMessagingAvailability.OffersWhatsApp`; `ReminderSettingsProvider` drops the channel when off.
 - **`ReminderSettingsProvider`** (`IReminderSettingsProvider`, scoped) — resolves effective per-clinic settings
   (`ClinicReminderSettings` override ?? per-install `RemindersConfig`): channel toggles (`bool?` = inherit),
   identity, endpoint URLs, lead-time tiers, wording. Secrets decrypted in-process; a broken/rotated key ⇒

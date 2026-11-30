@@ -60,6 +60,11 @@ export interface ReminderSettingsDto {
    */
   smsVendorManaged: boolean;
   /**
+   * Whether WhatsApp is offered at all (owner, 2026-11-30: not for now). False → the WhatsApp block is not shown —
+   * and its fields are still sent back as read, since the save replaces every field.
+   */
+  whatsAppOffered: boolean;
+  /**
    * Where the vendor sends: whether it switched this cabinet's reminders option on. Null where the cabinet runs its
    * own gateway. When true, an unset `smsEnabled` means ON — the cabinet's switch is a pause.
    */
@@ -185,6 +190,8 @@ export interface ReminderLogDto {
    * claimed « Ni SMS ni WhatsApp n'est configuré » the day a cabinet switched SMS on.
    */
   sendingChannels: string[];
+  /** Whether WhatsApp is offered at all (owner, 2026-11-30: not for now) — on every deployment, unlike the forfait read. */
+  whatsAppOffered: boolean;
 }
 
 /** Payload posted after a successful Meta Embedded-Signup run (Cloud onboarding). */

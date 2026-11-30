@@ -48,4 +48,5 @@ public record ReminderLogDto(
     int Blocked,
     int HeldByAllowance,
     int HeldBySender,
-    IReadOnlyList<string> SendingChannels);
+    IReadOnlyList<string> SendingChannels,
+    bool WhatsAppOffered = false);

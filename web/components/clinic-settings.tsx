@@ -1554,7 +1554,7 @@ export default function ClinicSettings() {
           <Card>
             <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="space-y-0.5">
-                <p className="text-sm font-medium">Rappels SMS / WhatsApp</p>
+                <p className="text-sm font-medium">Rappels aux patients</p>
                 <p className="text-xs text-muted-foreground">
                   Les canaux, les délais et le journal des envois ont leur propre page.
                 </p>

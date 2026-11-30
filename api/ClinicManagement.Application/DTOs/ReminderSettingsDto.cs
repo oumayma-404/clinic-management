@@ -75,6 +75,13 @@ public sealed record ReminderSettingsDto
     public bool SmsVendorManaged { get; init; }
 
     /// <summary>
+    /// Whether WhatsApp is offered at all (<c>IVendorMessagingAvailability.OffersWhatsApp</c>; owner, 2026-11-30: not
+    /// for now). False, the screens show no WhatsApp — and still send the WhatsApp fields back as read, since the
+    /// save replaces every field.
+    /// </summary>
+    public bool WhatsAppOffered { get; init; }
+
+    /// <summary>
     /// Where the vendor sends: whether it switched this cabinet's reminders option on (owner, 2026-11-30). Null where
     /// the cabinet runs its own gateway and the question does not arise. When true, an unset <see cref="SmsEnabled"/>
     /// means ON — the cabinet's switch is a pause.

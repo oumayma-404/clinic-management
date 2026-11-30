@@ -17,7 +17,12 @@ public static class ReminderSettingsMappings
     /// them back after connecting would be worse than never hiding them. A default would let one caller forget in
     /// silence; a parameter makes the compiler list them.
     /// </param>
-    public static ReminderSettingsDto ToDto(this ClinicReminderSettings? settings, bool vendorManagedMessaging)
+    /// <param name="whatsAppOffered">
+    /// <c>IVendorMessagingAvailability.OffersWhatsApp</c> — required for <paramref name="vendorManagedMessaging"/>'s
+    /// reason: a screen that hid WhatsApp on load and showed it again after a save would be worse than either.
+    /// </param>
+    public static ReminderSettingsDto ToDto(
+        this ClinicReminderSettings? settings, bool vendorManagedMessaging, bool whatsAppOffered)
     {
         var leadTimes = ClinicReminderSettings.ParseLeadTimeHours(settings?.LeadTimeHours);
         return new()
@@ -41,6 +46,7 @@ public static class ReminderSettingsMappings
             WhatsAppConnectedAt = settings?.WhatsAppConnectedAt,
             WhatsAppVendorManaged = vendorManagedMessaging,
             SmsVendorManaged = vendorManagedMessaging,
+            WhatsAppOffered = whatsAppOffered,
             // `settings?.` like every other line here: a clinic with no row yet is this method's documented case,
             // and 0 is the right token for it — « not supplied », which skips the concurrency check.
             Version = settings?.Version ?? 0,

@@ -39,8 +39,26 @@ public class ReminderSettingsProviderTests
             ["Reminders:WhatsApp:AccessToken"] = "install-wa-token",
         }).Build();
 
-    private ReminderSettingsProvider Provider(IConfiguration configuration) =>
-        new(_repository.Object, _protector.Object, configuration, Mock.Of<IVendorMessagingAvailability>(), Mock.Of<IClinicSubscriptionRepository>(), NullLogger<ReminderSettingsProvider>.Instance);
+    // These cases are about how a channel resolves where WhatsApp IS offered; the switch has its own case below.
+    private ReminderSettingsProvider Provider(IConfiguration configuration, bool offersWhatsApp = true) =>
+        new(_repository.Object, _protector.Object, configuration,
+            Mock.Of<IVendorMessagingAvailability>(a => a.OffersWhatsApp == offersWhatsApp),
+            Mock.Of<IClinicSubscriptionRepository>(), NullLogger<ReminderSettingsProvider>.Instance);
+
+    // Owner, 2026-11-30: WhatsApp is not offered for now. Off, the channel never resolves — whatever the install and
+    // the clinic's own toggle say — so nothing is enqueued and a queued row is parked.
+    [Fact]
+    public async Task WhatsApp_Never_Resolves_Where_It_Is_Not_Offered()
+    {
+        var settings = new ClinicReminderSettings(ClinicId);
+        settings.ApplyNonSecretSettings(smsEnabled: true, whatsAppEnabled: true, null, null, null, null, null, null, null, null);
+        HasClinicSettings(settings);
+
+        var provider = Provider(InstallConfig(), offersWhatsApp: false);
+
+        Assert.Equal(new[] { NotificationType.SMS }, await provider.ResolveEnabledChannelsAsync(ClinicId));
+        Assert.Equal(new[] { NotificationType.SMS }, (await provider.ResolveAsync(ClinicId)).EnabledChannels);
+    }
 
     private void HasClinicSettings(ClinicReminderSettings settings) =>
         _repository.Setup(r => r.GetByClinicIdAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(settings);

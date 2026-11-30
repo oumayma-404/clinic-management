@@ -46,7 +46,7 @@ public class ReminderLogSendingChannelsTests
         provider.Setup(p => p.ResolveAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(settings);
 
         var result = await new GetClinicReminderLogQueryHandler(
-                notifications.Object, users.Object, context.Object, provider.Object)
+                notifications.Object, users.Object, context.Object, provider.Object, Mock.Of<IVendorMessagingAvailability>())
             .Handle(new GetClinicReminderLogQuery(), CancellationToken.None);
 
         Assert.True(result.IsSuccess, result.Error);

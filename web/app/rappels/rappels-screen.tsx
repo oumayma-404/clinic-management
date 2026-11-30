@@ -254,6 +254,10 @@ export function RappelsScreen() {
    */
   const heldBySender = data?.heldBySender ?? 0
 
+  // Owner, 2026-11-30: WhatsApp is not offered for now. Until the log answers, nothing names it either.
+  const whatsAppOffered = data?.whatsAppOffered ?? false
+  const channelsLabel = whatsAppOffered ? "SMS et WhatsApp" : "SMS"
+
   return (
     <ClinicGuard>
       <AppShell contentClassName="flex flex-col gap-6">
@@ -268,8 +272,8 @@ export function RappelsScreen() {
           title="Rappels"
           subtitle={
             data
-              ? `${data.page.totalCount.toLocaleString("fr-TN")} message${data.page.totalCount === 1 ? "" : "s"} sur la période · SMS et WhatsApp`
-              : "Messages envoyés aux patients — SMS et WhatsApp."
+              ? `${data.page.totalCount.toLocaleString("fr-TN")} message${data.page.totalCount === 1 ? "" : "s"} sur la période · ${channelsLabel}`
+              : "Messages envoyés aux patients."
           }
           actions={
             isAdmin && (
@@ -310,7 +314,7 @@ export function RappelsScreen() {
           </p>
         )}
 
-        {heldBySender > 0 && (
+        {whatsAppOffered && heldBySender > 0 && (
           <p role="status" className="-mt-2 text-sm text-warning-ink">
             {heldBySender === 1
               ? "1 rappel WhatsApp est bloqué par la connexion"
@@ -355,16 +359,19 @@ export function RappelsScreen() {
               controls in the app rendering with browser-default chrome — a native dropdown arrow and a native
               date widget sitting beside shadcn fields — and they carried neither the focus ring nor the 44px
               coarse-pointer floor the primitives already own. */}
-          <Select value={channel} onValueChange={(v) => setFilter(setChannel)(v as ChannelFilter)}>
-            <SelectTrigger size="sm" className="w-44" aria-label="Canal">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Tous les canaux</SelectItem>
-              <SelectItem value="SMS">SMS</SelectItem>
-              <SelectItem value="WhatsApp">WhatsApp</SelectItem>
-            </SelectContent>
-          </Select>
+          {/* One channel offered is nothing to narrow: the control comes back with WhatsApp. */}
+          {whatsAppOffered && (
+            <Select value={channel} onValueChange={(v) => setFilter(setChannel)(v as ChannelFilter)}>
+              <SelectTrigger size="sm" className="w-44" aria-label="Canal">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Tous les canaux</SelectItem>
+                <SelectItem value="SMS">SMS</SelectItem>
+                <SelectItem value="WhatsApp">WhatsApp</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
 
           {/* ⚠️ `flex-wrap` on the pair, not just on the toolbar around it. A `type="date"` field has a native
               intrinsic width (~170 px in Chrome) it will not go below, so the two of them plus « au » measure
@@ -452,7 +459,7 @@ export function RappelsScreen() {
                 Configuration
               </p>
               <h2 id="rappels-configuration" className="mt-1 text-base font-semibold">
-                Canaux et forfait
+                {whatsAppOffered ? "Canaux et forfait" : "Forfait"}
               </h2>
               <p className="mt-0.5 max-w-[56ch] text-sm text-muted-foreground">
                 Réglé une fois, consulté rarement — d&apos;où sa place sous le journal.
@@ -463,13 +470,15 @@ export function RappelsScreen() {
               `items-start` matters: the connection card is three lines and the history is a twelve-row table, so
               stretching them to a common height would leave the short one with a lake of empty card under it.
             */}
-            <div className="grid items-start gap-4 lg:grid-cols-2">
+            <div className={cn("grid items-start gap-4", whatsAppOffered && "lg:grid-cols-2")}>
               {/*
                 US-1 — the connection. It renders its own five states in words and offers the button only to an
                 admin (AC-1.1/1.4), and returns nothing at all while `allowance` is still null, which is why it
                 needs no skeleton of its own here.
               */}
-              <WhatsAppConnectCard data={allowance} isAdmin={isAdmin} onConnected={() => void loadAllowance()} />
+              {whatsAppOffered && (
+                <WhatsAppConnectCard data={allowance} isAdmin={isAdmin} onConnected={() => void loadAllowance()} />
+              )}
               <MessagingAllowanceHistory
                 data={allowanceHistory}
                 loading={allowanceLoading}

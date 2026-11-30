@@ -34,7 +34,7 @@ export function MessagingSection({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="messaging-heading" className="text-base font-semibold">
-            Rappels (SMS et WhatsApp)
+            {messaging.whatsAppOffered ? "Rappels (SMS et WhatsApp)" : "Rappels"}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">{messaging.monthLabel}</p>
         </div>
@@ -80,24 +80,29 @@ export function MessagingSection({
         </p>
       ) : messaging.exhausted ? (
         <p className="mt-3 rounded-md border border-destructive/40 p-3 text-sm" role="note">
-          Forfait épuisé : les rappels de ce cabinet (SMS et WhatsApp) sont en attente et ne consomment rien. Son
+          Forfait épuisé : les rappels de ce cabinet sont en attente et ne consomment rien. Son
           agenda et ses dossiers continuent normalement. Un forfait supplémentaire les libère en une minute — sauf ceux
           dont le rendez-vous est déjà passé.
         </p>
       ) : null}
 
-      <h3 className="mt-6 text-sm font-semibold">Expéditeur</h3>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {messaging.senderStateLabel}
-        {/* FR-7b: stated only when it has moved, because that is what makes it read as an exception rather than a
-            field. Never surfaced to the practice — it is our cost, not their limit. */}
-        {messaging.templateCategoryLabel ? ` · ${messaging.templateCategoryLabel}` : ""}
-      </p>
-      {messaging.templateCategory && messaging.templateCategory.toUpperCase() !== "UTILITY" ? (
-        <p className="mt-1 text-sm text-destructive">
-          Le modèle de ce cabinet n&apos;est plus classé « UTILITY » par Meta : notre coût par message a changé. Le
-          cabinet n&apos;en est pas informé et ses rappels continuent de partir.
-        </p>
+      {/* The WhatsApp sender and its Meta template — only where WhatsApp is offered (owner, 2026-11-30: not for now). */}
+      {messaging.whatsAppOffered ? (
+        <>
+          <h3 className="mt-6 text-sm font-semibold">Expéditeur</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {messaging.senderStateLabel}
+            {/* FR-7b: stated only when it has moved, because that is what makes it read as an exception rather than a
+                field. Never surfaced to the practice — it is our cost, not their limit. */}
+            {messaging.templateCategoryLabel ? ` · ${messaging.templateCategoryLabel}` : ""}
+          </p>
+          {messaging.templateCategory && messaging.templateCategory.toUpperCase() !== "UTILITY" ? (
+            <p className="mt-1 text-sm text-destructive">
+              Le modèle de ce cabinet n&apos;est plus classé « UTILITY » par Meta : notre coût par message a changé. Le
+              cabinet n&apos;en est pas informé et ses rappels continuent de partir.
+            </p>
+          ) : null}
+        </>
       ) : null}
 
       <h3 className="mt-6 text-sm font-semibold">Historique des allocations</h3>

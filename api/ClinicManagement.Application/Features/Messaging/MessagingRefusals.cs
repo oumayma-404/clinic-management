@@ -4,7 +4,7 @@ using ClinicManagement.Domain.Enums;
 namespace ClinicManagement.Application.Features.Messaging;
 
 /// <summary>
-/// The clinic-facing sentences a cabinet meets when its reminder forfait (SMS and WhatsApp) cannot cover a send, each with the
+/// The clinic-facing sentences a cabinet meets when its reminder forfait cannot cover a send, each with the
 /// machine-readable code beside it (FR-10).
 ///
 /// <para><b>One authority, because the sentence and the code are one statement.</b> The gate writes them onto the
@@ -13,8 +13,9 @@ namespace ClinicManagement.Application.Features.Messaging;
 /// <c>Contains("déjà facturée")</c> defect this repo deleted. <c>SubscriptionRefusals</c>' own law.</para>
 ///
 /// <para>⚠️ <b>Every sentence says what still works before it says what does not.</b> It is read chairside,
-/// mid-consultation, and the first fear it has to answer is « have I lost something? ». The agenda, the records and
-/// the <b>SMS</b> reminders are named explicitly (AC-2.6), and nothing here mentions signing in or out.</para>
+/// mid-consultation, and the first fear it has to answer is « have I lost something? ». The agenda and the records
+/// are named explicitly, and nothing here mentions signing in or out. ⚠️ No sentence names a channel: SMS count too
+/// (`sms-rappels-tunisie-sms`) and WhatsApp is not offered for now (owner, 2026-11-30).</para>
 ///
 /// <para>⚠️ <b>The exhausted sentence must never promise that the held reminders go out on the 1st.</b> A reminder is
 /// measured against the forfait when it comes <i>due</i> — 24 h or 6 h before the visit — so by the time the month
@@ -43,7 +44,7 @@ public static class MessagingRefusals
     /// </summary>
     /// <param name="resetsOn">The first day of the next Tunisian month — <c>ClinicClock.FirstDayOfNextMonth</c>.</param>
     public static string Exhausted(DateTime resetsOn) =>
-        "Votre forfait de rappels (SMS et WhatsApp) est épuisé pour ce mois-ci. "
+        "Votre forfait de rappels est épuisé pour ce mois-ci. "
         + "Vos rendez-vous et vos dossiers continuent normalement. "
         + "Les rappels en attente partiront dès que nous augmentons votre forfait ; "
         + $"votre forfait se renouvelle le {resetsOn.ToString(DateFormat, CultureInfo.InvariantCulture)}. "
@@ -55,7 +56,7 @@ public static class MessagingRefusals
     /// </summary>
     public const string Missing =
         "Le forfait de rappels de ce cabinet est introuvable. "
-        + "Vos rappels SMS et WhatsApp sont en attente — contactez-nous, nous le rétablissons.";
+        + "Vos rappels sont en attente — contactez-nous, nous le rétablissons.";
 
     /// <summary>
     /// AC-5.1's « Relancer » refusal. Shorter than <see cref="Exhausted"/> because it answers a gesture the user just

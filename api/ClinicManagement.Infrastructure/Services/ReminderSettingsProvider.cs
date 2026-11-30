@@ -175,7 +175,10 @@ public class ReminderSettingsProvider : IReminderSettingsProvider
         var installChannels = RemindersConfig.Channels(_configuration);
         var smsEnabled = clinic?.SmsEnabled
             ?? (_vendorMessaging.SellsVendorMessaging || installChannels.Contains(NotificationType.SMS));
-        var whatsAppEnabled = clinic?.WhatsAppEnabled ?? installChannels.Contains(NotificationType.WhatsApp);
+        // WhatsApp is not offered for now (owner, 2026-11-30): off, the channel resolves as disabled for every cabinet
+        // whatever its own toggle or the install's says — so nothing is enqueued and a queued row is parked.
+        var whatsAppEnabled = _vendorMessaging.OffersWhatsApp
+                              && (clinic?.WhatsAppEnabled ?? installChannels.Contains(NotificationType.WhatsApp));
 
         var channels = new List<NotificationType>();
         if (smsEnabled)

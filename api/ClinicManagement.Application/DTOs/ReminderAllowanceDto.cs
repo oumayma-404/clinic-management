@@ -101,6 +101,12 @@ public class ReminderAllowanceDto
     /// the button anyway would be a dead control whose failure the practice cannot act on (§ 0).</para>
     /// </summary>
     public bool CanConnect { get; set; }
+
+    /// <summary>
+    /// Whether WhatsApp is offered at all (owner, 2026-11-30: not for now). False, « Rappels » shows no WhatsApp: no
+    /// sender state, no connection card, no channel filter, no WhatsApp wording.
+    /// </summary>
+    public bool WhatsAppOffered { get; set; }
 }
 
 /// <summary>

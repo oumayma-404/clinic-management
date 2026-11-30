@@ -352,6 +352,7 @@ public class GetPlatformClinicDetailQueryHandler
             StandingAllowance: MessagingAllowanceLedger.StandingInForce(ledger, monthKey),
             SenderState: senderState.ToString(),
             SenderStateLabel: MessagingSender.Label(senderState),
+            WhatsAppOffered: _vendorMessaging.OffersWhatsApp,
             // Null stays « we do not track a template for this cabinet », which the console states rather than
             // rendering « Modèle non soumis » about one sending perfectly well on the install's own template.
             TemplateStatus: settings?.WhatsAppTemplateStatus?.ToString(),

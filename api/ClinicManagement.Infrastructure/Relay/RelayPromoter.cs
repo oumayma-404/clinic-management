@@ -89,7 +89,7 @@ public sealed class RelayPromoter
 
         return new(RelayPromotionResult.Promoted,
             $"Ce PC est maintenant le serveur local {OfTheCabinet(credentials.ClinicName)}. Redémarrez-le pour qu'il "
-            + "fonctionne comme tel. À refaire sur ce serveur : les rappels SMS / WhatsApp, le lien Google Agenda et le "
+            + "fonctionne comme tel. À refaire sur ce serveur : les rappels SMS, le lien Google Agenda et le "
             + "code du cabinet (Paramètres), ainsi que la copie automatique des archives ; les postes du cabinet doivent "
             + "maintenant se connecter à ce PC.");
     }

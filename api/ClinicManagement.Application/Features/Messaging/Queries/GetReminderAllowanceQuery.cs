@@ -104,6 +104,7 @@ public class GetReminderAllowanceQueryHandler
                 ContactPhone = _policy.ContactPhone,
                 // AC-1.1 — see the DTO: this is the deployment's Meta credentials, NOT whether it sells messaging.
                 CanConnect = _availability.CanOnboardCabinets,
+                WhatsAppOffered = _availability.OffersWhatsApp,
             });
         }
         catch (Exception ex) when (ex is not ConflictException)
