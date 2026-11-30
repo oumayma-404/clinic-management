@@ -5,6 +5,12 @@
 # should not be running two Next production builds and a `dotnet publish` while it does so, and the images are
 # byte-identical whichever machine pulls them.
 #
+# ⚠️ **A deploy is invisible to a clinic, and two scripts are why** (features/zero-downtime-deploy/notes.md).
+# `deploy/swap-service.sh` keeps a stand-in of the NEW version answering while api, web and console are recreated,
+# so there is no moment with nothing behind the proxy — until 2026-11-30 every deploy froze the app ~30 s.
+# `deploy/build-local-images.sh` rebuilds an infra image only when its source changed — before it, every deploy
+# rebuilt them, got new image IDs and RESTARTED THE DATABASE. Neither is optional, and `up -d` alone is neither.
+#
 # ⚠️ **The images are built THROUGH Compose (`docker compose build`), not with a build action.** That is
 # deliberate and it is the one thing not to "improve". `web`'s bundle is decided by build args —
 # `NEXT_PUBLIC_API_URL=/api`, `AUTH_MODE=local`, the three `NEXT_PUBLIC_META_*` — and `NEXT_PUBLIC_*` is
@@ -37,6 +43,11 @@ on:
         description: "Existing image tag already in GHCR (a full commit SHA) — leave EMPTY to build this ref. Set it to redeploy or roll back without rebuilding."
         required: false
         type: string
+      stop_first:
+        description: "Stop the old version before starting the new one (the app freezes ~30 s). Chosen automatically when a migration drops, renames or alters a column; tick only to force it."
+        required: false
+        type: boolean
+        default: false
 
 # Never cancel a deploy in flight. A cancelled `up -d` leaves some containers on the new image and some on the
 # old, which is the one state no health check here would call unhealthy.
@@ -400,6 +411,46 @@ jobs:
       #
       # The credential is this job's own GITHUB_TOKEN, valid for the length of the run, so no standing GHCR
       # credential lives on a box that holds medical records. The logout below runs even when the deploy fails.
+      # ⚠️ **Old and new overlap for a few seconds, unless this step says they must not.** The swap below starts the
+      # new API beside the old one, and the new one migrates the database at startup — so the OLD code briefly runs
+      # against the NEW schema. Harmless for an added table or column; every query of the old code fails for a
+      # dropped, renamed or retyped one. A release carrying such a migration is deployed stop-first instead: the old
+      # ~30 s freeze, once, rather than errors.
+      #
+      # The live commit is read off the running API's image tag, which the previous deploy pinned to a full SHA.
+      # « Cannot tell » means stop-first too — a freeze is the cheaper of the two mistakes.
+      - name: Decide whether the new version may start beside the old one
+        run: |
+          if [ "${{ inputs.stop_first }}" = "true" ]; then
+            echo "STOP_FIRST=true" >> "$GITHUB_ENV"
+            echo "::notice title=Stop-first deploy::requested for this run — the app freezes while api, web and console restart."
+            exit 0
+          fi
+
+          live=$(ssh vps "docker inspect clinic-api-prod --format '{{.Config.Image}}'" 2>/dev/null || true)
+          live=${live##*:}
+          code=2
+          found=""
+          if [ -n "$live" ] \
+             && git fetch --quiet --no-tags --depth=1 origin "$live" "$CLINIC_IMAGE_TAG" 2>/dev/null; then
+            set +e
+            found=$(bash .github/scripts/breaking-migrations.sh "$live" "$CLINIC_IMAGE_TAG")
+            code=$?
+            set -e
+          fi
+
+          case "$code" in
+            0)
+              echo "STOP_FIRST=false" >> "$GITHUB_ENV"
+              echo "No migration between ${live:0:12} and ${CLINIC_IMAGE_TAG:0:12} drops or renames anything — the new version starts beside the old one." ;;
+            1)
+              echo "STOP_FIRST=true" >> "$GITHUB_ENV"
+              echo "::warning title=Stop-first deploy::a migration in this release drops, renames or alters something the running version still reads, so the app freezes ~30 s while the API restarts — $(echo "$found" | paste -sd ';' -)" ;;
+            *)
+              echo "STOP_FIRST=true" >> "$GITHUB_ENV"
+              echo "::warning title=Stop-first deploy::could not compare the live version (${live:-unknown}) with ${CLINIC_IMAGE_TAG} — deploying stop-first to be safe." ;;
+          esac
+
       - name: Authenticate the server to GHCR
         run: |
           printf '%s' "${{ secrets.GITHUB_TOKEN }}" \
@@ -407,7 +458,7 @@ jobs:
 
       - name: Pull images and bring the stack up
         run: |
-          ssh vps "DEPLOY_DIR='${{ vars.VPS_DEPLOY_DIR }}' CLINIC_IMAGE_PREFIX='$CLINIC_IMAGE_PREFIX' CLINIC_IMAGE_TAG='$CLINIC_IMAGE_TAG' bash -s" <<'REMOTE'
+          ssh vps "DEPLOY_DIR='${{ vars.VPS_DEPLOY_DIR }}' CLINIC_IMAGE_PREFIX='$CLINIC_IMAGE_PREFIX' CLINIC_IMAGE_TAG='$CLINIC_IMAGE_TAG' STOP_FIRST='$STOP_FIRST' bash -s" <<'REMOTE'
           set -euo pipefail
           cd "$DEPLOY_DIR"
           COMPOSE="docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml"
@@ -419,7 +470,25 @@ jobs:
           # ⚠️ Without this a FRESH server cannot deploy at all: these four build from contexts inside `deploy/`
           # and are deliberately never pushed, so `up -d --no-build` dies on `No such image:
           # clinic-internal-certs:1`. Naming them is what lets `--no-build` stay strict about the other three.
-          $COMPOSE build certs postgres backup pitr
+          #
+          # ⚠️ **Never a plain `$COMPOSE build` here.** It rebuilt all four on every deploy, each rebuild got a new
+          # image ID (a provenance record carries the build time), and compose recreated certs, postgres, pitr and
+          # backup — the database restarted under every deploy from at least 2026-10-27 to 2026-11-30. The script
+          # builds only an image whose source changed (header of build-local-images.sh).
+          bash build-local-images.sh "$COMPOSE" certs postgres backup pitr
+
+          # ⚠️ **The swap, so that nothing stops answering.** Each of api, web and console gets a stand-in on its new
+          # version, healthy BEFORE the real container is recreated, and removed once the real one is healthy again
+          # (header of swap-service.sh). A service that is unchanged, or not running yet, is skipped and left to the
+          # `up` below — which is also what recreates everything in place on a stop-first deploy.
+          #
+          # A new version that never turns healthy fails HERE, with the old version still serving — before the
+          # swap a broken release took the app down and then failed.
+          if [ "$STOP_FIRST" = "true" ]; then
+            echo "Stop-first deploy: api, web and console are recreated in place by the up below."
+          else
+            bash swap-service.sh "$COMPOSE" api web console
+          fi
 
           # --no-build: the base file still carries a `build:` section (Compose merge cannot remove a key), so
           # without this a tag missing from the registry would silently start a 20-minute rebuild of a commit
@@ -442,13 +511,14 @@ jobs:
           # ⚠️ The demo is NOT waited for: production's own services are listed (read from the files without the
           # overlay), so a demo that never turns healthy cannot fail a production deploy. It starts right after; the
           # « Demo cabinet » step below checks it and warns.
+          #
+          # After the swap this recreates nothing it already swapped; it converges the rest (caddy, a changed infra
+          # image, a new service, orphans) — and on a stop-first deploy it is the step that recreates the app tiers.
+          prod_services=$(docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml config --services | tr '\n' ' ')
+          $COMPOSE up -d --no-build --remove-orphans --wait --wait-timeout 180 $prod_services
           if grep -qE '^DEMO_DOMAIN=.+' .env; then
-            prod_services=$(docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml config --services | tr '\n' ' ')
-            $COMPOSE up -d --no-build --remove-orphans --wait --wait-timeout 180 $prod_services
             $COMPOSE up -d --no-build --no-deps api-demo web-demo \
               || echo "::warning title=Demo not started::api-demo / web-demo did not start. Production is unaffected."
-          else
-            $COMPOSE up -d --no-build --remove-orphans --wait --wait-timeout 180
           fi
 
           echo "--- containers ---"
