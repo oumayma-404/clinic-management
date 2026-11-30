@@ -237,21 +237,19 @@ const SCENARIOS = [
   } },
 
   { id: 'W2', run: async () => {
-    await wpage.getByRole('button', { name: /Configurer les canaux/ }).click()
-    const dlg = wpage.getByRole('dialog')
-    await dlg.waitFor({ timeout: 15000 })
-    await dlg.getByText(/Email \(envoi de documents\)/).waitFor({ timeout: 20000 })
-    const text = await dlg.innerText()
-    const hits = strayWhatsApp(text)
-    hits.length === 0 ? ok('W2', 'channels sheet: no WhatsApp') : bad('W2', 'channels sheet: WhatsApp shown', JSON.stringify(hits))
-    ;/(^|\n)Rappels(\n|$)/.test(text) ? ok('W2', 'title « Rappels »') : bad('W2', 'title', text.slice(0, 120))
-    await shot(wpage, 'W2-channels-sheet')
-    await wpage.keyboard.press('Escape')
+    // « Canaux de rappel » is withdrawn where we send (owner, 2026-11-30); the message card is on the page itself.
+    ;(await wpage.getByRole('button', { name: /Configurer les canaux/ }).count()) === 0
+      ? ok('W2', '« Configurer les canaux » is not offered where we send')
+      : bad('W2', '« Configurer les canaux » still offered')
+    const card = wpage.locator('#rappels-sms')
+    ;(await card.count()) ? ok('W2', 'the message card is on « Rappels »') : bad('W2', 'no message card on « Rappels »')
+    const hits = strayWhatsApp(await card.innerText().catch(() => ''))
+    hits.length === 0 ? ok('W2', 'message card: no WhatsApp') : bad('W2', 'message card: WhatsApp shown', JSON.stringify(hits))
   } },
 
   { id: 'W3', run: async () => {
     await gotoWeb(`${WEB}/settings`)
-    await wpage.locator('#rappels-sms').waitFor({ timeout: 30000 })
+    await wpage.getByText('Rappels aux patients').first().waitFor({ timeout: 30000 })
     await wpage.waitForTimeout(1500)
     await scan('W3', wpage, '/settings')
     ;(await wpage.getByText('Rappels aux patients').count()) ? ok('W3', 'link card « Rappels aux patients »') : bad('W3', 'link card label')

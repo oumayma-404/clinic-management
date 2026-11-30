@@ -2,9 +2,7 @@
 import { runsTheClinic } from "@/lib/auth/can"
 
 import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { MessageSquareText, SlidersHorizontal, X } from "lucide-react"
+import { SlidersHorizontal, X } from "lucide-react"
 
 import { AppShell } from "@/components/app-shell"
 import { ClinicGuard } from "@/components/clinic-guard"
@@ -27,7 +25,8 @@ import { MessagingAllowanceCard } from "@/components/rappels/messaging-allowance
 import { WhatsAppConnectCard } from "@/components/rappels/whatsapp-connect-card"
 import { MessagingAllowanceHistory } from "@/components/rappels/messaging-allowance-history"
 import { ReminderSettings } from "@/components/reminder-settings"
-import { REMINDER_SMS_ANCHOR } from "@/components/reminder-sms-card"
+import { REMINDER_SMS_ANCHOR, ReminderSmsCard } from "@/components/reminder-sms-card"
+import { ZONES, zoneChipClass } from "@/lib/zones"
 import { reminderSettingsApi, type ReminderLogDto } from "@/lib/api/reminder-settings"
 import {
   reminderAllowanceApi,
@@ -47,6 +46,8 @@ import { replaceUrl } from "@/lib/history"
 const DEFAULT_WINDOW_DAYS = 14
 
 type ChannelFilter = "all" | "SMS" | "WhatsApp"
+
+const MESSAGE_CHIP = `flex size-8 shrink-0 items-center justify-center rounded-lg ${zoneChipClass(ZONES.ops)}`
 
 /**
  * « Rappels » — the delivery log for outbound patient messages, with the channel configuration behind it.
@@ -75,7 +76,6 @@ type ChannelFilter = "all" | "SMS" | "WhatsApp"
  * live in « Paramètres » (`reminder-sms-card.tsx`), linked from the header.</p>
  */
 export function RappelsScreen() {
-  const router = useRouter()
   const { user } = useSession()
   const isAdmin = runsTheClinic(user?.role)
 
@@ -276,20 +276,16 @@ export function RappelsScreen() {
               : "Messages envoyés aux patients."
           }
           actions={
-            isAdmin && (
-              <>
-                {/* The SMS switch, the send times and the wording live in « Paramètres » — one home, linked. */}
-                <Button asChild variant="outline" className="gap-2">
-                  <Link href={`/settings#${REMINDER_SMS_ANCHOR}`}>
-                    <MessageSquareText className="h-4 w-4" />
-                    Message et horaires
-                  </Link>
-                </Button>
-                <Button variant="outline" className="gap-2" onClick={() => setConfigOpen(true)}>
-                  <SlidersHorizontal className="h-4 w-4" />
-                  Configurer les canaux
-                </Button>
-              </>
+            /*
+              The message, its send time and the switch are ON this page now (owner, 2026-11-30) — no detour through
+              « Paramètres ». « Configurer les canaux » is only where the cabinet runs its own gateway (`available` is
+              false: no vendor messaging here); where we send, that sheet held nothing a cabinet should touch.
+            */
+            isAdmin && available === false && (
+              <Button variant="outline" className="gap-2" onClick={() => setConfigOpen(true)}>
+                <SlidersHorizontal className="h-4 w-4" />
+                Configurer les canaux
+              </Button>
             )
           }
         />
@@ -349,6 +345,15 @@ export function RappelsScreen() {
             error={allowanceError}
             onRetry={() => void loadAllowance()}
           />
+        )}
+
+        {/*
+          The message itself — the switch, the send time, the text and what a patient receives — open on arrival,
+          right under the forfait it spends. It used to be a card in « Paramètres » this page linked to. Not shown
+          while the vendor has not included reminders: the strip above already says so, and there is nothing to set.
+        */}
+        {isAdmin && allowance?.remindersIncluded !== false && (
+          <ReminderSmsCard chipClassName={MESSAGE_CHIP} defaultExpanded />
         )}
 
         {/* ListToolbar: only what NARROWS the list, which is now the channel and the period. The status chips
@@ -428,7 +433,11 @@ export function RappelsScreen() {
           isFiltered={isFiltered}
           onResetFilters={resetFilters}
           noChannelConfigured={noChannelSending}
-          onConfigure={isAdmin ? () => router.push(`/settings#${REMINDER_SMS_ANCHOR}`) : undefined}
+          onConfigure={
+            isAdmin
+              ? () => document.getElementById(REMINDER_SMS_ANCHOR)?.scrollIntoView({ behavior: "smooth", block: "start" })
+              : undefined
+          }
           loadFailed={logFailed}
           onRetry={load}
         />

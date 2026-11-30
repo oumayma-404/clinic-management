@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils"
 interface ReminderSmsCardProps {
   /** The settings page's own icon-chip classes, so this card reads as one of its sections. */
   chipClassName: string
+  /** Open on arrival — on « Rappels », where the message is the page's subject, rather than one card among many. */
+  defaultExpanded?: boolean
 }
 
 /** The anchor « Rappels » links to, which also opens the card. */
@@ -58,8 +60,8 @@ const DEFAULT_LEAD_TIMES = [24]
  * <p>⚠️ The PUT replaces every field it is given, so a save starts from `updateRequestFrom(settings)` and overrides
  * only the three fields this card owns — the channels sheet on « Rappels » does the mirror image.</p>
  */
-export function ReminderSmsCard({ chipClassName }: ReminderSmsCardProps) {
-  const [collapsed, setCollapsed] = useState(true)
+export function ReminderSmsCard({ chipClassName, defaultExpanded = false }: ReminderSmsCardProps) {
+  const [collapsed, setCollapsed] = useState(!defaultExpanded)
   const [settings, setSettings] = useState<ReminderSettingsDto | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [saving, setSaving] = useState(false)

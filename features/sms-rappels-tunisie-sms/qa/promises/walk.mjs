@@ -371,7 +371,7 @@ const SCENARIOS = [
   } },
 
   { id: 'A7', run: async () => {
-    await gotoFresh(wpage, `${WEB}/settings#rappels-sms`)
+    await gotoFresh(wpage, `${WEB}/rappels#rappels-sms`)
     const card = wpage.locator('#rappels-sms')
     await card.waitFor({ timeout: 30000 })
     await card.locator('#sms-reminders-enabled').waitFor({ timeout: 30000 }).catch(() => {})
@@ -396,7 +396,7 @@ const SCENARIOS = [
   { id: 'C2b', run: async () => {
     for (const [w, h] of [[320, 740], [1536, 730]]) {
       await wpage.setViewportSize({ width: w, height: h })
-      await gotoFresh(wpage, `${WEB}/settings#rappels-sms`)
+      await gotoFresh(wpage, `${WEB}/rappels#rappels-sms`)
       await wpage.locator('#rappels-sms').waitFor({ timeout: 30000 })
       await wpage.waitForTimeout(1500)
       const o = await mainOverflow(wpage)
@@ -421,7 +421,7 @@ const SCENARIOS = [
   } },
 
   { id: 'B2', run: async () => {
-    await gotoFresh(wpage, `${WEB}/settings#rappels-sms`)
+    await gotoFresh(wpage, `${WEB}/rappels#rappels-sms`)
     const card = wpage.locator('#rappels-sms')
     await card.waitFor({ timeout: 30000 })
     await card.getByText(/ne sont pas inclus/).waitFor({ timeout: 30000 }).catch(() => {})
@@ -444,7 +444,7 @@ const SCENARIOS = [
 
   { id: 'C2c', run: async () => {
     await wpage.setViewportSize({ width: 320, height: 740 })
-    for (const url of ['/rappels', '/settings#rappels-sms']) {
+    for (const url of ['/rappels', '/rappels#rappels-sms']) {
       await gotoFresh(wpage, `${WEB}${url}`)
       await wpage.waitForTimeout(3000)
       const o = await mainOverflow(wpage)
@@ -505,7 +505,7 @@ const SCENARIOS = [
       await card.getByRole('button', { name: /^Enregistrer$/ }).click()
       await wpage.locator('[data-sonner-toast]', { hasText: /Rappels SMS (activés|enregistrés)/ }).last().waitFor({ timeout: 15000 })
     }
-    await gotoFresh(wpage, `${WEB}/settings#rappels-sms`)
+    await gotoFresh(wpage, `${WEB}/rappels#rappels-sms`)
     const card = wpage.locator('#rappels-sms')
     await card.locator('#sms-reminders-enabled').waitFor({ timeout: 30000 })
     const pre = await book(4)
@@ -531,7 +531,7 @@ const SCENARIOS = [
 
   // The cabinet's own switch is a pause: off → no SMS, badge « Désactivés »; on again → back.
   { id: 'E18', run: async () => {
-    await gotoFresh(wpage, `${WEB}/settings#rappels-sms`)
+    await gotoFresh(wpage, `${WEB}/rappels#rappels-sms`)
     const card = wpage.locator('#rappels-sms')
     const sw = card.locator('#sms-reminders-enabled')
     await sw.waitFor({ timeout: 30000 }).catch(async (e) => {
@@ -739,7 +739,7 @@ const SCENARIOS = [
     const t = await visibleText(p)
     await p.screenshot({ path: path.join(SHOTS, 'E10-secretary-rappels.png') }).catch(() => {})
     ;/restants? sur|épuisé/.test(t) ? ok('E10', 'secretary sees the forfait figures') : bad('E10', 'secretary strip', t.slice(0, 300))
-    await p.goto(`${WEB}/settings`)
+    await p.goto(`${WEB}/rappels`)
     await p.waitForTimeout(3000)
     ;(await p.locator('#rappels-sms').count()) === 0 ? ok('E10', 'secretary has no « Rappels SMS » card') : bad('E10', 'card shown to the secretary')
     await ctx.close()
@@ -748,7 +748,7 @@ const SCENARIOS = [
   { id: 'E11', run: async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     const p = await passwordSignIn(ctx, DOCTOR_USER)
-    await p.goto(`${WEB}/settings`)
+    await p.goto(`${WEB}/rappels`)
     await p.waitForTimeout(4000)
     ;(await p.locator('#rappels-sms').count()) === 0 ? ok('E11', 'doctor has no « Rappels SMS » card') : bad('E11', 'card shown to a doctor')
     await p.goto(`${WEB}/rappels`)
@@ -760,10 +760,10 @@ const SCENARIOS = [
   { id: 'E15', run: async () => {
     for (const [w, h] of [[390, 844], [820, 1180], [1180, 820]]) {
       await wpage.setViewportSize({ width: w, height: h })
-      for (const url of ['/rappels', '/settings#rappels-sms']) {
+      for (const url of ['/rappels', '/rappels#rappels-sms']) {
         await gotoFresh(wpage, `${WEB}${url}`)
         await wpage.waitForTimeout(2500)
-        if (url.includes('settings')) await wpage.locator('#rappels-sms').scrollIntoViewIfNeeded().catch(() => {})
+        if (url.includes('#rappels-sms')) await wpage.locator('#rappels-sms').scrollIntoViewIfNeeded().catch(() => {})
         const o = await mainOverflow(wpage)
         await shot(wpage, `E15-${url.replace(/[^a-z]/g, '')}`, `${w}x${h}`)
         o <= 1 ? ok('E15', `${url} at ${w}×${h}: no overflow`) : bad('E15', `${url} overflow ${o}px at ${w}`)

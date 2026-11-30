@@ -138,9 +138,13 @@ What was promised to customers (owner, 2026-11-30) — this replaces the 2026-10
 
 ## Screens
 
-- **`/settings` → « Rappels SMS »** (`reminder-sms-card.tsx`, admins): the switch, up to 2 send times from 48/24/12/6/3/2 h,
-  the message with variable buttons, a live server preview and « 112 / 157 caractères ».
-- **`/rappels` is no longer parked**; its header links « Message et horaires » to the card.
+- **« Rappels SMS » lives ON `/rappels`** (owner, 2026-11-30: « not pointing to Paramètres … extremely intuitive »):
+  `reminder-sms-card.tsx`, admins, open on arrival (`defaultExpanded`), right under the forfait strip — the switch, up to
+  2 send times from 48/24/12/6/3/2 h, the message with variable buttons, a live server preview and « 112 / 157
+  caractères ». Hidden while the vendor has not included reminders (the strip says so). `/settings` keeps only a link
+  card « Rappels aux patients ».
+- **« Configurer les canaux » (the channels sheet) is shown only where the cabinet runs its own gateway** — the forfait
+  read 404s (`available === false`). Where we send, it held only the e-mail (SMTP) block, which the install provides.
 - The channels sheet (`reminder-settings.tsx`) no longer edits SMS on/off, the times or the wording, and has no SMS
   block at all where the vendor provides the gateway. ⚠️ It still **sends** those fields, from the settings as read
   (`updateRequestFrom`), because the PUT replaces every field — the card does the mirror image.
