@@ -47,3 +47,13 @@ Cabinet du Dr Khaireddine Hamdane, relais `554a0a7d`. Lu sur la prod en lecture 
 - **Preuve de bout en bout** : `e2e/relay-roundtrip/run.sh` arrête le PC après un retour, casse `relay-lease.json`,
   le redémarre, et exige qu'il se répare seul, que le cloud ne se verrouille jamais et que les deux copies redeviennent
   égales.
+
+## Suite — 2026-11-30 : le PC mis à jour gardait sa coupure
+
+- Après le déploiement de #132, le PC du Dr Hamdane s'est mis à jour seul (~11:05) mais n'a pas lâché sa coupure.
+- Cause : en se croyant « en coupure » 13 jours, le PC a fait tourner le robot de l'agenda chaque minute (« En cours »,
+  « Séance passée ») — ces écritures du robot remplissaient la coupure, et #132 ne lâche qu'une coupure vide.
+- Correctif : seules les saisies d'une personne gardent la coupure (`ClinicChange.Automatic`, lu par `ReadCutAsync`).
+  Le robot du cloud fait les mêmes écritures ; le contrôle horaire corrige ce qui reste sur la copie.
+- Le banc relais plante maintenant 3 écritures du robot dans la coupure avant de redémarrer le PC (le cas réel).
+- L'alerte « Retour au cloud bloqué » de #132 s'est bien levée à 10:40 pour ce PC.

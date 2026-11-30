@@ -178,10 +178,14 @@ public sealed class RelayHandback
         {
             var cut = await local.Handback.ReadCutAsync(
                 _clinicId, id, state.AppliedSeq, _lease.HoldingSinceUtc ?? DateTime.UtcNow, cancellationToken);
-            if (cut.Changes.Count > 0)
+            // Only a person's saves keep it. While it believes it holds, the PC runs the agenda job every minute (« En
+            // cours », « Séance passée »): 13 days of those kept Dr Hamdane's cut « not empty » (2026-11-30). The cloud's
+            // own job does the same writes, and the hourly check corrects whatever they left on this copy.
+            var saves = cut.Changes.Count(c => !c.Automatic);
+            if (saves > 0)
             {
                 _logger.LogWarning("PC de secours: the cloud already took back the cut this PC holds, yet it holds {Count} "
-                                   + "saves; they are kept.", cut.Changes.Count);
+                                   + "saves; they are kept.", saves);
                 _lease.AbortHandback();
                 _retryAfter = _monotonic() + RetryAfterFailure;
                 return false;

@@ -38,7 +38,7 @@ public sealed partial class ClinicRelayRowStore : IRelayHandbackStore
 
         var changes = new List<RelayHandbackChange>();
         await using (var command = scope.Command(
-                         "SELECT \"Seq\", \"Table\", \"EntityKey\", \"Op\", \"IdempotencyKey\", \"RecordedAtUtc\" "
+                         "SELECT \"Seq\", \"Table\", \"EntityKey\", \"Op\", \"IdempotencyKey\", \"RecordedAtUtc\", \"Automatic\" "
                          + "FROM \"ClinicChanges\" WHERE \"ClinicId\" = @clinic ORDER BY \"Seq\"",
                          ("clinic", clinicId)))
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
@@ -54,7 +54,8 @@ public sealed partial class ClinicRelayRowStore : IRelayHandbackStore
                 changes.Add(new RelayHandbackChange(
                     reader.GetInt64(0), table, reader.GetString(2), reader.GetInt32(3) == (int)ClinicChangeOp.Delete,
                     reader.IsDBNull(4) ? null : reader.GetString(4),
-                    DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc)));
+                    DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc),
+                    Automatic: reader.GetBoolean(6)));
             }
         }
 

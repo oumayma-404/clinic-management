@@ -1259,6 +1259,48 @@ public sealed class RelayFollowerTests : IDisposable
         Assert.Equal(1, _handbackStore.Forgotten);
     }
 
+    // 2026-11-30, the case the first fix missed: believing it held the saves, the PC ran the agenda job every minute for
+    // 13 days. Those robot writes are not a person's work — the cloud's own job does the same — so they keep nothing.
+    [Fact]
+    public async Task A_Stale_Cut_Holding_Only_The_Agenda_Jobs_Writes_Is_Let_Go()
+    {
+        Seeded(seq: 40);
+        _lease.TakeOver();
+        _cloud.StaleCut = true;
+        _handbackStore.Changes = new[]
+        {
+            new RelayHandbackChange(1, "Appointment", "a1", false, null, T0, Automatic: true),
+            new RelayHandbackChange(2, "Appointment", "a2", false, null, T0, Automatic: true),
+        };
+        var follower = HandbackFollower();
+
+        await HoldingTicksAsync(follower, 1);
+
+        Assert.False(_lease.IsHolding);
+        Assert.Equal(1, _handbackStore.Forgotten);
+        Assert.Empty(_cloud.Handbacks);
+    }
+
+    // One person's save among the robot's writes is enough to keep the whole cut.
+    [Fact]
+    public async Task A_Stale_Cut_With_One_Persons_Save_Among_The_Jobs_Writes_Is_Kept()
+    {
+        Seeded(seq: 40);
+        _lease.TakeOver();
+        _cloud.StaleCut = true;
+        _handbackStore.Changes = new[]
+        {
+            new RelayHandbackChange(1, "Appointment", "a1", false, null, T0, Automatic: true),
+            new RelayHandbackChange(2, "Patient", "p1", false, null, T0),
+        };
+        var follower = HandbackFollower();
+
+        await HoldingTicksAsync(follower, 1);
+
+        Assert.True(_lease.IsHolding);
+        Assert.Equal(0, _handbackStore.Forgotten);
+    }
+
     // Saves made on the PC are never thrown away on the cloud's word: the cut stays, and so do the saves it holds.
     [Fact]
     public async Task A_Pc_Told_Its_Cut_Is_Already_Back_Keeps_It_When_It_Holds_Work()
