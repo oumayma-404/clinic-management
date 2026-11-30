@@ -191,15 +191,19 @@ public sealed class RelayHandback
                 return false;
             }
 
+            // The safety net: never let go without a whole copy on disk. Throws when it cannot be written and read back,
+            // and the cut is kept.
+            var kept = RelayDroppedCuts.Keep(_lease.LocalDir, cut, DateTime.UtcNow);
             await local.Handback.ForgetCutAsync(_clinicId, cancellationToken);
             _lease.DropStaleCut(id);
             _retryAfter = null;
-            _logger.LogWarning("PC de secours: the cut this PC held was already back in the cloud and held no work; the copy resumes.");
+            _logger.LogWarning("PC de secours: the cut this PC held was already back in the cloud and held no work; the copy "
+                               + "resumes. {Count} change(s) let go, a copy is kept at {Path}.", cut.Changes.Count, kept);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "PC de secours: reading a cut the cloud already took back failed.");
+            _logger.LogError(ex, "PC de secours: reading, or keeping a copy of, a cut the cloud already took back failed; it is kept.");
             _lease.AbortHandback();
             _retryAfter = _monotonic() + RetryAfterFailure;
             return false;

@@ -57,3 +57,13 @@ Cabinet du Dr Khaireddine Hamdane, relais `554a0a7d`. Lu sur la prod en lecture 
   Le robot du cloud fait les mêmes écritures ; le contrôle horaire corrige ce qui reste sur la copie.
 - Le banc relais plante maintenant 3 écritures du robot dans la coupure avant de redémarrer le PC (le cas réel).
 - L'alerte « Retour au cloud bloqué » de #132 s'est bien levée à 10:40 pour ce PC.
+
+### Filet de sécurité (même PR)
+
+- Avant de lâcher une coupure, le PC l'écrit en entier (journal, lignes, journal d'activité) dans
+  `api\.local\dropped-cuts\cut-<date>-<id>.json`, la relit, et seulement alors l'oublie. Pas de copie lisible → la
+  coupure est gardée et le PC réessaie (`RelayDroppedCuts`).
+- Une saisie marquée « robot » par erreur reste donc récupérable à la main depuis ce fichier.
+- Les 5 plus récentes sont gardées (le disque ne grossit pas) ; « Effacer la copie » et la désinstallation les
+  suppriment avec le reste du cabinet (elles contiennent des données patients).
+- Le banc relais vérifie la copie sur le disque du PC (1 fichier, 3 écritures du robot).

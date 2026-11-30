@@ -291,6 +291,11 @@ pc_let_go() { alive $P-pc && docker logs $P-pc 2>&1 | grep -q "already back in t
 wait_for 240 "the PC let go of a cut the cloud already had" pc_let_go
 pc_not_holding || fail "the PC still holds the cabinet's saves after letting the stale cut go"
 [ "$(sql pc 'SELECT count(*) FROM "ClinicChanges"')" = "0" ] || fail "the stale cut's log is still on the PC"
+# The safety net: what was let go is on the PC's disk, whole, before the log went.
+kept=$(docker run --rm -v $P-pc-local:/l --entrypoint sh node:22-bookworm-slim -c \
+  'ls /l/dropped-cuts/cut-*.json | wc -l; cat /l/dropped-cuts/cut-*.json | grep -o "\"automatic\":true" | wc -l' | tr '\n' ' ')
+[ "$kept" = "1 3 " ] || fail "no whole copy of the let-go cut on the PC's disk (files, robot writes: $kept)"
+echo "  ✓ a copy of the let-go cut is kept on the PC"
 [ "$(sql cloud 'SELECT ("PcHoldingSinceUtc" IS NULL)::text FROM "ClinicRelays" WHERE "Status" = 2')" = "true" ] \
   || fail "the cloud locked for a cut it had already taken back"
 drive work cloud apres-bail
