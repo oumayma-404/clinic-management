@@ -413,6 +413,7 @@ export function RappelsScreen() {
             isFiltered={isFiltered}
             onResetFilters={resetFilters}
             noChannelConfigured={noChannelSending}
+            notIncluded={!remindersIncluded}
             onConfigure={canEditMessage ? () => setMessageSheet(true) : undefined}
             loadFailed={logFailed}
             onRetry={load}

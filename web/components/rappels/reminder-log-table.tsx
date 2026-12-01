@@ -45,6 +45,11 @@ interface ReminderLogTableProps {
   onResetFilters?: () => void
   /** No channel is sendable — a different emptiness from "nothing sent yet", with a different way out. */
   noChannelConfigured?: boolean
+  /**
+   * The vendor has not included reminders for this cabinet: nothing to activate here, so the empty log must not
+   * say « Activez les rappels SMS » — the band above already says how to get them.
+   */
+  notIncluded?: boolean
   onConfigure?: () => void
   /**
    * Band C — the read FAILED. A fourth state, and the one that is not an emptiness at all: « Aucun message pour
@@ -64,6 +69,7 @@ export function ReminderLogTable({
   isFiltered = false,
   onResetFilters,
   noChannelConfigured = false,
+  notIncluded = false,
   onConfigure,
   loadFailed = false,
   onRetry,
@@ -109,7 +115,14 @@ export function ReminderLogTable({
      */
     return (
       <div className="rounded-xl border">
-        {noChannelConfigured ? (
+        {notIncluded && !isFiltered ? (
+          <EmptyState
+            icon={BellOff}
+            chipClassName={OPS_CHIP}
+            title="Aucun rappel envoyé"
+            description="Les rappels SMS ne sont pas inclus dans votre abonnement."
+          />
+        ) : noChannelConfigured ? (
           <EmptyState
             icon={BellOff}
             // `text-warning-ink`, not `text-warning`: --warning sits at L 0.62 and lands near 3.5:1 on its own
