@@ -71,6 +71,11 @@ self-generated HTTPS trust material, and per-clinic reference-catalog seeding. A
   rolled-back transaction leaves its audit row behind. That is the deliberate direction of the error:
   over-recording an attempt is a reading problem, under-recording a real change is the failure the ledger exists to
   prevent.
+  ⚠️ **Except while the save holds an audit chain lock** (`ApplicationDbContext.HoldsAuditChainLock` — it staged
+  explicit ledger rows in this transaction): the rows then wait for the transaction to end and are written from the
+  interceptor's `IDbTransactionInterceptor` hooks. Written at once, on their other connection, they queued behind
+  their own save's lock — every archive download stalled 60 s, lost its « dernière archive » row and broke the chain
+  (`features/archive-download-audit-lock/notes.md`).
   **Aggregate roots only**, derived from `AggregateRoot<>` rather than a name list (so a new aggregate is audited
   the day it is written) — saving one invoice touches its lines and payments, and a row per tracked entity would
   answer « qui a annulé cette facture ? » with eleven rows for one action. Two exclusions, both structural:
