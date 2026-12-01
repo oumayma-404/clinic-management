@@ -4,6 +4,7 @@ import { extensionOf, refusalFor, type UploadPolicy } from "@/lib/api/upload-pol
 import { quoteFr, todayLocalIso } from "@/lib/format"
 import { toE164 } from "@/lib/phone"
 import { historyOf } from "./history"
+import { dossierMarkerOf, importNoteHead } from "./keys"
 import { matchFolder, type MatchTarget, type MatchVerdict } from "./match"
 import {
   isoDate,
@@ -168,9 +169,18 @@ function sameInCabinet(p: Identity, cabinet: PatientDto[]): { existing: Existing
   return { existing: { id: same[0].id, label: patientLabel(same[0]) }, ambiguous: false }
 }
 
-/** The same question asked of the server at import time — a patient created since the plan was built is found. */
-export async function findExisting(p: Identity): Promise<{ existing: ExistingPatient | null; ambiguous: boolean }> {
-  return sameInCabinet(p, await patientsApi.list({ searchTerm: p.lastName, limit: 100 }))
+/**
+ * The same question asked of the server at import time — a patient created since the plan was built is found. Also
+ * `mine`: the patient whose notes name THIS dossier, i.e. one an earlier try or run created from it (archived too) —
+ * the import's own key, so « Créer quand même » never makes the same patient twice.
+ */
+export async function findExisting(
+  p: Identity & Pick<PlanPatient, "numero" | "key">,
+): Promise<{ existing: ExistingPatient | null; ambiguous: boolean; mine: string | null }> {
+  const found = await patientsApi.list({ searchTerm: p.lastName, limit: 100, includeArchived: true })
+  const head = importNoteHead(p)
+  const mine = found.find((c) => c.notes?.split(/\r?\n/).some((line) => line.trim() === head))?.id ?? null
+  return { ...sameInCabinet(p, found.filter((c) => !c.isArchived)), mine }
 }
 
 export interface PlanProgress {
@@ -181,16 +191,23 @@ export interface PlanProgress {
 /** Record PDFs read at the same time while the plan is built. */
 const PDF_READERS = 4
 
-export async function buildPlan(
-  recordFiles: File[],
-  attachmentFiles: File[],
-  policy: UploadPolicy | null,
-  onProgress: (p: PlanProgress) => void,
-): Promise<ImportPlan> {
-  // 1. One unit per patient: her export puts the record PDFs side by side; a folder per patient is read too.
+/** One dossier of the export: its record PDF (if any) and the other files of its folder. */
+export interface DossierUnit {
+  /** « 8-Prénom Nom »: the PDF's name without « .pdf », or the patient folder's name. */
+  key: string
+  record: File | null
+  others: File[]
+}
+
+/**
+ * The export read as dossiers — her export puts the record PDFs side by side; a folder per patient is read too. The
+ * ONE reading of a picked folder, shared by the import and the « Vérifier ce qui manque » check, so both mean the
+ * same dossiers by the same keys. Reads names only: no file is opened.
+ */
+export function dossierUnits(recordFiles: File[]): DossierUnit[] {
   const records = recordFiles.filter((f) => !isSystemFile(f.name))
   const flat = records.filter((f) => pathOf(f).length <= 2 && /\.pdf$/i.test(f.name))
-  const units: Array<{ key: string; record: File | null; others: File[] }> = []
+  const units: DossierUnit[] = []
   if (flat.length) {
     for (const f of flat) units.push({ key: f.name.replace(/\.pdf$/i, ""), record: f, others: [] })
   } else {
@@ -207,8 +224,14 @@ export async function buildPlan(
     }
   }
   units.sort((a, b) => (Number(leadingNumber(a.key)) || Infinity) - (Number(leadingNumber(b.key)) || Infinity) || a.key.localeCompare(b.key))
+  return units
+}
 
-  // The attachments' folders, grouped now so the progress counts them too: matching a thousand is seconds of work.
+/**
+ * The radios-and-photos folder read as one sub-folder per patient — the ONE grouping, shared by the import and by
+ * « Séparer », so both mean the same folder by the same name. Files directly in the picked folder belong to nobody.
+ */
+export function attachmentFolders(attachmentFiles: File[]): { byFolder: Map<string, File[]>; looseFiles: string[] } {
   const byFolder = new Map<string, File[]>()
   const looseFiles: string[] = []
   for (const f of attachmentFiles) {
@@ -220,6 +243,20 @@ export async function buildPlan(
     }
     byFolder.set(parts[1], [...(byFolder.get(parts[1]) ?? []), f])
   }
+  return { byFolder, looseFiles }
+}
+
+export async function buildPlan(
+  recordFiles: File[],
+  attachmentFiles: File[],
+  policy: UploadPolicy | null,
+  onProgress: (p: PlanProgress) => void,
+): Promise<ImportPlan> {
+  // 1. One unit per patient.
+  const units = dossierUnits(recordFiles)
+
+  // The attachments' folders, grouped now so the progress counts them too: matching a thousand is seconds of work.
+  const { byFolder, looseFiles } = attachmentFolders(attachmentFiles)
 
   // 2. Read each record PDF — several at once, since each waits on the disk and on pdf.js' worker in turn.
   const read: Array<{ record: LegacyRecord | null; history: LegacyHistoryEntry[]; remarks: string[] }> = new Array(units.length)
@@ -315,7 +352,7 @@ export async function buildPlan(
       key: `${CABINET_PREFIX}${c.id}`,
       id: c.id,
       label: patientLabel(c),
-      number: c.notes?.match(/ancien logiciel \(dossier n° (\d+)\//)?.[1] ?? null,
+      number: dossierMarkerOf(c.notes)?.number ?? null,
     }))
 
   // 5. The attachments: one folder per patient, matched on the name, tolerant of typos — and asking when unsure.
@@ -366,4 +403,33 @@ export const undecided = (plan: ImportPlan) => plan.folders.filter((f) => f.choi
  */
 export function rowIsComplete(plan: ImportPlan, key: string, sentOrAlready: number): boolean {
   return filesFor(plan, key).filter((f) => !f.refusal).length <= sentOrAlready
+}
+
+/**
+ * What the « Vérifier ce qui manque » check decided for a dossier, carried into the plan and NOT re-derived by name:
+ * `create` makes a new patient whoever shares its name (`namesake` is shown, already answered « une autre
+ * personne »); `attach` sends its files and history to that patient.
+ */
+export type PlanDecision =
+  | { kind: "create"; namesake: ExistingPatient | null }
+  | { kind: "attach"; patient: ExistingPatient }
+
+/**
+ * Pins the check's decisions onto a plan built from the chosen dossiers only. ⚠️ No dossier is merged into another
+ * here — two dossiers with the same name and no birth date are two decisions, never one guess — and a dossier the
+ * check did not choose is left out (skipped).
+ */
+export function applyDecisions(plan: ImportPlan, decisions: ReadonlyMap<string, PlanDecision>): ImportPlan {
+  return {
+    ...plan,
+    patients: plan.patients.map((p) => {
+      const decision = decisions.get(p.key)
+      const remarks = p.remarks.filter((r) => !r.startsWith("Même personne que"))
+      const base = { ...p, mergeInto: null, remarks, existingAmbiguous: false }
+      if (!decision) return { ...base, skip: true }
+      return decision.kind === "create"
+        ? { ...base, existing: decision.namesake, createAnyway: true, skip: false }
+        : { ...base, existing: decision.patient, createAnyway: false, skip: false }
+    }),
+  }
 }

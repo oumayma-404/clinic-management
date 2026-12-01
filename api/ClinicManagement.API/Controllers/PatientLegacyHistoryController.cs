@@ -38,4 +38,17 @@ public class PatientLegacyHistoryController : ApiControllerBase
         var result = await _mediator.Send(command);
         return result.IsFailure ? HandleFailure(result) : Ok(new { added = result.Value });
     }
+
+    /// <summary>
+    /// Re-files lines under another patient — « Séparer » two people the import merged onto one file. Re-filing, not
+    /// editing or erasing: the text is untouched, so it stays on the class policy like « Changer de patient » for a file.
+    /// </summary>
+    [HttpPost("move")]
+    public async Task<ActionResult<object>> MoveLegacyHistory(
+        Guid patientId, [FromBody] MovePatientLegacyHistoryCommand command)
+    {
+        command.PatientId = patientId;
+        var result = await _mediator.Send(command);
+        return result.IsFailure ? HandleFailure(result) : Ok(new { moved = result.Value });
+    }
 }

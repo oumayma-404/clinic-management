@@ -63,4 +63,18 @@ public class PatientLegacyHistoryEntry : Entity<Guid>, IAuditable
         Position = position;
         CreatedAt = DateTime.UtcNow;
     }
+
+    /// <summary>
+    /// Re-files the line under another patient of the same cabinet, at <paramref name="position"/> in that patient's
+    /// record. The text is untouched: this corrects WHOSE line it is (two people the import merged onto one patient),
+    /// never what the old software said. The caller checks the cabinet.
+    /// </summary>
+    public void MoveTo(Guid patientId, int position)
+    {
+        if (patientId == Guid.Empty)
+            throw new ArgumentException("Le patient est requis.", nameof(patientId));
+
+        PatientId = patientId;
+        Position = position;
+    }
 }

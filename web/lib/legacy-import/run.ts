@@ -9,6 +9,7 @@ import { uploadInParts } from "@/lib/files/resumable-upload"
 import { todayLocalIso } from "@/lib/format"
 import { toE164 } from "@/lib/phone"
 import { CABINET_PREFIX, filesFor, findExisting, type ImportPlan, type PlanFile, type PlanPatient } from "./plan"
+import { fileKey, historyKey, importNoteHead } from "./keys"
 import { genderOf, maritalStatusOf, nameKey, phoneOf, type LegacyHistoryEntry } from "./parse-record"
 
 /**
@@ -265,7 +266,7 @@ const frDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.sl
  */
 function createBody(p: PlanPatient, allowDuplicate: boolean, bare = false) {
   const r = p.record
-  const notes = [`Importé de l'ancien logiciel (dossier ${p.numero ? `n° ${p.numero}` : p.key}).`]
+  const notes = [importNoteHead(p)]
   const keep = (label: string, value: string | undefined) => {
     if (value?.trim()) notes.push(`${label} : ${value.trim()}`)
   }
@@ -321,9 +322,6 @@ function isFieldRefusal(error: unknown): error is ApiError {
     error.code !== ApiErrorCode.PatientDuplicate
   )
 }
-
-/** Server-side file names lose a few characters; compare on letters, digits and the size. */
-const fileKey = (name: string, size: number) => `${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")}|${size}`
 
 /** The patient's « Ancien logiciel » folder — created directly for a patient this run just created. */
 async function ensureFolder(pacer: Pacer, patientId: string, fresh: boolean): Promise<string> {
@@ -384,9 +382,6 @@ interface LegacyHistoryDto {
   title: string
   details: string | null
 }
-
-const historyKey = (e: { date: string | null; category: string; title: string; details: string | null }) =>
-  `${e.date ?? ""}|${e.category}|${e.title}|${e.details ?? ""}`
 
 async function addHistory(pacer: Pacer, patientId: string, entries: LegacyHistoryEntry[], fresh: boolean): Promise<number> {
   if (!entries.length) return 0
@@ -461,17 +456,14 @@ export async function runImport(
         // report it as created here — and still name the field the server refused on the way.
         let sentCreate = false
         let refusedField: string | undefined
-        const outcome = await pacer.persist(async (attempt) => {
-          // Asked again on every try: a lost « create » may have arrived, and must be found rather than made twice.
-          let ambiguous = root.existingAmbiguous
-          if (!root.createAnyway || attempt > 0) {
-            const found = await pacer.call(() => findExisting(root))
-            if (found.existing && !root.createAnyway) {
-              return { id: found.existing.id, created: sentCreate, ...(refusedField ? { simplified: refusedField } : {}) }
-            }
-            ambiguous = found.ambiguous
-          }
-          const allowDuplicate = root.createAnyway || !ambiguous
+        const outcome = await pacer.persist(async () => {
+          // Asked on every try, « Créer quand même » included: a lost « create » may have arrived, and so may one made
+          // by an earlier run of this page — its notes name this dossier, so it is found and never made twice.
+          const found = await pacer.call(() => findExisting(root))
+          const simplified = refusedField ? { simplified: refusedField } : {}
+          if (found.mine) return { id: found.mine, created: sentCreate, ...simplified }
+          if (found.existing && !root.createAnyway) return { id: found.existing.id, created: sentCreate, ...simplified }
+          const allowDuplicate = root.createAnyway || !found.ambiguous
           try {
             sentCreate = true
             return { id: (await pacer.call(() => apiPost<PatientDto>("/patients", createBody(root, allowDuplicate)))).id, created: true }

@@ -256,6 +256,10 @@ how it was built, `notes.md` is what shipped.
 - [`old-software-history`](features/old-software-history/notes.md) — Ce que l'ancien logiciel apporte a une
   place : profession, situation familiale, pays d'origine (≠ adresse) sur la fiche, et un onglet « Ancien logiciel »
   en lecture seule — jamais une fiche de soins
+- [`legacy-import-missing-check`](features/legacy-import-missing-check/notes.md) — « Vérifier ce qui manque » :
+  le dossier de l'ancien logiciel contre le cabinet en quelques secondes (noms de fichiers + 2 lectures), puis
+  n'importer que le manquant · les décisions voyagent, jamais redevinées par le nom · « Séparer » deux personnes
+  fusionnées, l'historique compté copie par copie, le PDF déplacé en dernier
 - [`patient-file-uploads`](features/patient-file-uploads/notes.md) — What may be uploaded has one authority, and the browser is told rather than trusted
 - [`clinic-file-decoders`](features/clinic-file-decoders/notes.md) — A file you upload is a file you can look at: HEIC, TIFF and ZIP decode in the browser, and every hosted file finally carries a thumbnail
 - [`camera-photo-import`](features/camera-photo-import/notes.md) — Les photos de l'appareil sont rangées par l'agenda · l'application Windows garde l'original et le copie sur le disque d'archive · un quota par cabinet, visible et réglable dans la console

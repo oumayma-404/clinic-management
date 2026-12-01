@@ -67,6 +67,8 @@ public class ClinicalRecordAccessTests
         // No update and no delete exist: the old software's record is never corrected here.
         (typeof(PatientLegacyHistoryController), nameof(PatientLegacyHistoryController.GetLegacyHistory)),
         (typeof(PatientLegacyHistoryController), nameof(PatientLegacyHistoryController.AddLegacyHistory)),
+        // « Séparer »: re-files lines to the right patient, text untouched — re-filing like « Changer de patient ».
+        (typeof(PatientLegacyHistoryController), nameof(PatientLegacyHistoryController.MoveLegacyHistory)),
 
         // Medical documents — authoring included. Safe only because the cachet + n° d'ordre are resolved from the
         // practitioner the editor **named** (`IssuingDoctorId`), not from the caller: before that, a document
