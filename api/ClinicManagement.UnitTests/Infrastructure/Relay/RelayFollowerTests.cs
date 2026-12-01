@@ -1259,14 +1259,71 @@ public sealed class RelayFollowerTests : IDisposable
         Assert.Equal(1, _handbackStore.Forgotten);
     }
 
-    // Saves made on the PC are never thrown away on the cloud's word: the cut stays, and so do the saves it holds.
+    // 2026-11-30, the case the first fix missed: believing it held the saves, the PC ran the agenda job every minute for
+    // 13 days. Those robot writes are not a person's work — the cloud's own job does the same — so they keep nothing.
     [Fact]
-    public async Task A_Pc_Told_Its_Cut_Is_Already_Back_Keeps_It_When_It_Holds_Work()
+    public async Task A_Stale_Cut_Holding_Only_The_Agenda_Jobs_Writes_Is_Let_Go()
     {
         Seeded(seq: 40);
         _lease.TakeOver();
         _cloud.StaleCut = true;
-        _handbackStore.Changes = new[] { new RelayHandbackChange(1, "Patient", "p1", false, null, T0) };
+        _handbackStore.Changes = new[]
+        {
+            new RelayHandbackChange(1, "Appointment", "a1", false, null, T0, Automatic: true),
+            new RelayHandbackChange(2, "Appointment", "a2", false, null, T0, Automatic: true),
+        };
+        var follower = HandbackFollower();
+
+        await HoldingTicksAsync(follower, 1);
+
+        Assert.False(_lease.IsHolding);
+        Assert.Equal(1, _handbackStore.Forgotten);
+        Assert.Empty(_cloud.Handbacks);
+    }
+
+    // The safety net: what is let go is first on disk whole — its log and its rows — so a save wrongly marked as the
+    // robot's could still be put back by hand. The copy exists before the log is forgotten, never after.
+    [Fact]
+    public async Task A_Stale_Cut_Is_Copied_Whole_To_Disk_Before_It_Is_Let_Go()
+    {
+        Seeded(seq: 40);
+        _lease.TakeOver();
+        _cloud.StaleCut = true;
+        _handbackStore.Changes = new[]
+        {
+            new RelayHandbackChange(1, "Appointment", "a1", false, null, T0, Automatic: true),
+            new RelayHandbackChange(2, "Appointment", "a2", false, null, T0, Automatic: true),
+        };
+        _handbackStore.Rows = new[]
+        {
+            new RelayRow("Appointment", "a1", System.Text.Json.JsonDocument.Parse("{\"Status\":6}").RootElement),
+        };
+        var folder = RelayDroppedCuts.Folder(_dir);
+        var copiesWhenForgotten = -1;
+        _handbackStore.OnForget = () => copiesWhenForgotten = Directory.Exists(folder) ? Directory.GetFiles(folder).Length : 0;
+        var follower = HandbackFollower();
+
+        await HoldingTicksAsync(follower, 1);
+
+        Assert.False(_lease.IsHolding);
+        Assert.Equal(1, copiesWhenForgotten);
+        var copy = System.Text.Json.JsonSerializer.Deserialize<RelayHandbackRequest>(
+            File.ReadAllText(Assert.Single(Directory.GetFiles(folder))),
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        Assert.Equal(new[] { "a1", "a2" }, copy.Changes.Select(c => c.Key));
+        Assert.Equal(6, Assert.Single(copy.Rows).Row!.Value.GetProperty("Status").GetInt32());
+    }
+
+    // No copy on disk, no drop: the cut stays, saves are taken again, and the next try comes later.
+    [Fact]
+    public async Task A_Stale_Cut_Whose_Copy_Cannot_Be_Written_Is_Kept()
+    {
+        Seeded(seq: 40);
+        _lease.TakeOver();
+        _cloud.StaleCut = true;
+        _handbackStore.Changes = new[] { new RelayHandbackChange(1, "Appointment", "a1", false, null, T0, Automatic: true) };
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(RelayDroppedCuts.Folder(_dir), "a file where the folder should be");
         var follower = HandbackFollower();
 
         await HoldingTicksAsync(follower, 1);
@@ -1274,6 +1331,112 @@ public sealed class RelayFollowerTests : IDisposable
         Assert.True(_lease.IsHolding);
         Assert.True(_lease.AcceptsSaves);
         Assert.Equal(0, _handbackStore.Forgotten);
+    }
+
+    // 2026-11-30 evening, the case #133 still missed: Dr Hamdane's updated PC kept its cut — a person's save among the
+    // robot's writes. Those saves go « À reprendre » on the cloud (the robot's writes do not: the cloud's job made them),
+    // then the cut is let go and the copy starts afresh. Nothing anyone typed is lost, and nobody acts on the PC.
+    [Fact]
+    public async Task A_Stale_Cut_Holding_A_Persons_Save_Lists_It_A_Reprendre_Then_Lets_Go()
+    {
+        Seeded(seq: 40);
+        _lease.TakeOver();
+        _cloud.StaleCut = true;
+        _handbackStore.Changes = new[]
+        {
+            new RelayHandbackChange(1, "Appointment", "a1", false, null, T0, Automatic: true),
+            new RelayHandbackChange(2, "Patient", "p1", false, null, T0.AddMinutes(5)),
+        };
+        _handbackStore.Rows = new[]
+        {
+            new RelayRow("Appointment", "a1", System.Text.Json.JsonDocument.Parse("{\"Status\":6}").RootElement),
+            new RelayRow("Patient", "p1", System.Text.Json.JsonDocument.Parse("{\"Notes\":\"allergie\"}").RootElement),
+        };
+        var follower = HandbackFollower();
+        var claimedSince = _lease.HoldingSinceUtc;
+
+        await HoldingTicksAsync(follower, 1);
+
+        var listed = Assert.Single(_cloud.Overruled);
+        Assert.Equal("p1", Assert.Single(listed.Changes).Key);
+        Assert.Equal("p1", Assert.Single(listed.Rows).Key);
+        Assert.Equal(claimedSince, listed.CutSinceUtc);
+        Assert.False(_lease.IsHolding);
+        Assert.False(_lease.HoldsUnreturnedWork);
+        Assert.Equal(1, _handbackStore.Forgotten);
+        Assert.Empty(_cloud.Handbacks);
+        Assert.True(_store.Load().ReseedNeeded);
+        Assert.Null(_store.Load().LastError);
+        Assert.False(_cloud.Reports[^1].Holding);
+        // The safety net still holds the whole cut, robot's writes included.
+        var copy = Assert.Single(Directory.GetFiles(RelayDroppedCuts.Folder(_dir)));
+        Assert.Contains("\"a1\"", File.ReadAllText(copy));
+    }
+
+    // Saves made on the PC are never thrown away on the cloud's word: while the cloud will not list them, the cut stays —
+    // and the PC says why on its next heartbeat, so it can be read from the cloud without touching the cabinet's PC.
+    [Fact]
+    public async Task A_Stale_Cut_Whose_Saves_The_Cloud_Will_Not_List_Is_Kept_And_Says_Why()
+    {
+        Seeded(seq: 40);
+        _lease.TakeOver();
+        _cloud.StaleCut = true;
+        _cloud.OverruledStatus = RelayCallStatus.Refused;
+        _handbackStore.Changes = new[]
+        {
+            new RelayHandbackChange(1, "Patient", "p1", false, null, T0),
+            new RelayHandbackChange(2, "Patient", "p2", false, null, T0),
+            new RelayHandbackChange(3, "Appointment", "a1", false, null, T0),
+        };
+        var follower = HandbackFollower();
+
+        await HoldingTicksAsync(follower, 2);
+
+        Assert.True(_lease.IsHolding);
+        Assert.True(_lease.AcceptsSaves);
+        Assert.Equal(0, _handbackStore.Forgotten);
+        Assert.False(Directory.Exists(RelayDroppedCuts.Folder(_dir)));
+        var said = _cloud.Reports[^1].LastError;
+        Assert.NotNull(said);
+        Assert.Contains("3 enregistrement(s)", said);
+        Assert.Contains("Patient ×2, Appointment ×1", said);
+        Assert.Contains("Refused", said);
+    }
+
+    // Listing is build-gated on the cloud: under another cloud build the PC asks nothing and updates first.
+    [Fact]
+    public async Task A_Stale_Cut_Holding_Saves_Waits_For_The_Update_Before_Listing_Them()
+    {
+        Seeded(seq: 40);
+        _lease.TakeOver();
+        _cloud.StaleCut = true;
+        _cloud.UpdateNeeded = true;
+        _handbackStore.Changes = new[] { new RelayHandbackChange(1, "Patient", "p1", false, null, T0) };
+        var follower = HandbackFollower();
+
+        await HoldingTicksAsync(follower, 1);
+
+        Assert.Empty(_cloud.Overruled);
+        Assert.True(_lease.IsHolding);
+        Assert.Equal(0, _handbackStore.Forgotten);
+        Assert.Contains("mise à jour", _store.Load().LastError);
+    }
+
+    // Reading the cut failed: kept, and the error itself is what the cloud reads.
+    [Fact]
+    public async Task A_Stale_Cut_That_Cannot_Be_Read_Is_Kept_And_Says_Why()
+    {
+        Seeded(seq: 40);
+        _lease.TakeOver();
+        _cloud.StaleCut = true;
+        _handbackStore.ReadProbe = () => throw new IOException("disque plein");
+        var follower = HandbackFollower();
+
+        await HoldingTicksAsync(follower, 2);
+
+        Assert.True(_lease.IsHolding);
+        Assert.Equal(0, _handbackStore.Forgotten);
+        Assert.Contains("IOException — disque plein", _cloud.Reports[^1].LastError);
     }
 
     // [US-7] Not listed (the cloud refused, or did not answer): the copy stays stopped and keeps the cut, and tries later.
@@ -1393,6 +1556,8 @@ public sealed class RelayFollowerTests : IDisposable
     {
         public IReadOnlyList<string> Files { get; set; } = Array.Empty<string>();
         public IReadOnlyList<RelayHandbackChange> Changes { get; set; } = Array.Empty<RelayHandbackChange>();
+        public IReadOnlyList<RelayRow> Rows { get; set; } = Array.Empty<RelayRow>();
+        public Action? OnForget { get; set; }
         public List<(bool AcceptsSaves, bool HandingBack)> LeaseWhileReading { get; } = new();
         public Func<(bool, bool)>? ReadProbe { get; set; }
         public int Forgotten { get; private set; }
@@ -1406,7 +1571,7 @@ public sealed class RelayFollowerTests : IDisposable
             }
 
             return Task.FromResult(new RelayHandbackRequest(handbackId, baseAppliedSeq, cutSinceUtc,
-                Changes, Array.Empty<RelayRow>(), Array.Empty<RelayHandbackJournalEntry>(),
+                Changes, Rows, Array.Empty<RelayHandbackJournalEntry>(),
                 Array.Empty<RelaySignInTrace>(), Array.Empty<RelayRecoveryCodeUse>()));
         }
 
@@ -1414,6 +1579,7 @@ public sealed class RelayFollowerTests : IDisposable
 
         public Task ForgetCutAsync(Guid clinicId, CancellationToken cancellationToken)
         {
+            OnForget?.Invoke();
             Forgotten++;
             return Task.CompletedTask;
         }

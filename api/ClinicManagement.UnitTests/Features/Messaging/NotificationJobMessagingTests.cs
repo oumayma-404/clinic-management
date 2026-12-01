@@ -212,7 +212,7 @@ public class NotificationJobMessagingTests
                 Mock.Of<ISubscriptionPolicy>(p => p.RequiresSubscription == false),
                 new Mock<IClinicSubscriptionRepository>().Object,
                 Availability.Object, Allowances.Object, ReminderSettings.Object,
-                new Mock<IAuditActorProvider>().Object, new Mock<ITenantScope>().Object,
+                new Mock<IClinicRepository>().Object, new Mock<IAuditActorProvider>().Object, new Mock<ITenantScope>().Object,
                 ClinicManagement.UnitTests.Common.TestFence.None,
                 NullLogger<NotificationJob>.Instance);
         }
@@ -275,7 +275,7 @@ public class NotificationJobMessagingTests
     }
 
     [Fact]
-    public async Task An_Sms_Send_Counts_Nothing() // [AC-4.6]
+    public async Task An_Sms_Send_Counts_One_Message() // [sms-rappels-tunisie-sms, reversing AC-4.6]
     {
         var row = new Notification(
             Guid.NewGuid(), NotificationType.SMS, "Rappel", "Rappel : Jean.", DateTime.UtcNow.AddMinutes(-1),
@@ -287,8 +287,8 @@ public class NotificationJobMessagingTests
         await harness.Job.ProcessPendingNotifications();
 
         Assert.Equal(NotificationStatus.Sent, row.Status);
-        // The forfait pays for WhatsApp and nothing else.
-        Assert.Equal(5, harness.Month!.ConsumedMessages);
+        // The vendor's SMS account is paid out of the same forfait: one SMS, one message.
+        Assert.Equal(6, harness.Month!.ConsumedMessages);
     }
 
     /// <summary>
@@ -381,6 +381,52 @@ public class NotificationJobMessagingTests
         Assert.Equal(0, harness.Sender.Calls);
         Assert.Equal(NotificationStatus.Blocked, row.Status);
         Assert.Equal(OutboxBlockReason.MessagingAllowanceMissing, row.BlockedReason);
+    }
+
+    // [owner 2026-11-30] Unused messages roll over: the row the first send creates carries last month's leftover.
+    [Fact]
+    public async Task The_First_Send_Of_A_Month_Carries_What_Last_Month_Left()
+    {
+        var row = WhatsAppReminder();
+        var standing = MessagingAllowanceEntry.Create(
+            ClinicId, MessagingAllowanceKind.Standing, 200, ThisMonth, DateTime.UtcNow.AddMonths(-2));
+        var lastMonth = ClinicMessagingMonth.For(
+            ClinicId, ClinicClock.PrecedingMonthKeys(ThisMonth, 1)[0], 200, DateTime.UtcNow.AddMonths(-1),
+            carriedInMessages: 0);
+        for (var i = 0; i < 30; i++)
+        {
+            lastMonth.RecordSend(DateTime.UtcNow);
+        }
+
+        var harness = new Harness(due: new[] { row }, month: null, ledger: new[] { standing });
+        harness.Allowances
+            .Setup(r => r.GetMonthBeforeAsync(ClinicId, ThisMonth, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lastMonth);
+
+        await harness.Job.ProcessPendingNotifications();
+
+        Assert.Equal(170, Assert.Single(harness.Created).CarriedInMessages);
+        Assert.Equal(NotificationStatus.Sent, row.Status);
+    }
+
+    // [owner 2026-11-30] A cabinet whose forfait is spent still sends while it has carried messages left.
+    [Fact]
+    public async Task Carried_Messages_Keep_Sending_After_The_Forfait_Is_Spent()
+    {
+        var row = WhatsAppReminder();
+        var month = ClinicMessagingMonth.For(ClinicId, ThisMonth, 200, DateTime.UtcNow, carriedInMessages: 50);
+        for (var i = 0; i < 200; i++)
+        {
+            month.RecordSend(DateTime.UtcNow);
+        }
+
+        var harness = new Harness(due: new[] { row }, month: month);
+
+        await harness.Job.ProcessPendingNotifications();
+
+        Assert.Equal(1, harness.Sender.Calls);
+        Assert.Equal(NotificationStatus.Sent, row.Status);
+        Assert.Equal(201, harness.Month!.ConsumedMessages);
     }
 
     // ---- FR-4: holding, and the pre-send property ------------------------------------------------

@@ -401,6 +401,11 @@ documents, nullable-patient appointments, and the multi-tenant clinic/user/docto
   Verified end to end at Part 5 against a throwaway database rehearsing the whole batch: `verify-schema` went
   **6 DRIFT → 0**, the diff naming only the three indexes, two FKs and the `(18,3)` amount, and the three new
   checks moving « not applicable » → green over two real cabinets.
+- **`20261130093306_AddRemindersOptionAndCarryOver`** — `ClinicSubscriptions.RemindersIncluded` (+ who/when) and
+  `ClinicMessagingMonths.CarriedInMessages` (nullable: null = before roll-over). Data: a standing 0 this month for each
+  cabinet still on a system-provisioned figure, the option ON where the vendor recorded the figure, the current month's
+  rows start the chain at 0. `Down()` cancels its entries, never deletes. (`LowerDefaultMessagingAllowance`, 200 → 100,
+  was deleted before shipping — see `features/sms-rappels-tunisie-sms/notes.md`.)
 
 ## Repositories (`Repositories/`)
 Concrete EF Core impls of Domain repo interfaces. Pattern: ctor-inject `ApplicationDbContext`; `GetById*` uses
@@ -543,7 +548,10 @@ no consent flag and no audit of which patient was sent.
   `ProbeTimeoutSeconds` (3), `ProbeCacheSeconds` (5).
 
 ### Reminders — SMS/WhatsApp + recall (live outbound)
-- **`IReminderChannelSender`** + `HttpSmsSender` (config-driven HTTP gateway, alphanumeric sender id) and
+- **`IReminderChannelSender`** + `TunisieSmsSender` (Tunisie SMS; it **replaced** the generic `HttpSmsSender` — one
+  sender per channel, and the provider answers 200 with its verdict in the body, so `ClassifySuccess` reads it and
+  `SmsProviderBreaker` pauses the sends on « no credit / sender not approved »; request shape provisional until the
+  provider's API document, see `features/sms-rappels-tunisie-sms/notes.md`) and
   `WhatsAppSender` (WhatsApp Business Graph API, pre-approved utility template — never free-text) over a shared
   **`HttpReminderChannelSender`** base (15s-bounded JSON POST → `Sent`/`TransientFailure`/`NotConfigured`).
   ⚠️ **The gateway's response body never reaches the result** — it used to, truncated to 200 bytes, and that string
@@ -556,6 +564,11 @@ no consent flag and no audit of which patient was sent.
   **post-commit** from the appointment handlers (swallow-and-log; never fails the core op). Also
   `ScheduleRecallAsync` (patient recall nudge — `Notification` with null appointmentId, distinct subject). French
   wording, Tunisia-local time formatting, per-clinic message template placeholders (`{patient}/{date}/{clinic}`).
+  `ResyncUpcomingForClinicAsync` re-enqueues every future visit after « Activer » or a cabinet's on/off / send-time
+  save, and **skips a visit already reminded** (else a changed send time is a second SMS). **No « send now »
+  catch-up** (owner, 2026-11-30): a visit already inside its last tier gets no SMS — `ReminderSchedule`.
+- **WhatsApp is not offered for now** — `RemindersConfig.WhatsAppOffered` (`Reminders:WhatsApp:Offered`, false unless
+  set) via `IVendorMessagingAvailability.OffersWhatsApp`; `ReminderSettingsProvider` drops the channel when off.
 - **`ReminderSettingsProvider`** (`IReminderSettingsProvider`, scoped) — resolves effective per-clinic settings
   (`ClinicReminderSettings` override ?? per-install `RemindersConfig`): channel toggles (`bool?` = inherit),
   identity, endpoint URLs, lead-time tiers, wording. Secrets decrypted in-process; a broken/rotated key ⇒
@@ -642,7 +655,7 @@ no consent flag and no audit of which patient was sent.
 - **The write lease (PC side, D13/D14)** — `Relay/RelayLease.cs`. **`RelayLease`** (singleton) owns the last ack
   received and whether this PC **holds the cabinet's saves**, in memory under one lock and in **`.local/relay-lease.json`**
   — ⚠️ never in `relay-state.json`, which the copy loop rewrites from its tick-start copy, so a takeover or a pulse
-  saved there mid-tick would be put back. ⚠️ An unreadable lease file reads as **holding** (since 1970) — and when the cloud answers `StaleCut` (that cut was already taken back) an EMPTY one is let go (`RelayHandback.DropStaleCutAsync`); 2026-11-16 one froze a copy 13 days, see `features/clinic-pc-copy/investigation-2026-11-29.md`. Every heartbeat goes
+  saved there mid-tick would be put back. ⚠️ An unreadable lease file reads as **holding** (since 1970) — and when the cloud answers `StaleCut` (that cut was already taken back) the PC lets it go (`RelayHandback.LetGoStaleCutAsync`): a person's saves in it are first listed « À reprendre » on the cloud (`ListOverruledCutCommand` accepts a stale cut, `ClinicRelay.IsStaleCut`, keyed on the day its saves began) and the copy re-seeds; the agenda job's writes are not saves. Before any let-go a whole copy is written to `.local/dropped-cuts` (`RelayDroppedCuts`, newest 5, erased with the copy); kept, the reason rides the heartbeat as `LastError`; 2026-11-16 one froze a copy 13 days, see `features/clinic-pc-copy/investigation-2026-11-29.md`. Every heartbeat goes
   through `RelayLease.ExchangeAsync` (one at a time, 15 s bound): an ack is timed on the monotonic clock, an exchange
   that brought none sets « asked and not answered ». **`RelayLeaseKeeper`** takes over when the copy is sound, the last
   ack said « armé », the cloud was asked and did not answer, 90 s passed (`ClinicWriteLease.SinceLastAckReceived`:
@@ -972,7 +985,7 @@ ubuntu runner, where `Harden` itself short-circuits.
   mode-resolved dir (Local → `.local/dataprotection-keys`, DPAPI machine-scoped on Windows; Cloud →
   `DataProtection:KeyRingPath` if set, else framework default) + `IReminderSecretProtector` (**Singleton**).
 - **Reminders** — `IReminderSettingsProvider`, `IReminderScheduler` (scoped); `IReminderChannelSender` ×2
-  (`HttpSmsSender`, `WhatsAppSender`, scoped); `IWhatsAppOnboardingService` (scoped).
+  (`TunisieSmsSender`, `WhatsAppSender`, scoped) + `SmsProviderBreaker` (singleton); `IWhatsAppOnboardingService` (scoped).
   `ITtnClient` ×2 (Sandbox + Http) scoped; `IQrCodeGenerator` + **`ITtnSecretProtector`** Singleton.
 - `IGoogleCalendarService`, `IGoogleCalendarSyncService`, `IPdfGenerationService`, `IClinicCatalogSeeder`,
   `IBackupService` — all scoped.

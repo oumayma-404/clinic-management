@@ -53,6 +53,7 @@ public enum MessagingReportBucket
 /// visible here as well as in <c>verify-schema</c>'s <c>monthly-allowance-matches-ledger</c> — this verb is the one a
 /// vendor runs by hand when a cabinet complains, and « the two disagree » is the answer that explains everything else.
 /// </param>
+/// <param name="CarriedIn">What last month left over (unused messages roll over), or null where nothing is measured.</param>
 public sealed record MessagingReportLine(
     Guid ClinicId,
     string ClinicName,
@@ -63,7 +64,8 @@ public sealed record MessagingReportLine(
     int? Remaining,
     int? StandingAllowance,
     string SenderStateLabel,
-    string? TemplateCategory);
+    string? TemplateCategory,
+    int? CarriedIn = null);
 
 /// <summary>
 /// The deployment's cabinets grouped by what the vendor would act on, for one Tunisian month (AC-8.6, AC-9.4).
@@ -244,7 +246,8 @@ public class MessagingReportService
             Remaining: row.Month?.RemainingMessages,
             StandingAllowance: standing,
             SenderStateLabel: MessagingSender.Label(senderState),
-            TemplateCategory: settings?.WhatsAppTemplateCategory);
+            TemplateCategory: settings?.WhatsAppTemplateCategory,
+            CarriedIn: row.Month is null ? null : row.Month.CarriedInMessages ?? 0);
     }
 
     /// <summary>

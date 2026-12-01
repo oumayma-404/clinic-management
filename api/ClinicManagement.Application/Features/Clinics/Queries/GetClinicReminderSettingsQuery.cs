@@ -1,3 +1,4 @@
+using ClinicManagement.Application.Features.Messaging;
 using ClinicManagement.Application.Common;
 using MediatR;
 using ClinicManagement.Application.Common.Exceptions;
@@ -25,14 +26,17 @@ public class GetClinicReminderSettingsQueryHandler
     private readonly IClinicContext _clinicContext;
     private readonly IReminderSettingsProvider _settingsProvider;
     private readonly IVendorMessagingAvailability _vendorMessaging;
+    private readonly IClinicRepository _clinics;
 
     public GetClinicReminderSettingsQueryHandler(
         IClinicReminderSettingsRepository settingsRepository,
         IUserRepository userRepository,
         IClinicContext clinicContext,
         IReminderSettingsProvider settingsProvider,
-        IVendorMessagingAvailability vendorMessaging)
+        IVendorMessagingAvailability vendorMessaging,
+        IClinicRepository clinics)
     {
+        _clinics = clinics;
         _settingsRepository = settingsRepository;
         _userRepository = userRepository;
         _clinicContext = clinicContext;
@@ -68,8 +72,11 @@ public class GetClinicReminderSettingsQueryHandler
             // secrets decrypted) — so a channel toggled on but missing a URL/secret reads not_configured even
             // when a WhatsApp OAuth "connection" exists.
             var resolved = await _settingsProvider.ResolveAsync(user.ClinicId, cancellationToken);
-            var dto = settings.ToDto(_vendorMessaging.SellsVendorMessaging) with
+            var clinic = await _clinics.GetByIdAsync(user.ClinicId, cancellationToken);
+            var dto = settings.ToDto(_vendorMessaging.SellsVendorMessaging, _vendorMessaging.OffersWhatsApp) with
             {
+                // The sheet prefills the SMS name with it, and saves « use the cabinet's own » when it is unchanged.
+                ClinicName = ReminderText.OwnClinicName(clinic?.Name),
                 SmsEffectiveStatus = resolved.SmsConfigured
                     ? ReminderEffectiveStatus.Configured
                     : ReminderEffectiveStatus.NotConfigured,
@@ -79,6 +86,7 @@ public class GetClinicReminderSettingsQueryHandler
                 EmailEffectiveStatus = resolved.EmailConfigured
                     ? ReminderEffectiveStatus.Configured
                     : ReminderEffectiveStatus.NotConfigured,
+                RemindersIncluded = _vendorMessaging.SellsVendorMessaging ? !resolved.NotIncludedByVendor : null,
             };
 
             return Result<ReminderSettingsDto>.Success(dto);

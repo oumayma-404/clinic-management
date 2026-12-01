@@ -274,6 +274,7 @@ public static class Extensions
                     ConnectCallback = PublicEgressGuard.ConnectCallback(
                         provider.GetRequiredService<IOutboundEndpointPolicy>().AllowsPrivateNetworkEndpoints),
                 }));
+        services.AddTunisieSmsClient();
 
         // Connectivity probe (offline UX on a clinic's own box). Registered unconditionally — harmless where
         // the capability is off (the ConnectivityController 404s there and the frontend reads that as
@@ -492,7 +493,9 @@ public static class Extensions
         services.AddSingleton<IVendorMessagingAvailability, VendorMessagingAvailability>();
         services.AddSingleton<IMessagingAllowancePolicy, MessagingAllowancePolicy>();
         services.AddScoped<IReminderScheduler, ReminderScheduler>();
-        services.AddScoped<IReminderChannelSender, HttpSmsSender>();
+        // One sender per channel: NotificationJob keys them by channel, so a second SMS sender throws at construction.
+        services.AddSingleton<SmsProviderBreaker>();
+        services.AddScoped<IReminderChannelSender, TunisieSmsSender>();
         services.AddScoped<IReminderChannelSender, WhatsAppSender>();
 
         // OS push (mobile-native-shells Part 6).

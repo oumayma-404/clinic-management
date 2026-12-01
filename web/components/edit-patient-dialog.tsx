@@ -2375,7 +2375,7 @@ export function EditPatientDialog({ open, onOpenChange, patient, onSuccess, focu
                     used to enrol the patient into SMS/WhatsApp with no way out; the answer is taken while somebody
                     is actually speaking to the patient, and a separate screen would be a control nobody opens. */}
                 <div className="space-y-2">
-                  <Label htmlFor="reminderConsent">Rappels automatiques (SMS / WhatsApp)</Label>
+                  <Label htmlFor="reminderConsent">Rappels automatiques</Label>
                   <Select
                     value={reminderConsent}
                     onValueChange={(v) => setReminderConsent(v as ReminderConsent)}

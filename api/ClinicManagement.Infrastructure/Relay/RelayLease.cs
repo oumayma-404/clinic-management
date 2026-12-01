@@ -187,6 +187,9 @@ public sealed class RelayLease
         _state = Load(_path);
     }
 
+    /// <summary>The PC's <c>.local</c> folder, where this lease file lives (and <see cref="RelayDroppedCuts"/> beside it).</summary>
+    public string LocalDir => Path.GetDirectoryName(_path)!;
+
     public RelayLeaseState Current
     {
         get

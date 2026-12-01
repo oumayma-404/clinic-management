@@ -4,6 +4,9 @@ using Microsoft.Extensions.Logging;
 
 namespace ClinicManagement.Infrastructure.Relay;
 
+/// <summary>What became of a cut the cloud already took back: let go (<see cref="LetGo"/>), or kept — with the state to carry on with.</summary>
+public sealed record RelayStaleCutStep(bool LetGo, RelayFollowerState State);
+
 /// <summary>
 /// The PC de secours hands the cut back (<c>clinic-pc-copy</c> D18, US-5, AC-5.1 → AC-5.9), one step per copy tick while
 /// it holds the cabinet's saves.
@@ -163,14 +166,17 @@ public sealed class RelayHandback
     /// <summary>
     /// The cloud answered that the cut this PC holds was already taken back. Measured 2026-11-16: an unreadable lease file
     /// reads as « holding since 1970 », a claim the cloud never fences for and refuses to take back (« not holding »), so
-    /// the PC retried for ever and copied nothing for 13 days. Saves are refused while the cut is read; with no work in it
-    /// the cut is let go and the copy resumes, with work it is kept for a human. True when it was let go.
+    /// the PC retried for ever and copied nothing for 13 days. Saves are refused while the cut is read. With no person's
+    /// save in it the cut is let go; with some, they are listed « À reprendre » on the cloud first (as after « Reprendre
+    /// la main »), then the cut is let go and the copy starts afresh. Kept — with the reason on the next heartbeat — while
+    /// that cannot be done.
     /// </summary>
-    public async Task<bool> DropStaleCutAsync(RelayFollowerState state, RelayLocalSide local, CancellationToken cancellationToken)
+    public async Task<RelayStaleCutStep> LetGoStaleCutAsync(
+        RelayFollowerState state, bool updateNeeded, RelayLocalSide local, CancellationToken cancellationToken)
     {
         if (local.Handback is null || _lease.IsHandingBack || (_retryAfter is { } after && _monotonic() < after))
         {
-            return false;
+            return new RelayStaleCutStep(false, state);
         }
 
         var id = _lease.BeginHandback();
@@ -178,29 +184,87 @@ public sealed class RelayHandback
         {
             var cut = await local.Handback.ReadCutAsync(
                 _clinicId, id, state.AppliedSeq, _lease.HoldingSinceUtc ?? DateTime.UtcNow, cancellationToken);
-            if (cut.Changes.Count > 0)
+            // Only a person's saves count. While it believes it holds, the PC runs the agenda job every minute (« En
+            // cours », « Séance passée »): 13 days of those kept Dr Hamdane's cut « not empty » (2026-11-30). The cloud's
+            // own job does the same writes, and the copy corrects whatever they left here.
+            var saves = cut.Changes.Where(c => !c.Automatic).ToList();
+            if (saves.Count > 0)
             {
-                _logger.LogWarning("PC de secours: the cloud already took back the cut this PC holds, yet it holds {Count} "
-                                   + "saves; they are kept.", cut.Changes.Count);
-                _lease.AbortHandback();
-                _retryAfter = _monotonic() + RetryAfterFailure;
-                return false;
+                // Listing is build-gated like every copy call: under another cloud build the update goes first.
+                var listed = updateNeeded ? RelayCallStatus.Refused : await ListSavesAsync(local, PeopleOnly(cut, saves), cancellationToken);
+                if (listed != RelayCallStatus.Ok)
+                {
+                    var why = KeptReason(saves, updateNeeded ? "en attente de la mise à jour du PC" : $"envoi refusé ({listed})");
+                    _logger.LogWarning("PC de secours: the cloud already took back the cut this PC holds; its {Count} save(s) by a "
+                                       + "person ({Tables}) could not be listed « À reprendre » ({Status}) and are kept.",
+                        saves.Count, Tables(saves), updateNeeded ? "update first" : listed);
+                    _lease.AbortHandback();
+                    _retryAfter = _monotonic() + RetryAfterFailure;
+                    return new RelayStaleCutStep(false, state with { LastError = why });
+                }
             }
 
+            // The safety net: never let go without a whole copy on disk. Throws when it cannot be written and read back,
+            // and the cut is kept (a listing already made is not repeated: the cloud lists a cut once).
+            var kept = RelayDroppedCuts.Keep(_lease.LocalDir, cut, DateTime.UtcNow);
             await local.Handback.ForgetCutAsync(_clinicId, cancellationToken);
             _lease.DropStaleCut(id);
             _retryAfter = null;
-            _logger.LogWarning("PC de secours: the cut this PC held was already back in the cloud and held no work; the copy resumes.");
-            return true;
+            if (saves.Count == 0)
+            {
+                _logger.LogWarning("PC de secours: the cut this PC held was already back in the cloud and held no work; the copy "
+                                   + "resumes. {Count} change(s) let go, a copy is kept at {Path}.", cut.Changes.Count, kept);
+                return new RelayStaleCutStep(true, state.LastError is null ? state : state with { LastError = null });
+            }
+
+            _logger.LogWarning("PC de secours: the cut this PC held was already back in the cloud; its {Count} save(s) by a "
+                               + "person ({Tables}) are listed « À reprendre » there and the copy starts afresh. A copy is kept "
+                               + "at {Path}.", saves.Count, Tables(saves), kept);
+            return new RelayStaleCutStep(true, state with { ReseedNeeded = true, LastError = null });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "PC de secours: reading a cut the cloud already took back failed.");
+            _logger.LogError(ex, "PC de secours: reading, listing or keeping a copy of a cut the cloud already took back failed; it is kept.");
             _lease.AbortHandback();
             _retryAfter = _monotonic() + RetryAfterFailure;
-            return false;
+            var message = ex.Message.Length > 160 ? ex.Message[..160] : ex.Message;
+            return new RelayStaleCutStep(false,
+                state with { LastError = $"Coupure déjà reprise par le cloud, gardée sur ce PC : {ex.GetType().Name} — {message}" });
         }
     }
+
+    private async Task<RelayCallStatus> ListSavesAsync(RelayLocalSide local, RelayHandbackRequest saves, CancellationToken cancellationToken)
+    {
+        var files = await SendFilesAsync(local, saves, cancellationToken);
+        return files == RelayCallStatus.Ok ? (await _cloud.ListOverruledCutAsync(saves, cancellationToken)).Status : files;
+    }
+
+    /// <summary>
+    /// What of a stale cut goes « À reprendre »: the rows a person's save touched — a fiche and its acts each carry their
+    /// own change — and who wrote them. The agenda job's writes stay out: the cloud's own job made the same ones.
+    /// </summary>
+    public static RelayHandbackRequest PeopleOnly(RelayHandbackRequest cut, IReadOnlyList<RelayHandbackChange> saves)
+    {
+        var keys = saves.Select(c => new Application.Common.Interfaces.RelayRowKey(c.Table, c.Key)).ToHashSet();
+        return cut with
+        {
+            Changes = saves,
+            Rows = cut.Rows.Where(r => keys.Contains(new(r.Table, r.Key))).ToList(),
+            Journal = cut.Journal.Where(e => keys.Contains(new(e.EntityType, e.EntityId))).ToList(),
+            SignIns = Array.Empty<RelaySignInTrace>(),
+            RecoveryCodesUsed = Array.Empty<RelayRecoveryCodeUse>(),
+        };
+    }
+
+    private static string Tables(IEnumerable<RelayHandbackChange> saves) =>
+        string.Join(", ", saves.GroupBy(c => c.Table, StringComparer.Ordinal)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Take(6).Select(g => $"{g.Key} ×{g.Count()}"));
+
+    /// <summary>The kept cut's reason, sent on the heartbeat (<c>ClinicRelays.LastError</c>) so it is read from the cloud.</summary>
+    private static string KeptReason(IReadOnlyCollection<RelayHandbackChange> saves, string cause) =>
+        $"Coupure déjà reprise par le cloud, gardée sur ce PC : {saves.Count} enregistrement(s) faits ici ({Tables(saves)}) "
+        + $"— « À reprendre » : {cause}.";
 
     /// <summary>
     /// US-7 / AC-7.3: this PC's cut was overruled by « Reprendre la main ». Its work is sent to be listed « À reprendre »

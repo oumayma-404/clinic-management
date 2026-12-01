@@ -285,12 +285,21 @@ public sealed class RelayFollower
 
         _handback.Answered();
 
-        // A cut the cloud already took back (an unreadable lease file reads as « holding since 1970 »): with no work in it
-        // the PC lets it go and copies again from the next tick — the cloud would refuse its return for ever.
-        if (call.Value!.StaleCut && await _handback.DropStaleCutAsync(state, local, cancellationToken))
+        // A cut the cloud already took back (an unreadable lease file reads as « holding since 1970 »): the cloud would refuse
+        // its return for ever, so the PC lets it go — a person's saves listed « À reprendre » first — and copies again.
+        if (call.Value!.StaleCut)
         {
-            ForgetReturnOnceReleased(await HeartbeatAsync(Report(state), cancellationToken));
-            return state;
+            var stale = await _handback.LetGoStaleCutAsync(state, call.Value.UpdateNeeded, local, cancellationToken);
+            if (!ReferenceEquals(stale.State, state))
+            {
+                state = Save(stale.State);
+            }
+
+            if (stale.LetGo)
+            {
+                ForgetReturnOnceReleased(await HeartbeatAsync(Report(state), cancellationToken));
+                return state;
+            }
         }
 
         // AC-9.4 / EC-21: the cloud came back from a backup older than this copy. What it lost before the cut goes back

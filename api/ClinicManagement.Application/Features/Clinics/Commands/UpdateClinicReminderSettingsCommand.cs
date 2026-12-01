@@ -25,31 +25,37 @@ public class UpdateClinicReminderSettingsCommandHandler
 {
     private readonly IClinicReminderSettingsRepository _settingsRepository;
     private readonly IUserRepository _userRepository;
+    private readonly IClinicRepository _clinicRepository;
     private readonly IClinicContext _clinicContext;
     private readonly IReminderSecretProtector _secretProtector;
     private readonly IReminderSettingsProvider _settingsProvider;
     private readonly IOutboundEndpointPolicy _endpointPolicy;
     private readonly IVendorMessagingAvailability _vendorMessaging;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IReminderScheduler _reminderScheduler;
 
     public UpdateClinicReminderSettingsCommandHandler(
         IClinicReminderSettingsRepository settingsRepository,
         IUserRepository userRepository,
+        IClinicRepository clinicRepository,
         IClinicContext clinicContext,
         IReminderSecretProtector secretProtector,
         IReminderSettingsProvider settingsProvider,
         IOutboundEndpointPolicy endpointPolicy,
         IVendorMessagingAvailability vendorMessaging,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IReminderScheduler reminderScheduler)
     {
         _settingsRepository = settingsRepository;
         _userRepository = userRepository;
+        _clinicRepository = clinicRepository;
         _clinicContext = clinicContext;
         _secretProtector = secretProtector;
         _settingsProvider = settingsProvider;
         _endpointPolicy = endpointPolicy;
         _vendorMessaging = vendorMessaging;
         _unitOfWork = unitOfWork;
+        _reminderScheduler = reminderScheduler;
     }
 
     public async Task<Result<ReminderSettingsDto>> Handle(
@@ -80,6 +86,10 @@ public class UpdateClinicReminderSettingsCommandHandler
             var isNew = settings == null;
             settings ??= new ClinicReminderSettings(user.ClinicId);
 
+            // What decides which visits get a reminder and when — compared after the save to know whether the visits
+            // already in the agenda must be brought in line (a channel turned on, a send time added or removed).
+            var schedulingBefore = (settings.SmsEnabled, settings.WhatsAppEnabled, settings.LeadTimeHours);
+
             // AC-1.7 — where the vendor provisions WhatsApp, its identity is not something a cabinet types. The
             // fields are absent from the screen; this is what makes their absence a rule rather than a layout choice.
             var vendorManagesWhatsApp = _vendorMessaging.SellsVendorMessaging;
@@ -102,6 +112,41 @@ public class UpdateClinicReminderSettingsCommandHandler
             var whatsAppTemplateLanguage =
                 vendorManagesWhatsApp ? settings.WhatsAppTemplateLanguage : input.WhatsAppTemplateLanguage;
 
+            // The SMS twin: where the vendor sells messaging the gateway is its own account (sender, key, URL), and
+            // the cabinet only switches the channel on. Refused rather than ignored, and the stored values are kept
+            // for the reason the WhatsApp ones are — the screen posts nulls for fields it no longer renders.
+            var vendorManagesSms = _vendorMessaging.SellsVendorMessaging;
+            if (vendorManagesSms && ClaimsAnSmsCredential(input))
+            {
+                return Result<ReminderSettingsDto>.Failure(MessagingRefusals.ManualSms, MessagingRefusals.ManualSmsCode);
+            }
+
+            var smsSenderId = vendorManagesSms ? settings.SmsSenderId : input.SmsSenderId;
+            var smsApiUrl = vendorManagesSms ? settings.SmsApiUrl : input.SmsApiUrl;
+
+            // Checked at save so the renderer, at send, only ever shortens a name or an act — never the doctor's text.
+            var clinic = await _clinicRepository.GetByIdAsync(user.ClinicId, cancellationToken);
+
+            // The name the reminder will state once this save lands — the template is judged against IT, since a
+            // longer name leaves less room. Null in the request means « unchanged »; blank means « the cabinet's own ».
+            var smsClinicName = input.SmsClinicName is null
+                ? settings.SmsClinicName
+                : string.IsNullOrWhiteSpace(input.SmsClinicName) ? null : input.SmsClinicName.Trim();
+            if (smsClinicName is { Length: > ClinicReminderSettings.SmsClinicNameMaxLength })
+            {
+                return Result<ReminderSettingsDto>.Failure(
+                    $"Le nom du cabinet dans le SMS ne peut pas dépasser {ClinicReminderSettings.SmsClinicNameMaxLength} caractères.",
+                    ReminderTemplateRules.ClinicNameTooLongCode);
+            }
+
+            var refusal = ReminderTemplateRules.CheckLeadTimes(input.LeadTimeHours)
+                ?? ReminderTemplateRules.CheckTemplate(
+                    input.MessageTemplateBody, smsClinicName ?? clinic?.Name ?? string.Empty);
+            if (refusal is not null)
+            {
+                return Result<ReminderSettingsDto>.Failure(refusal.Sentence, refusal.Code);
+            }
+
             // The three endpoint fields are the ones a tenant can aim anywhere, so the domain refuses a
             // non-public target. Caught here rather than left to the exception middleware: this is a typo in a
             // settings form, and it must come back as the French 400 the screen renders — not a generic 500.
@@ -111,15 +156,20 @@ public class UpdateClinicReminderSettingsCommandHandler
                 settings.ApplyNonSecretSettings(
                     input.SmsEnabled,
                     input.WhatsAppEnabled,
-                    input.SmsSenderId,
+                    smsSenderId,
                     whatsAppPhoneNumberId,
                     whatsAppTemplateName,
                     whatsAppTemplateLanguage,
-                    input.SmsApiUrl,
+                    smsApiUrl,
                     whatsAppApiUrl,
                     input.LeadTimeHours,
                     input.MessageTemplateBody,
                     allowPrivate);
+
+                if (input.SmsClinicName is not null)
+                {
+                    settings.SetSmsClinicName(input.SmsClinicName);
+                }
 
                 settings.ApplySmtpSettings(
                     input.SmtpHost,
@@ -168,8 +218,17 @@ public class UpdateClinicReminderSettingsCommandHandler
             // Return the freshly-resolved effective status too, so the UI can immediately show whether the
             // channel is now actually sendable (AC-2) without a second round-trip.
             var resolved = await _settingsProvider.ResolveAsync(user.ClinicId, cancellationToken);
-            var dto = settings.ToDto(vendorManagesWhatsApp) with
+
+            // Reminders are enqueued when a visit is booked or edited, so a cabinet resuming its own pause or changing
+            // its send times would otherwise leave every visit already booked without an SMS, or on the old times.
+            // Post-commit and best-effort, like the appointment commands' own scheduling.
+            if ((settings.SmsEnabled, settings.WhatsAppEnabled, settings.LeadTimeHours) != schedulingBefore)
             {
+                await _reminderScheduler.ResyncUpcomingForClinicAsync(user.ClinicId, cancellationToken);
+            }
+            var dto = settings.ToDto(_vendorMessaging.SellsVendorMessaging, _vendorMessaging.OffersWhatsApp) with
+            {
+                ClinicName = ReminderText.OwnClinicName(clinic?.Name),
                 SmsEffectiveStatus = resolved.SmsConfigured
                     ? ReminderEffectiveStatus.Configured
                     : ReminderEffectiveStatus.NotConfigured,
@@ -179,6 +238,7 @@ public class UpdateClinicReminderSettingsCommandHandler
                 EmailEffectiveStatus = resolved.EmailConfigured
                     ? ReminderEffectiveStatus.Configured
                     : ReminderEffectiveStatus.NotConfigured,
+                RemindersIncluded = _vendorMessaging.SellsVendorMessaging ? !resolved.NotIncludedByVendor : null,
             };
 
             return Result<ReminderSettingsDto>.Success(dto);
@@ -194,6 +254,11 @@ public class UpdateClinicReminderSettingsCommandHandler
     /// <c>ReminderSettingsProvider.ClaimsItsOwnWhatsApp</c> reads, deliberately: what AC-1.7 refuses is exactly what
     /// would make the cabinet own its own channel.
     /// </summary>
+    private static bool ClaimsAnSmsCredential(UpdateReminderSettingsRequest input) =>
+        !string.IsNullOrWhiteSpace(input.SmsApiUrl)
+        || !string.IsNullOrWhiteSpace(input.SmsSenderId)
+        || !string.IsNullOrWhiteSpace(input.SmsApiKey);
+
     private static bool ClaimsAWhatsAppCredential(UpdateReminderSettingsRequest input) =>
         !string.IsNullOrWhiteSpace(input.WhatsAppApiUrl)
         || !string.IsNullOrWhiteSpace(input.WhatsAppPhoneNumberId)

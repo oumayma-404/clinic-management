@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Rappels — option A, téléphone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:oklch(0.485 0.101 234)}a:hover{color:oklch(0.40 0.10 234)}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; font-family: Geist, system-ui, sans-serif; color: oklch(0.205 0.020 236); background: oklch(0.977 0.011 230); overflow: hidden">
+  <header style="height: 56px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid oklch(0.91 0.013 230); background: oklch(0.985 0.006 230)">
+    <div style="flex: 1; height: 36px; border-radius: 999px; background: oklch(0.948 0.031 230); display: flex; align-items: center; padding: 0 14px; font-size: 14px; color: oklch(0.50 0.021 234)">Rechercher…</div>
+    <span style="width: 32px; height: 32px; border-radius: 999px; background: oklch(0.485 0.101 234); color: white; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center">SB</span>
+  </header>
+
+  <main style="flex: 1; min-height: 0; padding: 16px; display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; overflow: hidden">
+    <div>
+      <div style="font-family: 'Geist Mono', monospace; font-size: 11px; letter-spacing: 0.1em; color: oklch(0.47 0.11 155)">● GESTION</div>
+      <h1 style="margin: 4px 0 0; font-size: 26px; font-weight: 600">Rappels</h1>
+    </div>
+
+    <!-- The band, stacked: three short rows, one card. « Modifier » opens the editor as a full-screen sheet. -->
+    <section aria-label="Votre rappel" style="background: white; border: 1px solid oklch(0.91 0.013 230); border-radius: 14px; overflow: hidden">
+      <div style="display: flex; align-items: center; gap: 8px; padding: 12px 14px">
+        <span style="width: 8px; height: 8px; border-radius: 999px; background: oklch(0.52 0.12 155)"></span>
+        <span style="font-size: 15px; font-weight: 600">Activés</span>
+        <span style="font-size: 13px; color: oklch(0.50 0.021 234)">· la veille</span>
+        <a href="#" style="margin-left: auto; font-size: 14px; font-weight: 500; min-height: 44px; display: flex; align-items: center">Modifier</a>
+      </div>
+      <div style="padding: 0 14px 12px">
+        <div style="background: oklch(0.955 0.012 230); border-radius: 14px 14px 14px 4px; padding: 8px 12px; font-size: 13px; line-height: 1.4">Rappel : Nadia Jelassi, vous avez un rendez-vous le 05/12/2026 à 14:00 chez Cabinet Dr Sellami.</div>
+      </div>
+      <div style="padding: 10px 14px 12px; border-top: 1px solid oklch(0.93 0.012 230)">
+        <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: oklch(0.50 0.021 234)"><span><strong style="font-size: 17px; color: oklch(0.45 0.12 155)">412</strong> restants sur 590</span><span style="font-family: 'Geist Mono', monospace; font-size: 11px">→ 01/01</span></div>
+        <div aria-hidden="true" style="margin-top: 6px; height: 6px; border-radius: 999px; background: oklch(0.94 0.01 230); overflow: hidden"><span style="display: block; width: 30%; height: 100%; background: oklch(0.52 0.12 155)"></span></div>
+      </div>
+    </section>
+
+    <!-- Status filter: a horizontal scroller of chips, the active one always visible. -->
+    <div style="display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px">
+      <button type="button" aria-pressed="true" style="flex: none; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid oklch(0.485 0.101 234); background: oklch(0.948 0.031 230); font: inherit; font-size: 13px; font-weight: 600">Tous · 48</button>
+      <button type="button" style="flex: none; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid oklch(0.91 0.013 230); background: white; font: inherit; font-size: 13px">41 envoyés</button>
+      <button type="button" style="flex: none; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid oklch(0.91 0.013 230); background: white; font: inherit; font-size: 13px">5 en attente</button>
+      <button type="button" style="flex: none; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid oklch(0.91 0.013 230); background: white; font: inherit; font-size: 13px">2 échecs</button>
+    </div>
+
+    <!-- Each message is a card: patient → statut → rendez-vous, the reason under a failure. -->
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <div style="background: white; border: 1px solid oklch(0.91 0.013 230); border-radius: 12px; padding: 12px 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 15px; font-weight: 600">Nadia Jelassi</span><span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: oklch(0.948 0.031 230); color: oklch(0.42 0.11 234)">En attente</span></div>
+        <div style="margin-top: 4px; font-size: 13px; color: oklch(0.50 0.021 234)">RDV 05/12 · 14:00 · envoi le 04/12 à 14:00</div>
+      </div>
+      <div style="background: white; border: 1px solid oklch(0.91 0.013 230); border-radius: 12px; padding: 12px 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 15px; font-weight: 600">Amira Trabelsi</span><span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: oklch(0.955 0.035 155); color: oklch(0.42 0.11 155)">Envoyé</span></div>
+        <div style="margin-top: 4px; font-size: 13px; color: oklch(0.50 0.021 234)">RDV 02/12 · 09:00 · envoyé le 01/12 à 09:00</div>
+      </div>
+      <div style="background: white; border: 1px solid oklch(0.91 0.013 230); border-radius: 12px; padding: 12px 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 15px; font-weight: 600">Youssef Gharbi</span><span style="font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; background: oklch(0.96 0.03 25); color: oklch(0.50 0.17 25)">Échec</span></div>
+        <div style="margin-top: 4px; font-size: 13px; color: oklch(0.50 0.021 234)">RDV 01/12 · 16:15</div>
+        <div style="margin-top: 2px; font-size: 13px; color: oklch(0.50 0.17 25)">Numéro refusé par l'opérateur</div>
+      </div>
+    </div>
+  </main>
+
+  <nav aria-label="Navigation" style="height: 64px; flex: none; display: flex; justify-content: space-around; align-items: center; border-top: 1px solid oklch(0.91 0.013 230); background: white; font-size: 11px; color: oklch(0.50 0.021 234)">
+    <span>Attente</span><span>À clôturer</span><span style="color: oklch(0.485 0.101 234); font-weight: 600">Agenda</span><span>Patients</span><span>Plus</span>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -118,7 +118,10 @@ clinic-management/
 │                                                       → `deploy/updates/APEXA-<v>.apk`, which phones 1.5.0+ fetch
 │                                                       through « Mettre à jour » (features/android-in-app-update)
 │                                   deploy-hosted.yml = `workflow_dispatch` deploy to a VPS: build the three heavy
-│                                                       images → GHCR → ssh `pull` + `up -d --no-build` → /health →
+│                                                       images → GHCR → ssh `pull` → infra images rebuilt only if
+│                                                       their source changed → api/web/console swapped behind a
+│                                                       stand-in (NO gap; stop-first only for a breaking migration)
+│                                                       → `up -d --no-build` → /health →
 │                                                       verify-schema → prune unused images + week-old build cache
 │                                                       (never volumes). Builds THROUGH compose, so `web`'s build args
 │                                                       have one home. See deploy/README.md § Déploiement depuis GitHub
@@ -299,6 +302,10 @@ how it was built, `notes.md` is what shipped.
 
 **Reaching people, and the devices they use**
 
+- [`sms-rappels-tunisie-sms`](features/sms-rappels-tunisie-sms/notes.md) — Rappels SMS par Tunisie SMS : le cabinet
+  active, le texte s'écrit à l'envoi, jamais plus de 157 caractères, mobiles tunisiens seulement, un SMS = un message
+  du forfait · Tunisie SMS répond 200 et dit « crédit insuffisant » dans le corps
+
 - [`adoption-qa-l-residual-blockers`](features/adoption-qa-l-residual-blockers/notes.md) — A reminder queue that cannot starve, and never announces the wrong day (L3) · Backup is automatic, verified, and restorable (L4) · A cheque has an identity, and it travels with the money (L8, slice A) · Data comes back in as CSV, and the dry run is the product (L5, import half) · Data leaves the product as CSV (L5, export half) · La caisse says *how* the money came in, and a cheque has somewhere to be chased (L8 slice B) · A reimbursement estimate now knows what is left (L10) · An arrêt de travail is printed on the caisse's own form (L11) · Money and clinical work know who earned them (L9)
 - [`mobile-native-shells`](features/mobile-native-shells/notes.md) — A backgrounded phone still knows, and a lock screen learns nothing (P6) · The clinic runs on a phone, and the phone is a shell not a second frontend (Part 4) · A phone that has been in a pocket is unlocked, not signed out (P7 step 2) · A stale app says so, once, instead of failing screen by screen (P3)
 - [`android-in-app-update`](features/android-in-app-update/notes.md) — The sideloaded APK updates itself from the cabinet's own server · the phone has its own floor and release, so a desktop release can never lock it out
@@ -313,6 +320,13 @@ touching the area.
   the differ emits `AddColumn<uint>("xmin")` for all 38 entities. Three migrations ship a deliberately **empty
   `Up()`**, kept for their model snapshot alone. Check any new migration for it — and for a scaffolded
   `DropColumn` placed *above* a backfill that reads the column it drops.
+- **A hosted deploy runs the OLD and the NEW API side by side for a few seconds, after the new one has migrated.**
+  `deploy/swap-service.sh` keeps a stand-in answering while each app container is recreated, so a migration whose
+  `Up()` drops, renames or alters a column breaks the old version for those seconds, and a backfill misses the
+  rows the old version writes meanwhile; `.github/scripts/breaking-migrations.sh` spots both and that one deploy falls back to stop-first (~30 s freeze).
+  Drop a column in the release *after* the code stops reading it. ⚠️ And never `docker compose build` the infra
+  images by hand on the server: an unchanged rebuild gets a new image ID and **restarts postgres** — which every
+  deploy did until 2026-11-30. [`features/zero-downtime-deploy/notes.md`](features/zero-downtime-deploy/notes.md)
 - **A handler catch-all must carry `when (ex is not ConflictException)`** or a 409 is flattened into a generic
   failure. Only catches that *return a `Result`* are filtered; a log-only post-commit catch must still swallow.
 - **`Version == 0` means "not supplied" and skips the concurrency check.** That is what keeps the jobs and the

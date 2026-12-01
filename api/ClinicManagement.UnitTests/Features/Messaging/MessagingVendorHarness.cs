@@ -54,6 +54,13 @@ internal sealed class FakeMessagingAllowanceRepository : IMessagingAllowanceRepo
             .OrderBy(m => m.MonthKey, StringComparer.Ordinal)
             .ToList());
 
+    public Task<ClinicMessagingMonth?> GetMonthBeforeAsync(
+        Guid clinicId, string monthKey, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_months
+            .Where(m => m.ClinicId == clinicId && string.CompareOrdinal(m.MonthKey, monthKey) < 0)
+            .OrderByDescending(m => m.MonthKey, StringComparer.Ordinal)
+            .FirstOrDefault());
+
     public Task<IReadOnlyList<ClinicMessagingReportRow>> GetForReportAsync(
         string monthKey, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<ClinicMessagingReportRow>>(ReportRows);

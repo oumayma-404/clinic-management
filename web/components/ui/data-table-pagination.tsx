@@ -69,7 +69,7 @@ export function DataTablePagination({
       <p className="text-sm text-muted-foreground" role="status">
         {/* « 0 dépense », not « Aucun dépense »: the article would have to agree in gender, and seven of the
             twenty nouns passed here are feminine (dépense, facture, séance, série, entrée, créance, fiche de
-            soins). A count needs no article and is right for all of them — `messaging-allowance-card`'s
+            soins). A count needs no article and is right for all of them — `messaging-allowance-history`'s
             « 0 rappel envoyé » is the same idiom. */}
         {totalCount === 0
           ? `0 ${singular}`

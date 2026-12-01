@@ -73,7 +73,6 @@ public class VerifyClinicSignUpCommandHandler
     private readonly IClinicSubscriptionRepository _subscriptionRepository;
     private readonly ISubscriptionPolicy _subscriptionPolicy;
     private readonly IMessagingAllowanceRepository _messagingAllowanceRepository;
-    private readonly IMessagingAllowancePolicy _messagingAllowancePolicy;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ITransactionalEmailSender _emailSender;
     private readonly IPublicAppUrlProvider _appUrl;
@@ -91,7 +90,6 @@ public class VerifyClinicSignUpCommandHandler
         IClinicSubscriptionRepository subscriptionRepository,
         ISubscriptionPolicy subscriptionPolicy,
         IMessagingAllowanceRepository messagingAllowanceRepository,
-        IMessagingAllowancePolicy messagingAllowancePolicy,
         IUnitOfWork unitOfWork,
         ITransactionalEmailSender emailSender,
         IPublicAppUrlProvider appUrl,
@@ -108,7 +106,6 @@ public class VerifyClinicSignUpCommandHandler
         _subscriptionRepository = subscriptionRepository;
         _subscriptionPolicy = subscriptionPolicy;
         _messagingAllowanceRepository = messagingAllowanceRepository;
-        _messagingAllowancePolicy = messagingAllowancePolicy;
         _unitOfWork = unitOfWork;
         _emailSender = emailSender;
         _appUrl = appUrl;
@@ -194,7 +191,6 @@ public class VerifyClinicSignUpCommandHandler
                 _subscriptionRepository,
                 _subscriptionPolicy,
                 _messagingAllowanceRepository,
-                _messagingAllowancePolicy,
                 _unitOfWork,
                 _clinicCatalogSeeder,
                 _logger,

@@ -1,0 +1,2 @@
+# Run by bash on the Linux runner and by hand from Git Bash: LF even on a Windows checkout (see deploy/.gitattributes).
+*.sh text eol=lf

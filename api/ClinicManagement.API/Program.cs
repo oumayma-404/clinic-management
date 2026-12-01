@@ -223,7 +223,7 @@ if (args.Length > 0 && string.Equals(args[0], SubscriptionReportCommand.CommandN
 // the five above are: a practice able to raise its own forfait would not have one, so no controller anywhere references
 // the two commands behind these (AC-9.3). Gated on the connection string like their siblings — they run no PostgreSQL
 // binary, and the hosted deployment they exist for has no local DB tooling. Usage:
-//   ClinicManagement.API.exe messaging-grant  --clinic <id|email> (--per-month N | --top-up N --month AAAA-MM)
+//   ClinicManagement.API.exe messaging-grant  --clinic <id|email> (--add N | --per-month N | --top-up N --month AAAA-MM)
 //                                             [--amount …] [--method …] [--reference …] [--note …]
 //   ClinicManagement.API.exe messaging-cancel --clinic <id|email> --entry <id> --reason "<motif>"
 //   ClinicManagement.API.exe messaging-report [--clinic <id|email>] [--month AAAA-MM]

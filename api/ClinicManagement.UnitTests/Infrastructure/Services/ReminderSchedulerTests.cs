@@ -1,5 +1,6 @@
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
+using ClinicManagement.Application.Features.Messaging;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
@@ -23,6 +24,7 @@ public class ReminderSchedulerTests
     private sealed class Harness
     {
         public Mock<INotificationRepository> Notifications { get; } = new();
+        public Mock<IAppointmentRepository> Appointments { get; } = new();
         public Mock<IClinicRepository> Clinics { get; } = new();
         public Mock<IPatientRepository> Patients { get; } = new();
         public Mock<IReminderSettingsProvider> SettingsProvider { get; } = new();
@@ -168,13 +170,103 @@ public class ReminderSchedulerTests
         }
 
         public ReminderScheduler Scheduler() =>
-            new(Notifications.Object, Clinics.Object, Patients.Object, SettingsProvider.Object,
+            new(Notifications.Object, Appointments.Object, Clinics.Object, Patients.Object, SettingsProvider.Object,
                 MessagingAvailability.Object, Allowances.Object, Uow.Object,
                 Config(), NullLogger<ReminderScheduler>.Instance);
     }
 
     private static Notification PendingReminder(Guid appointmentId, NotificationType type = NotificationType.SMS) =>
         new(Guid.NewGuid(), type, "Rappel de rendez-vous", "…", DateTime.UtcNow.AddHours(1), appointmentId, Guid.NewGuid());
+
+    // ------------------------------------------------------------------ re-sync of the visits already booked
+
+    private static Appointment Visit(DateTime atUtc, Guid? patientId = null) =>
+        new(Guid.NewGuid(), ClinicId, patientId ?? Guid.NewGuid(), null, atUtc, TimeSpan.FromMinutes(30));
+
+    private static void Booked(Harness h, params Appointment[] visits) =>
+        h.Appointments
+            .Setup(r => r.GetByClinicIdAsync(ClinicId, It.IsAny<DateTime?>(), null, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(visits);
+
+    /// <summary>
+    /// F1 (QA run 2): reminders are enqueued when a visit is booked or edited, so a cabinet switched on — by the
+    /// vendor, or resuming its own pause — had no SMS for any visit it had already booked. The re-sync gives every
+    /// upcoming visit its reminders.
+    /// </summary>
+    [Fact]
+    public async Task Resync_Gives_Every_Upcoming_Visit_Its_Reminders()
+    {
+        var h = new Harness("Sms");
+        var first = Visit(DateTime.UtcNow.AddDays(2));
+        var second = Visit(DateTime.UtcNow.AddDays(3));
+        Booked(h, first, second);
+
+        var looked = await h.Scheduler().ResyncUpcomingForClinicAsync(ClinicId);
+
+        Assert.Equal(2, looked);
+        Assert.Equal(2, h.Added.Count(n => n.AppointmentId == first.Id));    // the 24 h and 6 h tiers
+        Assert.Equal(2, h.Added.Count(n => n.AppointmentId == second.Id));
+        Assert.All(h.Added, n => Assert.Equal(NotificationType.SMS, n.Type));
+        h.Uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // A cancelled visit, one already past and a blocked slot with no patient get nothing.
+    [Fact]
+    public async Task Resync_Skips_Cancelled_Past_And_Patientless_Visits()
+    {
+        var h = new Harness("Sms");
+        var cancelled = Visit(DateTime.UtcNow.AddDays(2));
+        cancelled.Cancel("test");
+        var past = Visit(DateTime.UtcNow.AddHours(-2));
+        var slot = new Appointment(Guid.NewGuid(), ClinicId, null, null, DateTime.UtcNow.AddDays(2), TimeSpan.FromMinutes(30));
+        Booked(h, cancelled, past, slot);
+
+        var looked = await h.Scheduler().ResyncUpcomingForClinicAsync(ClinicId);
+
+        Assert.Equal(0, looked);
+        Assert.Empty(h.Added);
+    }
+
+    // Send times changed (« la veille » → « 12 h avant »): the unsent rows on the old times go, the new ones come.
+    [Fact]
+    public async Task Resync_Replaces_Unsent_Reminders_On_Old_Send_Times()
+    {
+        var h = new Harness("Sms");
+        var visit = Visit(DateTime.UtcNow.AddDays(2));
+        Booked(h, visit);
+        var stale = new Notification(
+            Guid.NewGuid(), NotificationType.SMS, "Rappel de rendez-vous", "…", visit.AppointmentDateTime.AddHours(-48),
+            visit.Id, visit.PatientId!.Value);
+        h.HasExistingReminders(visit.Id, stale);
+
+        await h.Scheduler().ResyncUpcomingForClinicAsync(ClinicId);
+
+        Assert.Contains(stale, h.Removed);
+        Assert.Equal(2, h.Added.Count(n => n.AppointmentId == visit.Id));
+    }
+
+    // A visit already reminded is left alone: re-enqueueing would add the « send now » fallback — a second SMS.
+    [Fact]
+    public async Task Resync_Leaves_A_Visit_Already_Reminded_Untouched()
+    {
+        var h = new Harness("Sms");
+        var visit = Visit(DateTime.UtcNow.AddHours(10));
+        Booked(h, visit);
+        var sent = new Notification(
+            Guid.NewGuid(), NotificationType.SMS, "Rappel de rendez-vous", "…", DateTime.UtcNow.AddHours(-14),
+            visit.Id, visit.PatientId!.Value);
+        sent.MarkAsSent();
+        var pending = new Notification(
+            Guid.NewGuid(), NotificationType.SMS, "Rappel de rendez-vous", "…", visit.AppointmentDateTime.AddHours(-6),
+            visit.Id, visit.PatientId!.Value);
+        h.HasExistingReminders(visit.Id, sent, pending);
+
+        var resynced = await h.Scheduler().ResyncUpcomingForClinicAsync(ClinicId);
+
+        Assert.Equal(0, resynced);
+        Assert.Empty(h.Added);
+        Assert.Empty(h.Removed);
+    }
 
     // [AC-1] Booking enqueues one Pending reminder per channel at the computed send time, with the rendered
     // French message (patient name + clinic name) and the appointment/patient links.
@@ -211,7 +303,8 @@ public class ReminderSchedulerTests
             Assert.Equal(NotificationStatus.Pending, n.Status);
             Assert.Equal(appointmentId, n.AppointmentId);
             Assert.Equal(patientId, n.PatientId);
-            Assert.Contains("Jean Dupont", n.Message);
+            // The default wording no longer names the patient (owner, 2026-12-01).
+            Assert.DoesNotContain("Jean Dupont", n.Message);
             Assert.Contains("Clinique Test", n.Message);
         });
     }
@@ -496,5 +589,87 @@ public class ReminderSchedulerTests
         // the batch and decide the patient's state only once all channels have resolved (AC-P3.6).
         Assert.Single(h.Added.Select(n => n.ScheduledFor).Distinct());
         Assert.All(h.Added, n => Assert.Null(n.AppointmentId));
+    }
+
+    // ---- sms-rappels-tunisie-sms ---------------------------------------------------------------------
+
+    private static Patient PatientNumbered(Guid id, string primary, params string[] extras)
+    {
+        var patient = new Patient(
+            id, ClinicId, "Sami", "Ben Ali", new DateTime(1990, 1, 1, 0, 0, 0, DateTimeKind.Utc), "M",
+            phoneNumber: new PhoneNumber(primary));
+        patient.SetAdditionalPhoneNumbers(extras.Select((n, i) => new PatientPhone(n, sortOrder: i)));
+        return patient;
+    }
+
+    /// <summary>An SMS goes to a Tunisian mobile only; WhatsApp still reaches a landline's owner on file.</summary>
+    [Fact]
+    public async Task A_Landline_Gets_No_Sms_Row_But_Keeps_Its_WhatsApp_One()
+    {
+        var h = new Harness("Sms", "WhatsApp");
+        var patientId = Guid.NewGuid();
+        h.Patients.Setup(r => r.GetByIdAsync(patientId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PatientNumbered(patientId, "71 123 456"));
+
+        await h.Scheduler().ScheduleForAppointmentAsync(
+            ClinicId, Guid.NewGuid(), patientId, "Sami Ben Ali", DateTime.UtcNow.AddDays(2));
+
+        Assert.NotEmpty(h.Added);
+        Assert.All(h.Added, n => Assert.Equal(NotificationType.WhatsApp, n.Type));
+    }
+
+    [Fact]
+    public async Task A_Foreign_Number_Gets_No_Sms_Row()
+    {
+        var h = new Harness("Sms");
+        var patientId = Guid.NewGuid();
+        h.Patients.Setup(r => r.GetByIdAsync(patientId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PatientNumbered(patientId, "+33 6 12 34 56 78"));
+
+        await h.Scheduler().ScheduleForAppointmentAsync(
+            ClinicId, Guid.NewGuid(), patientId, "Sami Ben Ali", DateTime.UtcNow.AddDays(2));
+
+        Assert.Empty(h.Added);
+    }
+
+    [Fact]
+    public async Task A_Landline_Primary_With_An_Extra_Mobile_Gets_Its_Sms()
+    {
+        var h = new Harness("Sms");
+        var patientId = Guid.NewGuid();
+        h.Patients.Setup(r => r.GetByIdAsync(patientId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PatientNumbered(patientId, "71 123 456", "55 123 456"));
+
+        await h.Scheduler().ScheduleForAppointmentAsync(
+            ClinicId, Guid.NewGuid(), patientId, "Sami Ben Ali", DateTime.UtcNow.AddDays(2));
+
+        Assert.NotEmpty(h.Added);
+        Assert.All(h.Added, n => Assert.Equal(NotificationType.SMS, n.Type));
+    }
+
+    /// <summary>The row remembers the moment it was queued for: that is how the dispatcher sees a moved visit.</summary>
+    [Fact]
+    public async Task A_Queued_Reminder_Records_The_Moment_It_Is_For()
+    {
+        var h = new Harness("Sms");
+        var appointment = DateTime.SpecifyKind(DateTime.UtcNow.AddDays(2), DateTimeKind.Utc);
+
+        await h.Scheduler().ScheduleForAppointmentAsync(ClinicId, Guid.NewGuid(), Guid.NewGuid(), "Jean Dupont", appointment);
+
+        Assert.NotEmpty(h.Added);
+        Assert.All(h.Added, n => Assert.Equal(appointment, n.AppointmentMomentUtc));
+        Assert.All(h.Added, n => Assert.True(n.Message.Length <= ReminderText.SmsMaxLength, n.Message));
+    }
+
+    [Fact]
+    public async Task A_Recall_Is_Held_To_One_Sms_In_Plain_Letters()
+    {
+        var h = new Harness("Sms");
+
+        await h.Scheduler().ScheduleRecallAsync(ClinicId, Guid.NewGuid(), "Jean Dupont", "contrôle");
+
+        var row = Assert.Single(h.Added);
+        Assert.Contains("controle", row.Message);
+        Assert.True(row.Message.Length <= ReminderText.SmsMaxLength, row.Message);
     }
 }

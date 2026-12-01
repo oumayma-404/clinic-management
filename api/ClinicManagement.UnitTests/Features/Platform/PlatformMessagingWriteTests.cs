@@ -295,6 +295,52 @@ public class PlatformMessagingWriteTests
         Assert.False(done.Value.ExhaustedThisMonth);
     }
 
+    // [owner 2026-11-30] With messages carried in, the preview and the cancellation still agree: « forfait » is the
+    // month's forfait in both, and « restants » / « épuisé » count the carried messages in both.
+    [Fact]
+    public async Task With_Carried_Messages_The_Preview_Still_Equals_What_Cancelling_Does()
+    {
+        // Last month: 200, 60 sent — so 140 rode into this one. (A carried figure with no month behind it would be
+        // recomputed to 0 by the refold, which is right.)
+        var last = _harness.Allowances.SeedMonth(ClinicMessagingMonth.For(
+            MessagingVendorHarness.ClinicId, ClinicClock.PrecedingMonthKeys(ThisMonth, 1)[0], 200,
+            DateTime.UtcNow.AddMonths(-1), carriedInMessages: 0));
+        for (var i = 0; i < 60; i++)
+        {
+            last.RecordSend(DateTime.UtcNow);
+        }
+
+        var (_, month) = _harness.GivenStanding(200, ThisMonth, consumed: 250);
+        month.SetCarriedIn(140, DateTime.UtcNow);
+
+        var raised = _harness.Allowances.Seed(MessagingAllowanceEntry.Create(
+            MessagingVendorHarness.ClinicId, MessagingAllowanceKind.Standing, 900, ThisMonth,
+            DateTime.UtcNow.AddMinutes(1)));
+        month.SetAllowance(900, DateTime.UtcNow);
+
+        var detail = await Detail().Handle(
+            new GetPlatformClinicDetailQuery { ClinicId = MessagingVendorHarness.ClinicId }, CancellationToken.None);
+
+        Assert.Equal(1040, detail.Value!.Messaging!.Allowance);
+        Assert.Equal(140, detail.Value.Messaging.CarriedIn);
+        Assert.Equal(790, detail.Value.Messaging.Remaining);
+        var previewed = detail.Value.Messaging.Entries.Single(e => e.EntryId == raised.Id).IfCancelled!;
+        Assert.Equal(200, previewed.Allowance);
+        Assert.Equal(90, previewed.Remaining);
+        Assert.False(previewed.Exhausted);
+
+        var done = await CancelFromConsole().Handle(
+            new CancelMessagingAllowanceFromConsoleCommand
+            {
+                ClinicId = MessagingVendorHarness.ClinicId, EntryId = raised.Id, Reason = "Erreur de saisie"
+            },
+            CancellationToken.None);
+
+        Assert.Equal(previewed.Allowance, done.Value!.AllowanceThisMonth);
+        Assert.Equal(previewed.Exhausted, done.Value.ExhaustedThisMonth);
+        Assert.Equal(140, month.CarriedInMessages);
+    }
+
     // [AC-7.4] The preview says « épuisé » in advance when the reduced forfait would fall below what is already spent —
     // which is the sentence the confirmation has to carry, since the vendor is about to hold a practice's reminders.
     [Fact]
@@ -398,8 +444,11 @@ public class PlatformMessagingWriteTests
                 Users: 3, Patients: 412, Appointments30d: 96, Writes7d: 4, Writes30d: 12, ActiveDays30d: 9,
                 LastWriteAt: null, LastLoginAt: null, CountersComputedAt: null,
                 HasMessagingMonth: measured && month is not null,
-                MessagingAllowance: month?.AllowanceMessages ?? 0,
-                MessagingConsumed: month?.ConsumedMessages ?? 0));
+                // The repository projects what can be spent this month (forfait + carried), as `AvailableMessages`.
+                MessagingAllowance: month?.AvailableMessages ?? 0,
+                MessagingConsumed: month?.ConsumedMessages ?? 0,
+                MessagingCarriedIn: month?.CarriedInMessages ?? 0,
+                RemindersIncluded: true));
 
         activity
             .Setup(r => r.GetDaysAsync(

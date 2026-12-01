@@ -21,6 +21,13 @@ public sealed record ResolvedReminderSettings
 {
     public required IReadOnlyList<NotificationType> EnabledChannels { get; init; }
 
+    /// <summary>
+    /// True where the vendor sells messaging and has <b>not</b> switched this cabinet's reminders option on — which is
+    /// why <see cref="EnabledChannels"/> is empty. Carried so a held row can say so instead of « canal désactivé »,
+    /// which would send a practice looking for a switch it does not have.
+    /// </summary>
+    public bool NotIncludedByVendor { get; init; }
+
     public string? SmsApiUrl { get; init; }
     public string? SmsSenderId { get; init; }
     public string? SmsApiKey { get; init; }
@@ -44,6 +51,9 @@ public sealed record ResolvedReminderSettings
     /// <summary>Custom reminder wording (per-clinic). Null ⇒ the built-in French default is used.</summary>
     public string? MessageTemplateBody { get; init; }
 
+    /// <summary>The cabinet's name as the reminder states it (per-clinic). Null ⇒ the cabinet's own name.</summary>
+    public string? SmsClinicName { get; init; }
+
     /// <summary>
     /// Whether the SMS channel has everything it needs to actually send (gateway URL + sender id + API key).
     /// This is the single source of truth for "SMS is sendable" — the SMS sender and the admin effective-status
@@ -66,6 +76,18 @@ public sealed record ResolvedReminderSettings
         !string.IsNullOrWhiteSpace(WhatsAppPhoneNumberId) &&
         !string.IsNullOrWhiteSpace(WhatsAppTemplateName) &&
         !string.IsNullOrWhiteSpace(WhatsAppAccessToken);
+
+    /// <summary>
+    /// Can this channel send right now — switched on for this clinic AND configured? The one answer the scheduler,
+    /// the dispatcher and the « Rappels » log read, so « will a reminder go out? » cannot get three answers.
+    /// </summary>
+    public bool CanSend(NotificationType channel) =>
+        EnabledChannels.Contains(channel) && channel switch
+        {
+            NotificationType.SMS => SmsConfigured,
+            NotificationType.WhatsApp => WhatsAppConfigured,
+            _ => false, // Email/Both have no reminder sender
+        };
 
     // Outbound email (SMTP) — carries generated documents to a patient or a confrère.
     public string? SmtpHost { get; init; }

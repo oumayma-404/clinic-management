@@ -134,7 +134,6 @@ public class ConsoleTeamSignupNoticeTests
             new Mock<IClinicSubscriptionRepository>().Object,
             new Mock<ISubscriptionPolicy>().Object,
             new Mock<IMessagingAllowanceRepository>().Object,
-            new Mock<IMessagingAllowancePolicy>().Object,
             new Mock<IUnitOfWork>().Object,
             Sender(sent).Object,
             appUrl.Object,

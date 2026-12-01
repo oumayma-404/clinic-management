@@ -1,5 +1,6 @@
 import { CancelAllowanceDialog } from "@/components/cancel-allowance-dialog";
 import { RecordAllowanceSheet } from "@/components/record-allowance-sheet";
+import { RemindersSwitch } from "@/components/reminders-switch";
 import type { PlatformMessaging } from "@/lib/api/platform";
 import { EM_DASH, formatCount, formatDate, formatMoney } from "@/lib/format";
 
@@ -33,7 +34,7 @@ export function MessagingSection({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="messaging-heading" className="text-base font-semibold">
-            Forfait de rappels WhatsApp
+            {messaging.whatsAppOffered ? "Rappels (SMS et WhatsApp)" : "Rappels"}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">{messaging.monthLabel}</p>
         </div>
@@ -45,9 +46,11 @@ export function MessagingSection({
         />
       </div>
 
+      <RemindersSwitch clinicId={clinicId} clinicName={clinicName} included={messaging.remindersIncluded} />
+
       {/* One column at 320 px, two from 380 px, four above `lg:` — the ladder every other figure grid here uses, so a
           number never shares a line with a label it does not belong to. */}
-      <dl className="mt-4 grid grid-cols-1 gap-x-4 gap-y-3 min-[380px]:grid-cols-2 lg:grid-cols-4">
+      <dl className="mt-4 grid grid-cols-1 gap-x-4 gap-y-3 min-[380px]:grid-cols-2 lg:grid-cols-5">
         <Figure
           label="Forfait mensuel"
           value={messaging.standingAllowance === null ? "Aucun" : formatCount(messaging.standingAllowance)}
@@ -56,13 +59,20 @@ export function MessagingSection({
           label="Ce mois-ci"
           value={messaging.measured ? formatCount(messaging.allowance) : EM_DASH}
         />
+        {/* Unused messages roll over and never expire: « Ce mois-ci » above already includes this. */}
+        <Figure label="Reportés" value={messaging.measured ? formatCount(messaging.carriedIn) : EM_DASH} />
         <Figure label="Envoyés" value={messaging.measured ? formatCount(messaging.consumed) : EM_DASH} />
         <Figure label="Restants" value={messaging.measured ? formatCount(messaging.remaining) : EM_DASH} />
       </dl>
 
       {/* ⚠️ Three genuinely different statements, never one sentence with a number in it. « Non mesuré » is about our
           counter, « épuisé » is about the practice's month, and neither is « tout va bien ». */}
-      {!messaging.measured ? (
+      {!messaging.remindersIncluded ? (
+        <p className="mt-3 rounded-md border border-border p-3 text-sm text-muted-foreground" role="note">
+          Rappels non inclus : ce cabinet n&apos;envoie aucun rappel et ne cumule rien. Les messages déjà reportés
+          restent acquis.
+        </p>
+      ) : !messaging.measured ? (
         <p className="mt-3 rounded-md border border-destructive/40 p-3 text-sm" role="note">
           Aucun relevé pour {messaging.monthLabel} : le passage quotidien n&apos;a pas écrit la ligne de comptage de ce
           cabinet. Ce n&apos;est pas « aucun rappel envoyé » — c&apos;est que rien ne compte. Vérifiez le passage
@@ -70,24 +80,29 @@ export function MessagingSection({
         </p>
       ) : messaging.exhausted ? (
         <p className="mt-3 rounded-md border border-destructive/40 p-3 text-sm" role="note">
-          Forfait épuisé : les rappels WhatsApp de ce cabinet sont en attente et ne consomment rien. Son agenda, ses
-          dossiers et ses rappels SMS continuent normalement. Un forfait supplémentaire les libère en une minute — sauf
-          ceux dont le rendez-vous est déjà passé.
+          Forfait épuisé : les rappels de ce cabinet sont en attente et ne consomment rien. Son
+          agenda et ses dossiers continuent normalement. Un forfait supplémentaire les libère en une minute — sauf ceux
+          dont le rendez-vous est déjà passé.
         </p>
       ) : null}
 
-      <h3 className="mt-6 text-sm font-semibold">Expéditeur</h3>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {messaging.senderStateLabel}
-        {/* FR-7b: stated only when it has moved, because that is what makes it read as an exception rather than a
-            field. Never surfaced to the practice — it is our cost, not their limit. */}
-        {messaging.templateCategoryLabel ? ` · ${messaging.templateCategoryLabel}` : ""}
-      </p>
-      {messaging.templateCategory && messaging.templateCategory.toUpperCase() !== "UTILITY" ? (
-        <p className="mt-1 text-sm text-destructive">
-          Le modèle de ce cabinet n&apos;est plus classé « UTILITY » par Meta : notre coût par message a changé. Le
-          cabinet n&apos;en est pas informé et ses rappels continuent de partir.
-        </p>
+      {/* The WhatsApp sender and its Meta template — only where WhatsApp is offered (owner, 2026-11-30: not for now). */}
+      {messaging.whatsAppOffered ? (
+        <>
+          <h3 className="mt-6 text-sm font-semibold">Expéditeur</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {messaging.senderStateLabel}
+            {/* FR-7b: stated only when it has moved, because that is what makes it read as an exception rather than a
+                field. Never surfaced to the practice — it is our cost, not their limit. */}
+            {messaging.templateCategoryLabel ? ` · ${messaging.templateCategoryLabel}` : ""}
+          </p>
+          {messaging.templateCategory && messaging.templateCategory.toUpperCase() !== "UTILITY" ? (
+            <p className="mt-1 text-sm text-destructive">
+              Le modèle de ce cabinet n&apos;est plus classé « UTILITY » par Meta : notre coût par message a changé. Le
+              cabinet n&apos;en est pas informé et ses rappels continuent de partir.
+            </p>
+          ) : null}
+        </>
       ) : null}
 
       <h3 className="mt-6 text-sm font-semibold">Historique des allocations</h3>
