@@ -1,5 +1,9 @@
 # Security posture — 2026-08-16
 
+> ⚠️ **Historical (dated report).** Superseded on one point by `sign-in-without-authenticator` (2026-11-28): the
+> clinic second factor is now **optional, off by default** — every « TOTP mandatory for clinic `admin` » row below
+> describes the state on 2026-08-16. The vendor console's TOTP is unchanged.
+
 Whole-application review of the security measures in place, what is **deliberately reduced** for the Render free
 tier, and what must be closed before the first real clinic.
 

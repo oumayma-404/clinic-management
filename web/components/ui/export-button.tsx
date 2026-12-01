@@ -84,12 +84,8 @@ export function useCsvExport({
   const [working, setWorking] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
-  // Which proof the confirmation offers first.
-  //
-  // ⚠️ A failed read is NOT rendered as « this account has no second factor » — `clinic-archive-card`'s rule:
-  // that collapse would offer a password box to somebody whose account requires a code, and the refusal would
-  // look like a wrong password. Unknown defaults to « has one », which degrades to the harder proof, not the
-  // easier one.
+  // Which proof the confirmation offers first. Unknown offers the password — every account has one, and every
+  // step-up accepts it (`sign-in-without-authenticator`); an enrolled account can switch to its code.
   const [hasTotp, setHasTotp] = useState(false)
   const [totpKnown, setTotpKnown] = useState(false)
 
@@ -139,7 +135,7 @@ export function useCsvExport({
       onOpenChange={setConfirming}
       action={stepUpAction}
       purpose={stepUpPurpose ?? "Exporter cette liste"}
-      hasTotp={totpKnown ? hasTotp : true}
+      hasTotp={totpKnown && hasTotp}
       onConfirmed={(token) => {
         setConfirming(false)
         void runExport(token)

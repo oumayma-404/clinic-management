@@ -3,6 +3,12 @@
 **Feature:** password-recovery-gaps (found by its QA run 1, 2026-11-03) · **Type:** bug (wording) · **Priority:** medium ·
 **Created:** 2026-11-03
 
+> ⚠️ **2026-11-28 — the premise now holds for EVERY account.** `sign-in-without-authenticator` made the second factor
+> optional and off by default: `RequiresAdminSecondFactor` is false on every profile, so after a reset **nobody** is
+> asked to enrol again — an admin included. The four promises below are now false for everyone, and the fix
+> simplifies to one branch: always « Votre compte n'est plus protégé que par son mot de passe. Vous pouvez activer un
+> nouveau second facteur depuis « Sécurité ». » (no `mustEnrol` flag needed while the capability stays false).
+
 ## What happens
 
 After a reset, a new second factor is **asked for** only when the account must hold one:

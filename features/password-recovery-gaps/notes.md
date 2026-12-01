@@ -6,6 +6,12 @@ closed. The four are worth reading as one decision, because each ✗ was a *diff
 
 ## A mailbox may replace a password, and that is safe only because TOTP still gates the sign-in
 
+> ⚠️ **2026-11-28 — the rule now holds PER ACCOUNT** (`sign-in-without-authenticator`: the second factor became
+> optional, off by default). For an account **holding** a second factor nothing below changes: the reset touches no
+> factor and opens **no session** — the person signs in at `/login`, where the code is asked. For an account
+> **without** one the mailbox already is the account, so the completion step **opens a session** directly (still
+> after bumping `TokenVersion`).
+
 `RequestPasswordResetCommand` + `CompletePasswordResetCommand` (`Features/Auth/Commands/`) are the first
 self-service way back into a local account. The recovery codes never were one: `RedeemRecoveryCodeCommand`
 verifies the **password** before it will spend a code, deliberately, so a stranger cannot burn an account's codes

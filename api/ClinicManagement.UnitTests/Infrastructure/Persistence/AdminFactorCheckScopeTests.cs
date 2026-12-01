@@ -12,8 +12,8 @@ namespace ClinicManagement.UnitTests.Infrastructure.Persistence;
 public class AdminFactorCheckScopeTests
 {
     [Theory]
-    [InlineData(DeploymentKind.HostedMultiTenant, true)]
-    [InlineData(DeploymentKind.ClinicRelay, true)]
+    [InlineData(DeploymentKind.HostedMultiTenant, false)]
+    [InlineData(DeploymentKind.ClinicRelay, false)]
     [InlineData(DeploymentKind.SelfHostedLan, false)]
     [InlineData(DeploymentKind.PublicDemo, false)]
     public void The_Check_Runs_Only_Where_An_Admin_Must_Hold_A_Factor(DeploymentKind kind, bool checks)
@@ -21,10 +21,10 @@ public class AdminFactorCheckScopeTests
         Assert.Equal(checks, SchemaVerificationReader.ChecksAdminSecondFactor(DeploymentProfile.For(kind)));
     }
 
-    [Fact] // a profile the report cannot read keeps the strict reading, never the lenient one
-    public void An_Unreadable_Profile_Still_Checks()
+    [Fact] // sign-in-without-authenticator: no kind requires the code, so an unreadable profile must not fail the deploy
+    public void An_Unreadable_Profile_Does_Not_Check()
     {
-        Assert.True(SchemaVerificationReader.ChecksAdminSecondFactor(null));
+        Assert.False(SchemaVerificationReader.ChecksAdminSecondFactor(null));
     }
 
     [Fact] // a new kind must decide; the theory above has a row for every member

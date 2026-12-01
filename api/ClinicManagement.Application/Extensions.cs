@@ -37,6 +37,8 @@ public static class Extensions
         services.AddScoped<Features.Platform.IPlatformNewsDispatcher, Features.Platform.PlatformNewsDispatcher>();
         // Best-effort writer for the in-app staff notification feed (generated inline from command handlers).
         services.AddScoped<INotificationGenerator, NotificationGenerator>();
+        // sign-in-without-authenticator: the one place a clinic account is handed a session.
+        services.AddScoped<Features.Auth.Sessions.ISessionOpener, Features.Auth.Sessions.SessionOpener>();
         // demo-cabinet: which demo cabinet a visitor enters (read by the session mint and GET auth/mode).
         services.AddScoped<DemoCabinetLocator>();
         services.AddScoped<DemoCabinetRetirement>();

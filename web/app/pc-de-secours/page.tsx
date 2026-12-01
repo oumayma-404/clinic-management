@@ -15,6 +15,7 @@ import { RelayInstallProgress, useRelayInstall } from "@/components/relay/relay-
 import { relayInstallShell } from "@/components/relay/relay-install"
 import { authApi } from "@/lib/api/auth"
 import { relayApi } from "@/lib/api/relay"
+import { ApiError } from "@/lib/api/client"
 import { CAPABILITY_PROBE_TIMEOUT_MS, withTimeout } from "@/lib/capability-probe"
 
 type Stage =
@@ -28,7 +29,8 @@ type Stage =
  * « Installer le PC de secours ici… » (`clinic-pc-copy` AC-1.5) — opened from the Windows app's menu on any PC of the
  * cabinet, so the always-on reception PC can be chosen while a secretary is signed in on it.
  *
- * ⚠️ **Public, and it signs nobody in or out.** The admin's email, password and code go to one endpoint that runs the
+ * ⚠️ **Public, and it signs nobody in or out.** The admin's email and password (and the code, only for an account
+ * holding one — the server answers `totp_required` and the field appears) go to one endpoint that runs the
  * sign-in's own check and ends the session it opens before answering; whoever is signed in on this PC stays signed in.
  *
  * ⚠️ **In a browser or on Android it says where to go instead (AC-1.12)** — a page cannot install a server on the PC
@@ -36,11 +38,18 @@ type Stage =
  */
 const alwaysOnScreen = () => true
 
+/** The sign-in's refusal when the account holds a second factor and no code was sent. */
+const TOTP_REQUIRED_CODE = "totp_required"
+
 export default function RelayInstallPage() {
   const [stage, setStage] = useState<Stage>({ kind: "checking" })
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [totpCode, setTotpCode] = useState("")
+  // Shown only once the server says this account holds a second factor (`totp_required`).
+  const [needsCode, setNeedsCode] = useState(false)
+  // The last refusal was only the code ask: the field's hint says it, so the red banner stays quiet.
+  const [askingCode, setAskingCode] = useState(false)
   // The page never closes: its banner always says how the install ended, so no toast repeats it.
   const { phase, install } = useRelayInstall(alwaysOnScreen)
 
@@ -76,12 +85,30 @@ export default function RelayInstallPage() {
     if (phase.kind !== "installing") setTotpCode("")
   }, [phase.kind])
 
+  const issueWithCredentials = async (label: string) => {
+    setAskingCode(false)
+    try {
+      return await relayApi.issuePairingCodeWithCredentials({
+        email: email.trim(),
+        password,
+        ...(needsCode && totpCode ? { totpCode } : {}),
+        label,
+      })
+    } catch (err) {
+      if (err instanceof ApiError && err.code === TOTP_REQUIRED_CODE) {
+        setNeedsCode(true)
+        setAskingCode(true)
+      }
+      throw err
+    }
+  }
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (stage.kind !== "ready" || phase.kind === "installing") return
     const facts = stage.facts
     void install(
-      () => relayApi.issuePairingCodeWithCredentials({ email: email.trim(), password, totpCode, label: facts.machineName }),
+      () => issueWithCredentials(facts.machineName),
       facts.freeBytes,
     )
   }
@@ -103,7 +130,7 @@ export default function RelayInstallPage() {
             {stage.kind === "ready" && phase.kind !== "installed" && (
               <CardDescription>
                 Ce PC gardera une copie du cabinet et prendra le relais si internet coupe. Un administrateur du cabinet
-                confirme avec son e-mail, son mot de passe et son code.
+                confirme avec son e-mail et son mot de passe.
               </CardDescription>
             )}
           </CardHeader>
@@ -132,7 +159,15 @@ export default function RelayInstallPage() {
             {stage.kind === "ready" && phase.kind !== "installed" && (
               <form onSubmit={submit} className="space-y-4">
                 <FormErrorBanner
-                  message={phase.kind === "failed" ? phase.sentence : phase.kind === "idle" ? phase.error ?? null : null}
+                  message={
+                    askingCode
+                      ? null
+                      : phase.kind === "failed"
+                        ? phase.sentence
+                        : phase.kind === "idle"
+                          ? phase.error ?? null
+                          : null
+                  }
                 />
                 <div className="space-y-2">
                   <Label htmlFor="relay-email">E-mail de l&apos;administrateur</Label>
@@ -157,14 +192,23 @@ export default function RelayInstallPage() {
                     required
                   />
                 </div>
-                <TotpCodeField id="relay-totp" value={totpCode} onChange={setTotpCode} disabled={busy} />
+                {needsCode && (
+                  <TotpCodeField
+                    id="relay-totp"
+                    value={totpCode}
+                    onChange={setTotpCode}
+                    disabled={busy}
+                    autoFocus
+                    hint="Ce compte est protégé : saisissez le code affiché par votre application d'authentification."
+                  />
+                )}
 
                 <RelayInstallProgress phase={phase} />
 
                 <Button
                   type="submit"
                   className="min-h-11 w-full"
-                  disabled={busy || !email.trim() || !password || totpCode.length < 6}
+                  disabled={busy || !email.trim() || !password || (needsCode && totpCode.length < 6)}
                 >
                   {busy ? "Installation…" : "Installer sur ce PC"}
                 </Button>

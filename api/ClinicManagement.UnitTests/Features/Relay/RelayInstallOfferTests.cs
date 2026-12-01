@@ -192,16 +192,20 @@ public class RelayInstallOfferTests
         Assert.Empty(harness.EndedSessions);
     }
 
-    // A code is the point of this door: none, and no attempt is spent on the password.
+    // sign-in-without-authenticator: the code is optional, so the door asks for one only through the sign-in — an
+    // account holding one is answered `totp_required` by the sign-in itself, and the door passes that on.
     [Fact]
-    public async Task No_Code_Is_Refused_Before_The_Password_Is_Checked()
+    public async Task An_Account_With_A_Code_Is_Asked_For_It_By_The_Sign_In()
     {
-        var harness = new DoorHarness(Account());
+        var refusal = Result<LoginResultDto>.Failure(
+            ClinicAuthRefusals.MessageFor(ClinicAuthRefusals.TotpRequired)!, ClinicAuthRefusals.TotpRequired);
+        var harness = new DoorHarness(Account(), refusal);
 
         var result = await harness.Handle(totpCode: " ");
 
         Assert.Equal(ClinicAuthRefusals.TotpRequired, result.Code);
-        Assert.Equal(0, harness.SignIns);
+        Assert.Equal(1, harness.SignIns);
+        Assert.Empty(harness.Added);
     }
 
     [Theory]
@@ -218,16 +222,16 @@ public class RelayInstallOfferTests
         Assert.Single(harness.EndedSessions);
     }
 
-    // Where the deployment does not demand a factor of an admin, the sign-in accepts a password alone; this door does not.
+    // sign-in-without-authenticator: an administrator with no code installs the PC de secours with the password alone.
     [Fact]
-    public async Task An_Admin_Without_An_Authenticator_Is_Refused()
+    public async Task An_Admin_Without_An_Authenticator_Starts_A_Setup_With_The_Password()
     {
         var harness = new DoorHarness(Account(enrolled: false));
 
-        var result = await harness.Handle();
+        var result = await harness.Handle(totpCode: "");
 
-        Assert.Equal(RelayRefusals.AuthenticatorRequiredCode, result.Code);
-        Assert.Empty(harness.Added);
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Single(harness.Added);
         Assert.Single(harness.EndedSessions);
     }
 

@@ -624,11 +624,8 @@ jobs:
           echo "::add-mask::$pw"
           echo "temp_password=$pw" >> "$GITHUB_OUTPUT"
 
-      # ── Enrol the second factor, spend the one-time password, seed the catalogue. Writes
-      #    CLINIC_EMAIL / CLINIC_PASSWORD / CLINIC_TOTP_SECRET / CLINIC_ID into $GITHUB_ENV.
-      #
-      #    ⚠️ It is slow on purpose (~90 s): a TOTP code is single-use and the auth endpoints are rate-limited,
-      #    so each step waits for a fresh 30-second window instead of retrying inside one.
+      # ── Spend the one-time password, seed the catalogue. Writes CLINIC_EMAIL / CLINIC_PASSWORD / CLINIC_ID into
+      #    $GITHUB_ENV. E-mail + password only — the second factor is optional and off by default (sign-in-without-authenticator).
       - name: Bootstrap the account and the catalogue
         run: node e2e/bootstrap.mjs --temp-password "${{ steps.provision.outputs.temp_password }}"
 

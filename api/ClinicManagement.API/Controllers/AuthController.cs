@@ -222,9 +222,8 @@ public class AuthController : ApiControllerBase
     /// <summary>
     /// Consumes a verification token and provisions the clinic + its first admin.
     ///
-    /// <para><b>Returns no session</b> — no access token, no cookie (AC-12). Receiving the email is not the same
-    /// as knowing the password, and the password is the credential the visitor already chose; they sign in at
-    /// <c>/login</c> with it.</para>
+    /// <para>Returns the new administrator's session (<c>sign-in-without-authenticator</c>, reversing AC-12): the BFF
+    /// writes it as the cookie, so the visitor lands in the cabinet.</para>
     /// </summary>
     [AllowAnonymous]
     [EnableRateLimiting(RateLimiting.AnonymousAuthPolicy)]
@@ -237,7 +236,13 @@ public class AuthController : ApiControllerBase
             return NotFound();
         }
 
-        var result = await _mediator.Send(new VerifyClinicSignUpCommand { Token = request.Token });
+        var result = await _mediator.Send(new VerifyClinicSignUpCommand
+        {
+            Token = request.Token,
+            TrustDevice = request.TrustDevice,
+            DeviceLabel = request.DeviceLabel,
+            ClientSurface = request.ClientSurface,
+        });
 
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
@@ -282,10 +287,9 @@ public class AuthController : ApiControllerBase
     /// <summary>
     /// Spends a reset link and sets the new password.
     ///
-    /// <para><b>Returns no session</b> — no access token, no cookie. Receiving the e-mail is not the same as
-    /// holding the second factor, and handing out a session here would let anybody who reaches a mailbox past the
-    /// TOTP gate. The person signs in at <c>/login</c> with the password they just chose and their six-digit code,
-    /// which is the whole reason a mailbox is allowed to reset a password at all.</para>
+    /// <para>Answers <c>{ session }</c>: the session when the account holds no second factor (the BFF writes it as the
+    /// cookie), null when it does — that person signs in at <c>/login</c> with the new password and the code, which
+    /// is why a mailbox may reset a password at all (<c>sign-in-without-authenticator</c>).</para>
     ///
     /// <para>⚠️ A spent, expired or unknown link is <b>410 Gone</b>, not 400: nothing about the request was
     /// malformed, and the client branches on <c>code</c> to offer « demander un nouveau lien » rather than
@@ -306,11 +310,14 @@ public class AuthController : ApiControllerBase
         {
             Token = request.Token,
             NewPassword = request.NewPassword,
+            TrustDevice = request.TrustDevice,
+            DeviceLabel = request.DeviceLabel,
+            ClientSurface = request.ClientSurface,
         });
 
         if (result.IsSuccess)
         {
-            return Ok(new { });
+            return Ok(result.Value);
         }
 
         return result.Code == CompletePasswordResetCommandHandler.InvalidTokenCode
@@ -346,8 +353,8 @@ public class AuthController : ApiControllerBase
     }
 
     /// <summary>
-    /// The colleague chooses her password from the invitation (<c>guided-first-days</c> C). <b>No session</b> — she
-    /// signs in at <c>/login</c>, like after a password reset.
+    /// The colleague chooses her password from the invitation (<c>guided-first-days</c> C) and gets <c>{ session }</c>
+    /// back (<c>sign-in-without-authenticator</c>): the BFF writes it as the cookie, so she lands signed in.
     /// </summary>
     [AllowAnonymous]
     [EnableRateLimiting(RateLimiting.AnonymousAuthPolicy)]
@@ -364,11 +371,14 @@ public class AuthController : ApiControllerBase
         {
             Token = request.Token,
             Password = request.Password,
+            TrustDevice = request.TrustDevice,
+            DeviceLabel = request.DeviceLabel,
+            ClientSurface = request.ClientSurface,
         });
 
         if (result.IsSuccess)
         {
-            return Ok(new { });
+            return Ok(result.Value);
         }
 
         return result.Code == Application.Features.Users.StaffInvitations.InvalidCode
@@ -378,7 +388,8 @@ public class AuthController : ApiControllerBase
 
     public sealed record InvitationTokenRequest(string Token);
 
-    public sealed record InvitationAcceptRequest(string Token, string Password);
+    public sealed record InvitationAcceptRequest(
+        string Token, string Password, bool? TrustDevice = null, string? DeviceLabel = null, string? ClientSurface = null);
 
     /// <summary>
     /// Local-mode login: email + password → signed JWT. Returns 401 on any failure.
@@ -590,13 +601,13 @@ public class AuthController : ApiControllerBase
     /// Removes the second factor. Refused for an administrator <b>where the deployment requires one</b> — never
     /// on the role alone, which would strand a voluntarily-enrolled admin on the other two profiles.
     /// </summary>
-    // A POST and not a DELETE: it carries a body (the current code, which is what authorises it), and DELETE
-    // with a body is unevenly supported end to end — `apiDelete` in the web client sends none at all.
+    // No code since 2026-11-29 (« he just opts out »). Still a POST: a browser on the previous bundle posts
+    // `{ totpCode }` here during a deploy, and the action ignores that body rather than refusing it.
     [OnlineOnly("FR-5 — an authenticator changes on the cloud only: it keeps signing people in during a cut (FR-11).")]
     [HttpPost("totp/disable")]
-    public async Task<IActionResult> DisableTotp([FromBody] TotpCodeRequest request)
+    public async Task<IActionResult> DisableTotp()
     {
-        var result = await _mediator.Send(new DisableTotpCommand { TotpCode = request.TotpCode });
+        var result = await _mediator.Send(new DisableTotpCommand());
         return result.IsSuccess ? Ok(new { }) : HandleFailure(result);
     }
 

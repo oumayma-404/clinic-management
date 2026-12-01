@@ -60,7 +60,7 @@ trap cleanup EXIT
 node_in() { # node_in <script under e2e/> <args…>
   docker exec -e CLOUD_API=http://$P-cloud:5000/api -e PC_API=https://$P-pc:5096/api \
     -e RT_STATE=$OUT_IN/state.json -e NODE_TLS_REJECT_UNAUTHORIZED=0 -e NODE_NO_WARNINGS=1 \
-    -e CLINIC_EMAIL="${CLINIC_EMAIL:-}" -e CLINIC_PASSWORD="${CLINIC_PASSWORD:-}" -e CLINIC_TOTP_SECRET="${CLINIC_TOTP_SECRET:-}" \
+    -e CLINIC_EMAIL="${CLINIC_EMAIL:-}" -e CLINIC_PASSWORD="${CLINIC_PASSWORD:-}" \
     $P-driver node "/e2e/$@"
 }
 drive() { node_in relay-roundtrip/drive.mjs "$@"; }
@@ -170,8 +170,6 @@ CLINIC_PASSWORD="Rt!$(openssl rand -hex 10)aA1"
 node_in bootstrap.mjs --password "$CLINIC_PASSWORD" --api "http://$P-cloud:5000/api" --email "$EMAIL" --temp-password "$ONE_TIME" > "$OUT/bootstrap.txt"
 export CLINIC_EMAIL=$EMAIL
 export CLINIC_PASSWORD # generated above, never a constant (bootstrap.mjs § PASSWORD)
-CLINIC_TOTP_SECRET=$(sed -n 's/^CLINIC_TOTP_SECRET=//p' "$OUT/bootstrap.txt"); export CLINIC_TOTP_SECRET
-[ -n "$CLINIC_TOTP_SECRET" ] || fail "bootstrap produced no authenticator secret"
 drive login cloud
 drive work cloud avant
 

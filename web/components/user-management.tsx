@@ -270,7 +270,7 @@ export function UserManagement() {
 
   // « Réinitialiser le second facteur » — the way back for a colleague whose phone and recovery codes are gone.
   const [totpResetFor, setTotpResetFor] = useState<ClinicUserDto | null>(null)
-  // Which proof the step-up offers first; unknown offers the code, as `clinic-archive-card.tsx` does.
+  // Which proof the step-up offers first; unknown offers the password, as `clinic-archive-card.tsx` does.
   const [ownHasTotp, setOwnHasTotp] = useState<boolean | null>(null)
 
   useEffect(() => {
@@ -987,7 +987,7 @@ export function UserManagement() {
             ? `Le second facteur de ${totpResetFor.email || totpResetFor.fullName} et ses codes de récupération seront supprimés, et ses sessions fermées.`
             : ""
         }
-        hasTotp={ownHasTotp ?? true}
+        hasTotp={ownHasTotp === true}
         onConfirmed={(confirmationToken) => {
           const target = totpResetFor
           setTotpResetFor(null)

@@ -552,6 +552,23 @@ public class User : AggregateRoot<string> // Using Auth0 sub as ID (Cloud) or "l
     /// </summary>
     public void DisableTotp()
     {
+        ClearTotp();
+        TokenVersion++;
+    }
+
+    /// <summary>
+    /// The holder turns their own second factor off from « Sécurité » (<c>sign-in-without-authenticator</c>,
+    /// owner's call 2026-11-29: « if user wants to opt out, he just opts out »): no code is asked and
+    /// <see cref="TokenVersion"/> is <b>not</b> bumped, so the session doing it — and the holder's other devices —
+    /// stay signed in. <see cref="DisableTotp"/> keeps the bump for an administrator or the vendor clearing
+    /// somebody else's factor.
+    ///
+    /// <para>⚠️ The caller must have loaded <see cref="RecoveryCodes"/>, as for <see cref="DisableTotp"/>.</para>
+    /// </summary>
+    public void OptOutOfTotp() => ClearTotp();
+
+    private void ClearTotp()
+    {
         ProtectedTotpSecret = null;
         TotpEnrolledAt = null;
         TotpEnrolmentStartedAt = null;
@@ -561,7 +578,6 @@ public class User : AggregateRoot<string> // Using Auth0 sub as ID (Cloud) or "l
         // opened is moot — and the codes it was proven with are gone on the line above.
         RevokeTotpReplacementGrant();
 
-        TokenVersion++;
         UpdatedAt = DateTime.UtcNow;
     }
 

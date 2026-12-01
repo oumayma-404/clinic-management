@@ -84,7 +84,8 @@ public class DeploymentProfileTests
             // hosted-security-hardening FR-1.1. The FIFTH hosted-only capability, so it joins the
             // `hostedOnlyCapabilities` set below. Both ✗ are decisions: a LAN admin locked out has nobody to
             // call (AC-7 is unsatisfiable there).
-            [nameof(DeploymentProfile.RequiresAdminSecondFactor)] = (false, true, true, false),
+            // sign-in-without-authenticator: the code is optional on every kind.
+            [nameof(DeploymentProfile.RequiresAdminSecondFactor)] = (false, false, false, false),
             // clinic-pc-copy: the hosted side publishes the change log, the PC de secours follows it.
             [nameof(DeploymentProfile.PublishesChangeFeed)] = (false, true, false, false),
             [nameof(DeploymentProfile.MirrorsCloudClinic)] = (false, false, true, false),
@@ -158,6 +159,7 @@ public class DeploymentProfileTests
             nameof(DeploymentProfile.ServesPlatformConsole),
             nameof(DeploymentProfile.RequiresSubscription),
             nameof(DeploymentProfile.SellsVendorMessaging),
+            // False on every kind since sign-in-without-authenticator (the code is optional), so false here too.
             nameof(DeploymentProfile.RequiresAdminSecondFactor),
             // clinic-pc-copy: false on the LAN server too — one is the hosted side's, the other the PC de secours's.
             nameof(DeploymentProfile.PublishesChangeFeed),

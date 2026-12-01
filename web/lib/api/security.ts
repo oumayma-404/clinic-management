@@ -118,9 +118,9 @@ export const securityApi = {
       "Les codes de récupération n'ont pas pu être régénérés.",
     ),
 
-  disableTotp: async (totpCode: string, token?: string | null): Promise<void> => {
-    // A POST, not a DELETE: it carries the current code, which is what authorises it.
-    await apiPost<unknown>('/auth/totp/disable', { totpCode }, token ?? undefined);
+  disableTotp: async (token?: string | null): Promise<void> => {
+    // No code: turning the optional second factor off is the signed-in holder's own choice.
+    await apiPost<unknown>('/auth/totp/disable', {}, token ?? undefined);
   },
 
   /**

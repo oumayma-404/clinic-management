@@ -428,12 +428,13 @@ export default function JoinWizard({ clinicCode, onComplete }: JoinWizardProps) 
             <div className="mt-8 pt-6 border-t">
               {/* Beside the button that produced it — see `setup-wizard.tsx` for the defect this replaced. */}
               <FormErrorBanner message={error} className="mb-4" />
-              <div className="flex items-center justify-between">
+              {/* Stacked below `sm`: two buttons that cannot shrink overflowed a 320 px screen on one row. */}
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <Button
                   variant="outline"
                   onClick={() => setCurrentStep(currentStep - 1)}
                   disabled={currentStep === 1 || isLoading}
-                  className="border-primary/25"
+                  className="w-full border-primary/25 sm:w-auto"
                 >
                   Précédent
                 </Button>
@@ -449,7 +450,7 @@ export default function JoinWizard({ clinicCode, onComplete }: JoinWizardProps) 
                       }
                     }}
                     disabled={!isStep1Valid()}
-                    className="bg-primary hover:bg-primary/90"
+                    className="w-full bg-primary hover:bg-primary/90 sm:w-auto"
                   >
                     {role === "secretary" && currentStep === 1 ? "Terminer" : "Suivant"}
                     <ChevronRight className="w-4 h-4 ml-2" />
@@ -457,7 +458,7 @@ export default function JoinWizard({ clinicCode, onComplete }: JoinWizardProps) 
                 ) : (
                   /* The default (primary) fill — same reason as `setup-wizard.tsx`: there is no solid-success
                      token, and `bg-success` with white type fails contrast at its dark-mode step. */
-                  <Button onClick={handleComplete} disabled={isLoading || !isStep2Valid()}>
+                  <Button onClick={handleComplete} disabled={isLoading || !isStep2Valid()} className="w-full sm:w-auto">
                     {isLoading ? (
                       "Adhésion…"
                     ) : (

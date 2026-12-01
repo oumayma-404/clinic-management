@@ -81,11 +81,12 @@ npx playwright show-report .artifacts/report
 ### Credentials
 
 ⚠️ **None are in this repository, on purpose.** This codebase's own convention is explicit — `appsettings.json`
-carries « SECRET — do NOT commit a value here » — and a password plus a TOTP secret in a git history is
+carries « SECRET — do NOT commit a value here » — and a password in a git history is
 permanent, survives a change of repository visibility, and here belongs to an **admin** on a database of
 real-shaped patient data. `lib/env.ts` therefore reads them, in order, from:
 
-1. **the environment** — `CLINIC_EMAIL`, `CLINIC_PASSWORD`, `CLINIC_TOTP_SECRET`, `CLINIC_ID`. What CI supplies.
+1. **the environment** — `CLINIC_EMAIL`, `CLINIC_PASSWORD`, `CLINIC_ID`, and `CLINIC_TOTP_SECRET` **only if the account
+   turned the optional second factor on** (a developer's enrolled dev admin). What CI supplies.
 2. **`e2e/credentials.local.json`** — git-ignored. `cp credentials.local.example.json credentials.local.json`
    and fill it in.
 
@@ -136,20 +137,20 @@ dotnet run --project api/ClinicManagement.API
 dotnet run --project api/ClinicManagement.API -- provision-clinic \
     --name "Cabinet E2E" --admin-email e2e.runner@cabinet-e2e.tn --admin-name "Dr E2E"
 
-# 3. Enrol the second factor, spend the one-time password, seed the catalogue.
+# 3. Spend the one-time password, seed the catalogue.
 node e2e/bootstrap.mjs --temp-password '<the printed password>'
-#    → prints CLINIC_EMAIL / CLINIC_PASSWORD / CLINIC_TOTP_SECRET / CLINIC_ID
+#    → prints CLINIC_EMAIL / CLINIC_PASSWORD / CLINIC_ID
 ```
 
-⚠️ Step 3 takes ~90 s **on purpose**: a TOTP code is single-use and the auth endpoints are rate-limited, so each
-step waits for a fresh 30-second window instead of retrying inside one.
+The second factor is optional and off by default (`features/sign-in-without-authenticator/`), so the bootstrapped
+account is never enrolled and step 3 is e-mail + password only; a 429 from the auth rate limiter is waited out.
 
 ## Read-only mode — the deploy smoke
 
 ```bash
 CLINIC_E2E_READONLY=1 \
 CLINIC_ORIGIN=https://… CLINIC_API=https://…/api \
-CLINIC_EMAIL=… CLINIC_PASSWORD=… CLINIC_TOTP_SECRET=… \
+CLINIC_EMAIL=… CLINIC_PASSWORD=… [CLINIC_TOTP_SECRET=…] \
   npx playwright test
 ```
 
