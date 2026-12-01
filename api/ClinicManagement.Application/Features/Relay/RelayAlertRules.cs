@@ -33,9 +33,19 @@ public static class RelayAlertRules
 
     /// <summary>The PC holds the cut and has failed to hand it back for <see cref="ReturnStuckAfter"/>.</summary>
     public static bool IsReturnStuck(ClinicRelay relay, DateTime nowUtc) =>
-        relay.PcHoldingSinceUtc is not null
-        && relay.ReturnStuckSinceUtc is { } stuck
-        && nowUtc - stuck >= ReturnStuckAfter;
+        relay.ReturnStuckSinceUtc is { } stuck
+        && nowUtc - stuck >= ReturnStuckAfter
+        && (relay.PcHoldingSinceUtc is not null || IsStuckOnAReturnedCut(relay, stuck));
+
+    /// <summary>
+    /// The PC still says it holds a cut this cloud already took back and keeps saves it cannot hand back (an empty one it
+    /// lets go on its own). The cloud never fenced for it, so this was « en retard » for days with no word of why
+    /// (2026-11-16). A stuck moment from before the last return or « Reprendre la main » is that episode's echo.
+    /// </summary>
+    public static bool IsStuckOnAReturnedCut(ClinicRelay relay, DateTime stuckSinceUtc) =>
+        relay.PcHoldingSinceUtc is null
+        && relay.ReturnedAtUtc is { } returned && stuckSinceUtc > returned
+        && (relay.ReclaimedAtUtc is null || stuckSinceUtc > relay.ReclaimedAtUtc);
 
     /// <summary>
     /// A cabinet that never set its hours: Monday to Saturday, 08:00–18:00. « Not configured » means « no booking
@@ -96,7 +106,14 @@ public static class RelayAlertRules
         }
 
         // AC-5.9: the cabinet works on the PC and its work is not reaching the cloud — told at any hour.
-        if (IsReturnStuck(relay, nowUtc))
+        if (IsReturnStuck(relay, nowUtc) && relay.PcHoldingSinceUtc is null)
+        {
+            rows.Add(new(RelayAlert.ReturnStuck, "Retour au cloud bloqué",
+                $"Depuis {RelayLabels.Moment(relay.ReturnStuckSinceUtc, nowUtc)}, {label} garde des enregistrements faits "
+                + "sur lui pendant une coupure que le cloud a déjà reprise, et ne copie plus le cloud. Le cabinet travaille "
+                + "normalement sur le cloud ; contactez le support."));
+        }
+        else if (IsReturnStuck(relay, nowUtc))
         {
             rows.Add(new(RelayAlert.ReturnStuck, "Retour au cloud bloqué",
                 $"Depuis {RelayLabels.Moment(relay.ReturnStuckSinceUtc, nowUtc)}, {label} n'arrive pas à rendre au cloud le "

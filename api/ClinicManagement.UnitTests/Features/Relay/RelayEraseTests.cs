@@ -156,6 +156,20 @@ public sealed class RelayEraseTests : IDisposable
         Assert.True(Directory.Exists(Path.Combine(backups, "operator-folder")));
     }
 
+    // A copy kept of a let-go cut holds patient rows: « Effacer la copie » removes it with the rest.
+    [Fact]
+    public async Task Erasing_Removes_The_Kept_Cuts_Too()
+    {
+        RelayDroppedCuts.Keep(_dir, new RelayHandbackRequest(
+            Guid.NewGuid(), 40, T0, Array.Empty<RelayHandbackChange>(), Array.Empty<RelayRow>(),
+            Array.Empty<RelayHandbackJournalEntry>(), Array.Empty<RelaySignInTrace>(), Array.Empty<RelayRecoveryCodeUse>()), T0);
+        var (eraser, _) = Eraser(new List<string>(), purgeFails: false);
+
+        await eraser.EraseAsync(ClinicId, T0, default);
+
+        Assert.False(Directory.Exists(RelayDroppedCuts.Folder(_dir)));
+    }
+
     private (RelayLocalEraser Eraser, RelayFollowerStateStore Store) Eraser(
         List<string> order, bool purgeFails, RelayLease? lease = null)
     {

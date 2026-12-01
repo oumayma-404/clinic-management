@@ -187,6 +187,9 @@ public sealed class RelayLease
         _state = Load(_path);
     }
 
+    /// <summary>The PC's <c>.local</c> folder, where this lease file lives (and <see cref="RelayDroppedCuts"/> beside it).</summary>
+    public string LocalDir => Path.GetDirectoryName(_path)!;
+
     public RelayLeaseState Current
     {
         get
@@ -567,6 +570,32 @@ public sealed class RelayLease
         }
     }
 
+    /// <summary>
+    /// The cloud says the cut this PC holds was already taken back, and the cut holds no work (the caller read it): there
+    /// is nothing to return, so this PC stops holding and copies again. Only from « handing back », so no save landed
+    /// between that read and this.
+    /// </summary>
+    public void DropStaleCut(Guid handbackId)
+    {
+        lock (_gate)
+        {
+            if (_state.HoldingSinceUtc is null || _state.HandbackId != handbackId || _state.HandbackStartedAtUtc is null)
+            {
+                return;
+            }
+
+            Write(_state with
+            {
+                HoldingSinceUtc = null,
+                HoldingUnderAckSeq = 0,
+                HandbackId = null,
+                HandbackStartedAtUtc = null,
+                ReturnFirstTriedAtUtc = null,
+                CutCause = null,
+            });
+        }
+    }
+
     /// <summary>US-7: the overruled cut's work is listed « À reprendre » on the cloud — nothing here is unreturned any more.</summary>
     public void ForgetUnreturned()
     {
@@ -640,9 +669,10 @@ public sealed class RelayLease
             return new RelayLeaseState();
         }
 
+        // A file held for a moment is read again first (AtomicFile): « unreadable » means « holding since 1970 ».
         try
         {
-            return JsonSerializer.Deserialize<RelayLeaseState>(File.ReadAllText(path), Json) ?? Unreadable();
+            return JsonSerializer.Deserialize<RelayLeaseState>(AtomicFile.ReadAllText(path), Json) ?? Unreadable();
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {
