@@ -13,7 +13,7 @@ namespace ClinicManagement.Application.Features.Relay.Commands;
 /// « À reprendre » (<c>clinic-pc-copy</c> US-7, AC-7.3 → AC-7.5): a PC de secours whose cut « Reprendre la main »
 /// overruled sends what it recorded during that cut. Nothing is applied — the cloud went on without it — every record
 /// becomes a line a person enters again on the cloud and marks « Repris », and the PC may then copy the cloud afresh.
-/// Once per cut: a repeat lists nothing twice.
+/// Once per cut: a repeat lists nothing twice. A stale cut's saves come the same way (<see cref="ClinicRelay.IsStaleCut"/>).
 /// </summary>
 public sealed record ListOverruledCutCommand(RelayHandbackRequest Request, string? RelayBuild)
     : IRequest<Result<RelayHandbackResultDto>>;
@@ -63,12 +63,23 @@ public sealed class ListOverruledCutCommandHandler : IRequestHandler<ListOverrul
 
         var relay = opened.Value!;
         var request = command.Request;
-        if (relay.ReclaimedAtUtc is null || request.CutSinceUtc is not { } cutSince)
+        if (request.CutSinceUtc is not { } claimed)
         {
             return Result<RelayHandbackResultDto>.Failure(RelayRefusals.NotOverruled, RelayRefusals.NotOverruledCode);
         }
 
-        cutSince = DateTime.SpecifyKind(cutSince, DateTimeKind.Utc);
+        // A stale cut (Dr Hamdane, 2026-11-30) is never taken back either: the cloud went on without it, as after a reclaim.
+        // Listed under the day its saves began, not the 1970 an unreadable lease claims — two such cuts must not share a key.
+        claimed = DateTime.SpecifyKind(claimed, DateTimeKind.Utc);
+        var stale = relay.IsStaleCut(claimed);
+        if (relay.ReclaimedAtUtc is null && !stale)
+        {
+            return Result<RelayHandbackResultDto>.Failure(RelayRefusals.NotOverruled, RelayRefusals.NotOverruledCode);
+        }
+
+        var cutSince = stale && request.Changes.Count > 0
+            ? DateTime.SpecifyKind(request.Changes.Min(c => c.RecordedAtUtc), DateTimeKind.Utc)
+            : claimed;
         var already = await _reviews.GetForCutAsync(relay.Id, cutSince, cancellationToken);
         if (already.Any(i => i.Kind == RelayReviewKind.ToReEnter))
         {
@@ -99,8 +110,8 @@ public sealed class ListOverruledCutCommandHandler : IRequestHandler<ListOverrul
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             await _unitOfWork.CommitTransactionAsync(cancellationToken);
 
-            _logger.LogInformation("US-7: the overruled cut of clinic {ClinicId} is listed « À reprendre » — {Count} record(s).",
-                relay.ClinicId, items.Count);
+            _logger.LogInformation("US-7: the {Kind} cut of clinic {ClinicId} is listed « À reprendre » — {Count} record(s).",
+                stale ? "stale" : "overruled", relay.ClinicId, items.Count);
             return Result<RelayHandbackResultDto>.Success(new RelayHandbackResultDto(false, 0, 0, items.Count));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

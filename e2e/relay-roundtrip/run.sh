@@ -271,7 +271,8 @@ echo "  ✓ both clean"
 
 # ── an unreadable lease file after a returned cut (2026-11-16, Dr Hamdane: the copy froze 13 days) ─────────────────
 # An unreadable lease reads « holding since 1970 » — older than the cut the cloud already took back, so the cloud
-# ignored it and refused its return for ever. Now the cloud says « stale » and the PC lets an empty cut go by itself.
+# ignored it and refused its return for ever. Now the cloud says « stale » and the PC lets that cut go by itself: the
+# agenda job's writes are dropped, a person's save is listed « À reprendre » on the cloud first.
 step "the PC restarts on an unreadable lease file: it repairs itself, the cloud never locks"
 docker stop $P-pc >/dev/null
 docker run --rm -v $P-pc-local:/l --entrypoint sh node:22-bookworm-slim -c \
@@ -285,16 +286,31 @@ sql pc 'INSERT INTO "ClinicChangeCursors" ("ClinicId", "Epoch", "EpochFromSeq", 
           SELECT c."Id", s, true, gen_random_uuid()::text, NULL, 0, 1, now(), '"'"'Appointment'"'"'
           FROM "Clinics" c, generate_series(1, 3) s;' >/dev/null
 [ "$(sql pc 'SELECT count(*) FROM "ClinicChanges" WHERE "Automatic"')" = "3" ] || fail "could not plant the agenda job's writes"
+# …and one save a person made on the PC. 2026-11-30 evening: such a save kept Dr Hamdane's updated PC stuck for good.
+SAVED=$(sql pc 'SELECT "Id" FROM "Patients" ORDER BY "Id" LIMIT 1')
+[ -n "$SAVED" ] || fail "no patient on the PC to plant a person's save on"
+sql pc "UPDATE \"Patients\" SET \"Notes\" = 'saisi sur le PC' WHERE \"Id\" = '$SAVED';
+        UPDATE \"ClinicChangeCursors\" SET \"LastSeq\" = 4;
+        INSERT INTO \"ClinicChanges\" (\"ClinicId\", \"Seq\", \"Automatic\", \"EntityKey\", \"IdempotencyKey\", \"Op\", \"Origin\", \"RecordedAtUtc\", \"Table\")
+          SELECT \"ClinicId\", 4, false, '$SAVED', NULL, 0, 1, now(), 'Patient' FROM \"Patients\" WHERE \"Id\" = '$SAVED';" >/dev/null
+[ "$(sql pc 'SELECT count(*) FROM "ClinicChanges" WHERE NOT "Automatic"')" = "1" ] || fail "could not plant a person's save"
+TO_REENTER='SELECT count(*) FROM "RelayReviewItems" WHERE "Kind" = 4'
+listed_before=$(sql cloud "$TO_REENTER")
 docker start $P-pc >/dev/null
 pc_link
-pc_let_go() { alive $P-pc && docker logs $P-pc 2>&1 | grep -q "already back in the cloud and held no work"; }
-wait_for 240 "the PC let go of a cut the cloud already had" pc_let_go
+pc_let_go() { alive $P-pc && docker logs $P-pc 2>&1 | grep -q "listed .* there and the copy starts afresh"; }
+wait_for 240 "the PC listed the person's save and let go of a cut the cloud already had" pc_let_go
 pc_not_holding || fail "the PC still holds the cabinet's saves after letting the stale cut go"
 [ "$(sql pc 'SELECT count(*) FROM "ClinicChanges"')" = "0" ] || fail "the stale cut's log is still on the PC"
+# Exactly the person's save is « À reprendre » — not the robot's three writes: the cloud's own job made them.
+[ "$(sql cloud "$TO_REENTER")" = "$((listed_before + 1))" ] || fail "not exactly one line « À reprendre » for the cut"
+[ "$(sql cloud "$TO_REENTER AND \"Table\" = 'Patient' AND \"EntityKey\" = '$SAVED' AND \"CabinetVersion\" LIKE '%saisi sur le PC%'")" = "1" ] \
+  || fail "the person's save is not « À reprendre » on the cloud with what was typed"
+echo "  ✓ the person's save is « À reprendre » on the cloud, the robot's writes are not"
 # The safety net: what was let go is on the PC's disk, whole, before the log went.
 kept=$(docker run --rm -v $P-pc-local:/l --entrypoint sh node:22-bookworm-slim -c \
-  'ls /l/dropped-cuts/cut-*.json | wc -l; cat /l/dropped-cuts/cut-*.json | grep -o "\"automatic\":true" | wc -l' | tr '\n' ' ')
-[ "$kept" = "1 3 " ] || fail "no whole copy of the let-go cut on the PC's disk (files, robot writes: $kept)"
+  'ls /l/dropped-cuts/cut-*.json | wc -l; for a in true false; do cat /l/dropped-cuts/cut-*.json | grep -o "\"automatic\":$a" | wc -l; done' | tr '\n' ' ')
+[ "$kept" = "1 3 1 " ] || fail "no whole copy of the let-go cut on the PC's disk (files, robot writes, saves: $kept)"
 echo "  ✓ a copy of the let-go cut is kept on the PC"
 [ "$(sql cloud 'SELECT ("PcHoldingSinceUtc" IS NULL)::text FROM "ClinicRelays" WHERE "Status" = 2')" = "true" ] \
   || fail "the cloud locked for a cut it had already taken back"
