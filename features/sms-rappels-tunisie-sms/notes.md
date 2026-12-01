@@ -164,7 +164,9 @@ What was promised to customers (owner, 2026-11-30) — this replaces the 2026-10
     Désactivés » + « Envoyés la veille (24 h avant) · 1 SMS par rendez-vous » · what the patient reads (the SAVED
     wording, rendered by the server's preview) · the forfait (« N restants sur M », meter, « dont X reportés ·
     nouveau forfait le … », « Historique » → a dialog). A non-admin sees the status and the forfait only. Not
-    included → one « Non inclus » cell with the way to get them;
+    included → one « Non inclus » cell with **« Nous contacter sur WhatsApp »** (admin only, the « Aide » menu's
+    number via `useHelpContact(request)`, the request pre-typed); where no WhatsApp number is published, the older
+    « Abonnement » + e-mail/telephone route. Its empty log says « Aucun rappel envoyé », never « Activez … »;
   - **status chips that count what they list** (`rappels/reminder-status-chips.tsx`) + the period at the row's end.
     They read the new **`ReminderLogDto.StatusCounts`** — the period and channel on screen, the status filter left
     out — because the old tiles were clinic-wide (« aujourd'hui », « 7 j ») while the filter spanned the period, so a

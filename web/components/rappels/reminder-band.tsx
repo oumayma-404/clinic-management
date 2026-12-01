@@ -1,8 +1,11 @@
 "use client"
 
 import Link from "next/link"
+import { MessageCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { useHelpContact } from "@/components/help-menu"
+import { EXTERNAL_LINK_REL } from "@/lib/whatsapp"
 import { STATUS_TONE_INK, STATUS_TONE_RAIL, type StatusTone } from "@/components/ui/status-tone"
 import type { ReminderAllowanceDto } from "@/lib/api/reminder-allowance"
 import { formatCalendarDay } from "@/lib/format"
@@ -256,29 +259,57 @@ function ForfaitCell({ forfait, onOpenHistory }: { forfait: ForfaitReadState; on
   )
 }
 
-/** Reminders are an option the vendor switches on per cabinet: off, there is nothing to state but how to get them. */
+/**
+ * Reminders are an option the vendor switches on per cabinet: off, there is nothing to state but how to get them —
+ * so the way to ask is ON the box (owner, 2026-12-01): « Nous contacter sur WhatsApp », the « Aide » menu's own
+ * number, with the request already typed. Where no WhatsApp number is published (a cabinet's own PC), the older
+ * route stays: « Abonnement » and the e-mail / telephone line.
+ *
+ * <p>The button is the admin's: the option is bought, and « Abonnement » is hidden from a secretary too.</p>
+ */
 function NotIncludedBand({ isAdmin, forfait }: { isAdmin: boolean; forfait: ReminderAllowanceDto | null }) {
+  const { whatsapp } = useHelpContact("Je souhaite activer les rappels SMS pour mes patients.")
+  const ask = isAdmin && whatsapp
+
   return (
-    <section aria-label="Votre rappel" className="flex flex-col gap-1.5 rounded-xl border bg-card p-4">
-      <p className="text-xs text-muted-foreground">Rappels SMS</p>
-      <div className="flex items-center gap-2">
-        <StatusDot on={false} />
-        <span className="text-base font-semibold">Non inclus</span>
+    <section
+      aria-label="Votre rappel"
+      className="flex flex-col gap-4 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <p className="text-xs text-muted-foreground">Rappels SMS</p>
+        <div className="flex items-center gap-2">
+          <StatusDot on={false} />
+          <span className="text-base font-semibold">Non inclus</span>
+        </div>
+        <p role="status" className="text-sm text-foreground/80">
+          Les rappels SMS ne sont pas inclus dans votre abonnement : aucun SMS n&apos;est envoyé à vos patients.
+          {ask ? (
+            " Contactez-nous pour les ajouter."
+          ) : (
+            isAdmin && (
+              <>
+                {" "}
+                Pour les activer, contactez-nous depuis{" "}
+                <Link href="/abonnement" className="underline coarse:inline-flex coarse:min-h-11 coarse:items-center">
+                  Abonnement
+                </Link>
+                .
+              </>
+            )
+          )}
+        </p>
+        {isAdmin && !ask && <ForfaitContact data={forfait} lead="Pour activer les rappels :" />}
       </div>
-      <p role="status" className="text-sm text-foreground/80">
-        Les rappels SMS ne sont pas inclus dans votre abonnement : aucun SMS n&apos;est envoyé à vos patients.
-        {isAdmin && (
-          <>
-            {" "}
-            Pour les activer, contactez-nous depuis{" "}
-            <Link href="/abonnement" className="underline coarse:inline-flex coarse:min-h-11 coarse:items-center">
-              Abonnement
-            </Link>
-            .
-          </>
-        )}
-      </p>
-      <ForfaitContact data={forfait} lead="Pour activer les rappels :" />
+
+      {ask && (
+        <Button asChild className="w-full shrink-0 gap-2 coarse:min-h-11 sm:w-auto">
+          <a href={whatsapp} target="_blank" rel={EXTERNAL_LINK_REL}>
+            <MessageCircle aria-hidden="true" className="size-4" />
+            Nous contacter sur WhatsApp
+          </a>
+        </Button>
+      )}
     </section>
   )
 }
