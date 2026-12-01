@@ -40,6 +40,10 @@ namespace ClinicManagement.Application.DTOs;
 /// The page used to <i>infer</i> « nothing is configured » from an empty log, which read false the day a cabinet
 /// switched SMS on and had not had an appointment since. No credential travels here, so every role may read it.
 /// </param>
+/// <param name="StatusCounts">
+/// The rows per status for the period and channel on screen, the status filter left out — what each status chip
+/// will list when tapped. Null only from a caller that predates it.
+/// </param>
 public record ReminderLogDto(
     PagedResult<ReminderStatusDto> Page,
     int SentToday,
@@ -49,4 +53,8 @@ public record ReminderLogDto(
     int HeldByAllowance,
     int HeldBySender,
     IReadOnlyList<string> SendingChannels,
-    bool WhatsAppOffered = false);
+    bool WhatsAppOffered = false,
+    ReminderLogStatusCountsDto? StatusCounts = null);
+
+/// <summary>How many log rows are in each status — see <see cref="ReminderLogDto.StatusCounts"/>.</summary>
+public record ReminderLogStatusCountsDto(int Sent, int Pending, int Blocked, int Failed);

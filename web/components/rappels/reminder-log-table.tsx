@@ -153,9 +153,9 @@ export function ReminderLogTable({
 
   return (
     /*
-      ⚠️ `@container`, and both trees hinge on IT, not on the viewport (§ 10.2): beside the 22 rem panel from `xl:`
-      this box is ~580 px on a 1280 px screen and ~740 px on a 1440 px one, while below `xl:` it is the page's width.
-      Three columns — patient · rendez-vous · statut — fit from a 512 px box; under that, cards.
+      ⚠️ `@container`, and both trees hinge on IT, not on the viewport (§ 10.2). Five columns — patient · rendez-vous
+      · envoi prévu · envoyé · statut — need a 672 px box: three dates that never wrap plus a name and a status.
+      Under that, cards. The page gives the log its whole width since the 2026-12-01 redesign (option A).
     */
     <div
       className={cn(
@@ -165,10 +165,9 @@ export function ReminderLogTable({
       aria-busy={refreshing || undefined}
     >
       {/* ⚠️ `failureReason` stays IN the card, exactly as it stays in the row: it is the only thing that makes
-          a failure actionable, and the comment below records that a tooltip is unreachable on the tablet a
-          dentist actually holds. A card list would have been an easy place to lose it. */}
+          a failure actionable, and a tooltip is unreachable on the tablet a dentist actually holds. */}
       <CardList
-        className="@lg:hidden"
+        className="@2xl:hidden"
         ariaLabel="Journal des rappels"
         items={rows}
         getKey={(r) => r.id}
@@ -196,18 +195,17 @@ export function ReminderLogTable({
         }
         fields={(r) => [
           { label: "Rendez-vous", value: r.appointmentAt ? formatDateTime(r.appointmentAt) : null },
-          { label: "SMS prévu", value: formatDateTime(r.scheduledAt) },
+          { label: "Envoi prévu", value: formatDateTime(r.scheduledAt) },
           { label: "Envoyé", value: r.sentAt ? formatDateTime(r.sentAt) : null },
           { label: "Destinataire", value: <span className="font-mono text-xs">{r.recipientMasked}</span> },
           ...(showChannel ? [{ label: "Canal", value: <span className="font-mono text-2xs">{r.channel}</span> }] : []),
         ]}
       />
-      <Table containerClassName="hidden @lg:block">
+      <Table containerClassName="hidden @2xl:block">
         <TableHeader>
-          {/* Headers a step quieter than the data: mono, uppercase, muted. In the stock primitive they are
-              `text-foreground`, i.e. as black as the values, so the eye cannot tell which is the content. */}
+          {/* Headers a step quieter than the data: mono, uppercase, muted. */}
           <TableRow>
-            {["Patient", "Rendez-vous", "Statut"].map((h) => (
+            {["Patient", "Rendez-vous", "Envoi prévu", "Envoyé", "Statut"].map((h) => (
               <TableHead
                 key={h}
                 className="whitespace-nowrap font-mono text-2xs font-medium uppercase tracking-[0.07em] text-muted-foreground"
@@ -220,12 +218,6 @@ export function ReminderLogTable({
         <TableBody>
           {rows.map((row) => (
             <TableRow key={row.id} className="relative">
-              {/*
-                Three columns, each a fact with its detail under it, instead of six thin ones: the masked number
-                (and the channel, where there is more than one) under the patient, the planned send under the visit,
-                the send time and the reason under the status. Same facts, half the scanning, and it fits beside the
-                message panel.
-              */}
               <TableCell className="relative">
                 <span
                   aria-hidden="true"
@@ -242,7 +234,7 @@ export function ReminderLogTable({
                   sent to patients, and hiding them would rewrite the past rather than remove a feature.
                 */}
                 {row.isRecall && (
-                  <Badge variant="secondary" className="ml-2 bg-muted text-muted-foreground">
+                  <Badge variant="secondary" className="ms-2 bg-muted text-muted-foreground">
                     relance
                   </Badge>
                 )}
@@ -252,15 +244,14 @@ export function ReminderLogTable({
                 </span>
               </TableCell>
               <TableCell className="whitespace-nowrap tabular-nums">
-                {row.appointmentAt ? (
-                  formatDateTime(row.appointmentAt)
-                ) : (
-                  // A faded dash, not a black one: the absence of an appointment is not a value to read.
-                  <span className="text-muted-foreground/60">—</span>
-                )}
-                <span className="mt-0.5 block text-xs text-muted-foreground">
-                  SMS prévu {formatDateTime(row.scheduledAt)}
-                </span>
+                {/* A faded dash, not a black one: an absent value is not a value to read. */}
+                {row.appointmentAt ? formatDateTime(row.appointmentAt) : <Absent />}
+              </TableCell>
+              <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
+                {formatDateTime(row.scheduledAt)}
+              </TableCell>
+              <TableCell className="whitespace-nowrap tabular-nums">
+                {row.sentAt ? formatDateTime(row.sentAt) : <Absent />}
               </TableCell>
               <TableCell>
                 <span className="flex flex-wrap items-center gap-2">
@@ -271,11 +262,6 @@ export function ReminderLogTable({
                     <Badge variant="secondary" className="bg-muted font-mono text-2xs text-muted-foreground">
                       {holdKindLabel(row.blockReason)}
                     </Badge>
-                  )}
-                  {row.sentAt && (
-                    <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-                      {formatDateTime(row.sentAt)}
-                    </span>
                   )}
                 </span>
                 {/*
@@ -294,6 +280,10 @@ export function ReminderLogTable({
       </Table>
     </div>
   )
+}
+
+function Absent() {
+  return <span className="text-muted-foreground/60">—</span>
 }
 
 /** « Rappels » lives in the Gestion zone; its empty states wear the hue the rail and the page eyebrow already do. */

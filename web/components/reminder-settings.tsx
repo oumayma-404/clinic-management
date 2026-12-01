@@ -54,7 +54,7 @@ const maskId = (id: string | null): string => (!id ? "" : id.length <= 4 ? id : 
  * gateway identity and credentials, overriding the per-install defaults. Secrets are write-only: the fields show a
  * "configuré / non configuré" badge and stay blank on load — leaving them blank keeps the stored secret.
  *
- * ⚠️ Switching SMS on, the send times and the message belong to `reminder-sms-card.tsx` in « Paramètres »
+ * ⚠️ Switching SMS on, the send times and the message belong to `rappels/reminder-message-sheet.tsx` on « Rappels »
  * (sms-rappels-tunisie-sms). This sheet still SENDS those three, from the settings as last read, because the PUT
  * replaces every field it is given — omitting them would wipe what the card saved. Where the vendor provides the
  * SMS gateway (`smsVendorManaged`), the SMS block is absent altogether.

@@ -41,6 +41,10 @@ public class ReminderLogSendingChannelsTests
         notifications.Setup(r => r.GetClinicLogCountsAsync(
                 ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ReminderLogCounts(0, 0, 0, 0, 0, 0));
+        notifications.Setup(r => r.GetClinicLogStatusCountsAsync(
+                ClinicId, It.IsAny<NotificationType?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ReminderLogStatusCounts(0, 0, 0, 0));
 
         var provider = new Mock<IReminderSettingsProvider>();
         provider.Setup(p => p.ResolveAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(settings);

@@ -74,3 +74,16 @@ Written before the first edit (`.claude/rules/regression-safety.md` § 1).
 | 48 | `WhatsAppOffered` on settings / allowance / log / console DTOs | wire | `/rappels`, channels sheet, strip, console fiche; `PlatformReadShape` | must change — read-shape name added |
 | 49 | sentences with no channel (bell, `MessagingRefusals`, recall refusal, PC de secours) | text | `MessagingAllowanceWarningTests` | must change — test now refuses « WhatsApp » |
 | 50 | the earlier walk's console heading wait | probe | `qa/promises/walk.mjs` | must change — waits on `#messaging-heading` |
+
+### « Rappels » redesign, option A (owner, 2026-12-01)
+
+| # | Touching | What it is | Other consumers | Verdict |
+|---|----------|------------|-----------------|---------|
+| 51 | `INotificationRepository.GetClinicLogStatusCountsAsync` (new) | read, one GROUP BY | the log query only | must change — every `Mock<INotificationRepository>` of the log handler stubs it (2 test classes) |
+| 52 | `ReminderLogDto.StatusCounts` (trailing, default null) | wire field | `/rappels` only (`reminderSettingsApi.log`) | unaffected elsewhere — additive |
+| 53 | `reminder-sms-card.tsx`, `reminder-counters.tsx`, `messaging-allowance-card.tsx` deleted | components | `rappels-screen.tsx` only (grep) | must change — replaced by band / chips / sheet |
+| 54 | `MessagingAllowanceHistory` → `ForfaitHistoryDialog` | component | `rappels-screen.tsx` only | must change |
+| 55 | `#rappels-sms` anchor | deep link | empty log « Activer », old walks | must re-test — opens the sheet (redesign B2) |
+| 56 | `ReminderLogTable` 3 → 5 columns, hinge `@lg` → `@2xl` | component | `/rappels` only | must re-test — C rows at 5 widths |
+| 57 | « Paramètres » link card « Ouvrir « Rappels » » | link | — | must re-test — D1 |
+| 58 | `qa/promises/walk.mjs` /rappels rows (A7, A8, A9, A10, B2, B3, C2b, E10, E11) | probe | — | superseded by `qa/redesign/walk.mjs` (A1, A3, A5, B3, B4, C) — annotated in the walk |

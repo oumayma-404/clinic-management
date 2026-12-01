@@ -192,6 +192,19 @@ export interface ReminderLogDto {
   sendingChannels: string[];
   /** Whether WhatsApp is offered at all (owner, 2026-11-30: not for now) — on every deployment, unlike the forfait read. */
   whatsAppOffered: boolean;
+  /**
+   * The rows per status for the period and channel on screen, the status filter left out — what each status chip
+   * lists when tapped. Unlike the clinic-wide counters above, these follow the filters. Null from an older server.
+   */
+  statusCounts: ReminderLogStatusCounts | null;
+}
+
+/** How many log rows are in each status — see `ReminderLogDto.statusCounts`. */
+export interface ReminderLogStatusCounts {
+  sent: number;
+  pending: number;
+  blocked: number;
+  failed: number;
 }
 
 /** Payload posted after a successful Meta Embedded-Signup run (Cloud onboarding). */

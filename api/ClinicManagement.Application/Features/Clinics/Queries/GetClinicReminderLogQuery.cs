@@ -88,14 +88,22 @@ public class GetClinicReminderLogQueryHandler : IRequestHandler<GetClinicReminde
             var (todayFrom, todayTo) = ClinicClock.TodayRangeUtc();
             var failedSince = todayFrom.AddDays(-GetClinicReminderLogQuery.FailedWindowDays);
 
+            var channel = ParseChannel(request.Channel);
+            var from = ParseLocalDayStart(request.From);
+            var to = ParseLocalDayEnd(request.To);
+
             var page = await _notificationRepository.GetClinicLogAsync(
                 user.ClinicId,
                 ParseStatus(request.Status),
-                ParseChannel(request.Channel),
-                ParseLocalDayStart(request.From),
-                ParseLocalDayEnd(request.To),
+                channel,
+                from,
+                to,
                 PageRequest.From(request.Page, request.PageSize),
                 cancellationToken);
+
+            // Every filter but the status: each chip on the page counts what tapping it will list.
+            var byStatus = await _notificationRepository.GetClinicLogStatusCountsAsync(
+                user.ClinicId, channel, from, to, cancellationToken);
 
             var counts = await _notificationRepository.GetClinicLogCountsAsync(
                 user.ClinicId, todayFrom, todayTo, failedSince, cancellationToken);
@@ -121,7 +129,9 @@ public class GetClinicReminderLogQueryHandler : IRequestHandler<GetClinicReminde
                 sending,
                 // Owner, 2026-11-30: not for now. On every deployment kind — this read is the one « Rappels » always
                 // has, where the forfait read 404s on a clinic's own PC.
-                WhatsAppOffered: _messaging.OffersWhatsApp));
+                WhatsAppOffered: _messaging.OffersWhatsApp,
+                StatusCounts: new ReminderLogStatusCountsDto(
+                    byStatus.Sent, byStatus.Pending, byStatus.Blocked, byStatus.Failed)));
         }
         catch (Exception ex) when (ex is not ConflictException)
         {

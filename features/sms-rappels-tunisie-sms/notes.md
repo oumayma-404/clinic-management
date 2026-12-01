@@ -138,6 +138,26 @@ What was promised to customers (owner, 2026-11-30) — this replaces the 2026-10
 
 ## Screens
 
+- **Since 2026-12-01 the page is option A of the redesign** (`design.md`, mockups in `mockups/`) — the two-column
+  layout below read as « super unbalanced »: a form edited once a month took a third of the screen beside the log
+  read every day. Top to bottom:
+  - header + **« Modifier le message »** (from `sm:`; below it the band's status row carries « Modifier »);
+  - **one band of equal cells** (`rappels/reminder-band.tsx`, hinged on its own `@container` at 672 px): « Activés /
+    Désactivés » + « Envoyés la veille (24 h avant) · 1 SMS par rendez-vous » · what the patient reads (the SAVED
+    wording, rendered by the server's preview) · the forfait (« N restants sur M », meter, « dont X reportés ·
+    nouveau forfait le … », « Historique » → a dialog). A non-admin sees the status and the forfait only. Not
+    included → one « Non inclus » cell with the way to get them;
+  - **status chips that count what they list** (`rappels/reminder-status-chips.tsx`) + the period at the row's end.
+    They read the new **`ReminderLogDto.StatusCounts`** — the period and channel on screen, the status filter left
+    out — because the old tiles were clinic-wide (« aujourd'hui », « 7 j ») while the filter spanned the period, so a
+    tile read 0 and opened 22 rows. The clinic-wide counters stay on the DTO, unread by this page;
+  - **the log, full width, five columns** (patient · rendez-vous · envoi prévu · envoyé · statut), cards below a
+    672 px box;
+  - **the editor is a side sheet** (`rappels/reminder-message-sheet.tsx`, full screen on a phone, sticky
+    Annuler/Enregistrer, discard confirmation). ⚠️ It **reads the settings itself when it opens** and saves with
+    that version — handing it the page's copy failed `check:responsive`'s P9 and would let a peer's save be
+    overwritten. `#rappels-sms` still opens it.
+- *The two bullets below describe the layout before 2026-12-01 and are kept for their reasons.*
 - **« Rappels SMS » lives ON `/rappels`** (owner, 2026-11-30: « not pointing to Paramètres … extremely intuitive »):
   `reminder-sms-card.tsx`, admins, open on arrival (`defaultExpanded`), right under the forfait strip — the switch, up to
   2 send times from 48/24/12/6/3/2 h, the message with variable buttons, a live server preview and « 112 / 157

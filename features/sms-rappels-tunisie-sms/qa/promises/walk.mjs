@@ -1,3 +1,7 @@
+// ⚠️ 2026-12-01 — « Rappels » was rebuilt (option A: band · chips · full-width log · side sheet). The /rappels rows
+// below (A7, A8, A9's roll-over sentence, A10, B2, B3, C2b, E10, E11) were written against the old « Rappel SMS »
+// card (`#rappels-sms`) and are superseded by `../redesign/walk.mjs`: A7/A8 → A1/A3, A10 → A5, B2/B3 → B4,
+// C2b → C1/C2, E10/E11 → B3. The console rows here are unaffected.
 // QA walk — Rappels : ce qui a été promis. Run from the scratchpad (playwright-core lives there):
 //   node <repo>/features/sms-rappels-tunisie-sms/qa/promises/walk.mjs <scratchpad>
 // Isolated stack: API :5099 (console site :5444) on clinic_sms_qa, web :3099, console :3444.
