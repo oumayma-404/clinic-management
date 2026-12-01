@@ -102,6 +102,13 @@ What was promised to customers (owner, 2026-11-30) — this replaces the 2026-10
   before roll-over** and carries nothing, and is never rewritten into the chain — or the first refold would bank every
   unused forfait since the cabinet opened. verify-schema `carried-in-matches-chain` re-derives it (drift only for the
   current month — a closed month is never rewritten).
+- **« Historique » starts at the first month under roll-over** (owner, 2026-12-01). The null-carry rows before it hold
+  the provisioned WhatsApp placeholder (200, never spendable, never carried); listed, « août 200 · 0 envoyé · 200
+  restants » above a December starting at 200 read as 800 messages lost. `GetReminderAllowanceHistoryQuery` floors on
+  the earliest non-null `CarriedInMessages` (only null rows → the current month alone). The rows stay in the database.
+- **Cabinets that paid before the feature** get their paid months' messages **by hand** — console « Complément
+  ponctuel » on the current month (owner, 2026-12-01: only paid cabinets, not the free-year ones; on prod that was one
+  cabinet, 200 for November). No code: one cabinet, a gesture that will never recur.
 - **Reminders are an option the vendor switches on per cabinet** — `ClinicSubscription.RemindersIncluded`, console
   « Rappels inclus » (`SetClinicRemindersIncludedFromConsoleCommand`, journaled `RemindersIncluded`/`RemindersExcluded`).
   Off: `ReminderSettingsProvider` resolves **no channel** (nothing scheduled; queued rows parked « Rappels non inclus
