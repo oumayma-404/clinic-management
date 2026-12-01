@@ -25,6 +25,24 @@ Blueprint: [`blueprint.md`](blueprint.md) · impact list: [`blast-radius.md`](bl
 - ⚠️ **The date was not substituted in the first cut** — `Shape.Of` replaced `{date}` with a placeholder to *measure*
   and composed from the un-dated template. Caught by `ReminderTextTests`; the shape now stores the dated template.
 
+## The wording and the cabinet's name (owner, 2026-12-01)
+
+- **Default:** « Rappel : Bonjour, n'oubliez pas votre rendez-vous pour {acte} le {date} chez {clinic}. » — no
+  `{patient}` (a name mistyped at the desk reads worse than none; the chip is still offered). `{acte}` is the main
+  act's catalogue name — `BookedActNames` reads `AppointmentProcedure.ProcedureName`, which is never the séance step
+  (checked on 1 124 booked rows: 0 differ from the catalogue name).
+- ⚠️ This **reverses** the old default's reason for leaving `{acte}` out (« an SMS shows on a lock screen ») — the
+  owner's call; a cabinet that agrees with the old reason removes it from its own wording.
+- **A visit with no act drops the act's lead word with it** (`ReminderText.EmptyActeWithItsLead`): « pour {acte} »,
+  « de / du {acte} », « d'{acte} », « : {acte} », « ({acte}) » — so the sentence never reads « pour le ». Only as a
+  word of its own: « commande{acte} » keeps « commande ».
+- **« Nom du cabinet »** in the message sheet = `ClinicReminderSettings.SmsClinicName` (60 max, migration
+  `AddReminderSmsClinicName`). Null = the cabinet's own name, so a later rename reaches the SMS; the sheet saves
+  `""` when the field is emptied or equals the cabinet's name. ⚠️ **Tri-state on the wire**, unlike the PUT's other
+  fields: omitted = unchanged, because the channels sheet's `updateRequestFrom` never sends it. The template is
+  judged against the name the SMS will state, and the preview takes the name being typed. A cabinet with no name is
+  shown as « votre cabinet » (`ReminderText.OwnClinicName`) — what is actually sent.
+
 ## One SMS, never two
 
 - **157 characters** (`ReminderText.SmsMaxLength`, the owner's figure for one SMS at Tunisie SMS). ⚠️ « 100 » on

@@ -79,6 +79,12 @@ export interface ReminderSettingsDto {
   messageVariables: string[];
   /** The wording sent while `messageTemplateBody` is empty. */
   defaultMessageTemplate: string;
+  /** The cabinet's name as the reminder states it, or null when the cabinet's own name is used. */
+  smsClinicName: string | null;
+  /** The cabinet's own name — what the reminder says when `smsClinicName` is null. */
+  clinicName: string | null;
+  /** Longest `smsClinicName` the save accepts. */
+  smsClinicNameMaxLength: number;
 }
 
 /** What the reminder editor shows while the doctor types — rendered by the same code that sends. */
@@ -235,6 +241,11 @@ export interface UpdateReminderSettingsRequest {
   whatsAppApiUrl?: string | null;
   leadTimeHours?: number[] | null;
   messageTemplateBody?: string | null;
+  /**
+   * Tri-state, unlike the fields around it: omitted ⇒ unchanged (the channels sheet never sends it, so
+   * `updateRequestFrom` leaves it out), `""` ⇒ the cabinet's own name, a value ⇒ set.
+   */
+  smsClinicName?: string | null;
   // Outbound email (SMTP). `smtpPassword` is write-only like the other two secrets.
   smtpHost?: string | null;
   smtpPort?: number | null;
@@ -301,8 +312,9 @@ export const reminderSettingsApi = {
   },
 
   /** Renders a draft wording for the editor: the sample text and the count the save checks. Writes nothing. */
-  preview: async (template: string | null): Promise<ReminderPreviewDto> =>
-    apiPost<ReminderPreviewDto>('/clinics/reminder-settings/preview', { template }),
+  /** `clinicName` omitted ⇒ the saved name; `""` ⇒ the cabinet's own; a value ⇒ the name being typed. */
+  preview: async (template: string | null, clinicName?: string): Promise<ReminderPreviewDto> =>
+    apiPost<ReminderPreviewDto>('/clinics/reminder-settings/preview', { template, clinicName }),
 
   // Cloud-only WhatsApp Embedded Signup. connect posts the SDK result; disconnect clears the connection.
   // A backend failure surfaces as an ApiError (thrown by the client) carrying the French message.

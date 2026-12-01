@@ -655,7 +655,7 @@ public class NotificationJob
             patient.LastName,
             appointment.AppointmentDateTime,
             appointment.BookedActNames(),
-            clinicName)).Text;
+            settings.SmsClinicName ?? clinicName)).Text;
     }
 
     private readonly Dictionary<Guid, string> _clinicNames = new();

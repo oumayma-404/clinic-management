@@ -10,6 +10,7 @@ public static class ReminderTemplateRules
     public const string NeedsDateCode = "reminder_template_needs_date";
     public const string TooLongCode = "reminder_template_too_long";
     public const string LeadTimeCode = "reminder_lead_time_invalid";
+    public const string ClinicNameTooLongCode = "reminder_clinic_name_too_long";
 
     /// <summary>The times a cabinet may choose between (hours before the appointment). Each one sent is one SMS.</summary>
     public static readonly IReadOnlyList<int> AllowedLeadTimeHours = [48, 24, 12, 6, 3, 2];

@@ -51,6 +51,9 @@ public sealed record ResolvedReminderSettings
     /// <summary>Custom reminder wording (per-clinic). Null ⇒ the built-in French default is used.</summary>
     public string? MessageTemplateBody { get; init; }
 
+    /// <summary>The cabinet's name as the reminder states it (per-clinic). Null ⇒ the cabinet's own name.</summary>
+    public string? SmsClinicName { get; init; }
+
     /// <summary>
     /// Whether the SMS channel has everything it needs to actually send (gateway URL + sender id + API key).
     /// This is the single source of truth for "SMS is sendable" — the SMS sender and the admin effective-status

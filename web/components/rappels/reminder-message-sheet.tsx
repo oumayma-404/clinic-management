@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DiscardChangesDialog } from "@/components/ui/discard-changes-dialog"
 import { FormErrorBanner } from "@/components/ui/form-error-banner"
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Switch } from "@/components/ui/switch"
@@ -23,6 +24,7 @@ import { cn } from "@/lib/utils"
 import {
   LEAD_TIME_LABELS,
   VARIABLE_LABELS,
+  savedClinicName,
   savedLeadTimes,
   savedMessage,
   savedSmsEnabled,
@@ -55,6 +57,7 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
   const [enabled, setEnabled] = useState(false)
   const [leadTimes, setLeadTimes] = useState<number[]>([])
   const [message, setMessage] = useState("")
+  const [clinicName, setClinicName] = useState("")
   const [preview, setPreview] = useState<ReminderPreviewDto | null>(null)
   const [previewFailed, setPreviewFailed] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -67,6 +70,7 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
     setEnabled(savedSmsEnabled(dto))
     setLeadTimes(savedLeadTimes(dto))
     setMessage(savedMessage(dto))
+    setClinicName(savedClinicName(dto))
   }
 
   // A fresh read per opening — never the page's copy, which is as old as its last refetch — and the version the
@@ -97,6 +101,7 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
     base !== null &&
     (enabled !== savedSmsEnabled(base) ||
       message !== savedMessage(base) ||
+      clinicName.trim() !== savedClinicName(base) ||
       leadTimes.join(",") !== savedLeadTimes(base).join(","))
   const guard = useDirtyGuard(open, onOpenChange, changed)
 
@@ -106,7 +111,8 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
     let cancelled = false
     const handle = window.setTimeout(async () => {
       try {
-        const result = await reminderSettingsApi.preview(message)
+        // `""` asks for the cabinet's own name — what an emptied field saves as.
+        const result = await reminderSettingsApi.preview(message, clinicName.trim())
         if (!cancelled) {
           setPreview(result)
           setPreviewFailed(false)
@@ -119,7 +125,7 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [message, open, base])
+  }, [message, clinicName, open, base])
 
   const toggleLeadTime = (hours: number) =>
     setLeadTimes((current) =>
@@ -150,6 +156,7 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
     conflict.clearMessage()
     try {
       const wording = message.trim()
+      const name = clinicName.trim().replace(/\s+/g, " ")
       const updated = await reminderSettingsApi.update({
         ...updateRequestFrom(base),
         version: base.version,
@@ -157,6 +164,8 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
         leadTimeHours: leadTimes,
         // The default wording is stored as « nothing », so a later improvement of the default reaches this cabinet.
         messageTemplateBody: wording === base.defaultMessageTemplate ? null : wording || null,
+        // The cabinet's own name is saved as « nothing » ("" clears), so a later rename of the cabinet reaches it.
+        smsClinicName: name === "" || name === (base.clinicName ?? "") ? "" : name,
       })
       onSaved(updated)
       toast.success(enabled ? "Message de rappel enregistré" : "Rappels SMS désactivés")
@@ -261,6 +270,24 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
                     </p>
                   )}
                 </fieldset>
+
+                <div className="space-y-2.5">
+                  <Label htmlFor="sms-reminder-clinic-name" className="text-sm font-medium">
+                    Nom du cabinet
+                  </Label>
+                  {/* What « chez {clinic} » says. Empty, or the cabinet's own name, saves as « use the cabinet's
+                      name », so renaming the cabinet later reaches the SMS. */}
+                  <Input
+                    id="sms-reminder-clinic-name"
+                    value={clinicName}
+                    onChange={(event) => setClinicName(event.target.value)}
+                    maxLength={base.smsClinicNameMaxLength}
+                    placeholder={base.clinicName ?? ""}
+                    disabled={saving}
+                    autoComplete="organization"
+                    className="md:text-sm"
+                  />
+                </div>
 
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-end justify-between gap-2">

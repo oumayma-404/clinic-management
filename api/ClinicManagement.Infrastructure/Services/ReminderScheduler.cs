@@ -299,7 +299,7 @@ public class ReminderScheduler : IReminderScheduler
             reach.Patient.LastName,
             appointmentUtc,
             [],
-            clinic?.Name ?? FallbackClinicName)).Text;
+            settings.SmsClinicName ?? clinic?.Name ?? FallbackClinicName)).Text;
 
         foreach (var channel in sendable)
         {

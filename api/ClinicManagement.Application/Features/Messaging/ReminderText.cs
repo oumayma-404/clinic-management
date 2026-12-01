@@ -42,6 +42,10 @@ public static class ReminderText
     /// <summary>What the message says when the clinic has no name on record, rather than « chez . ».</summary>
     public const string FallbackClinicName = "votre cabinet";
 
+    /// <summary>The cabinet's own name as a reminder states it — <see cref="FallbackClinicName"/> when it has none.</summary>
+    public static string OwnClinicName(string? clinicName) =>
+        string.IsNullOrWhiteSpace(clinicName) ? FallbackClinicName : clinicName.Trim();
+
     public const string PatientVariable = "{patient}";
     public const string DateVariable = "{date}";
     public const string ActeVariable = "{acte}";
@@ -50,9 +54,18 @@ public static class ReminderText
     public static readonly IReadOnlyList<string> Variables =
         [PatientVariable, DateVariable, ActeVariable, ClinicVariable];
 
-    /// <summary>The wording used when the cabinet has not written its own. No <c>{acte}</c>: an SMS shows on a lock screen.</summary>
+    /// <summary>
+    /// The wording used when the cabinet has not written its own (owner, 2026-12-01: « more professional »).
+    ///
+    /// <para><b>No <c>{patient}</c></b>: the name is whatever was typed at the desk, and a misspelt name in a message
+    /// from the cabinet reads worse than none. <b><c>{acte}</c> is in</b>, on the owner's call: it names the main act
+    /// booked (« Couronne / bridge », never the séance step — <c>BookedActNames</c> reads the catalogue name), and a
+    /// visit booked with no act drops « pour » with it (<see cref="Shape.Compose"/>). It replaced « Rappel :
+    /// {patient}, vous avez un rendez-vous le {date} chez {clinic}. », whose comment kept <c>{acte}</c> out because an
+    /// SMS shows on a lock screen — a cabinet that agrees removes it from its own wording.</para>
+    /// </summary>
     public const string DefaultTemplate =
-        "Rappel : {patient}, vous avez un rendez-vous le {date} chez {clinic}.";
+        "Rappel : Bonjour, n'oubliez pas votre rendez-vous pour {acte} le {date} chez {clinic}.";
 
     /// <summary>Room kept for the patient's name when judging a template at save (« Sami B. » and a little more).</summary>
     public const int ReservedPatientLength = 10;
@@ -70,6 +83,15 @@ public static class ReminderText
         string.Join("|", Variables.Select(Regex.Escape)), RegexOptions.Compiled);
     private static readonly Regex SpaceRun = new(@"[ ]{2,}", RegexOptions.Compiled);
     private static readonly Regex LineBreakRun = new(@"\n{3,}", RegexOptions.Compiled);
+
+    /// <summary>
+    /// What goes with <c>{acte}</c> when the visit has no act: « pour {acte} », « de {acte} », « d'{acte} »,
+    /// « : {acte} » and « ({acte}) » — so « votre rendez-vous pour {acte} le … » reads « votre rendez-vous le … »
+    /// rather than « pour le ».
+    /// </summary>
+    private static readonly Regex EmptyActeWithItsLead = new(
+        @"\s*\(\s*\{acte\}\s*\)|\s*(?:\b(?:pour|de|du)\s+|\bd'\s*|:\s*)\{acte\}",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     /// <summary>
     /// The GSM 03.38 basic alphabet: each of these is one character of the SMS. Anything else is either mapped by
@@ -352,7 +374,8 @@ public static class ReminderText
         /// </summary>
         public string Compose(string patient, string acte, string clinic)
         {
-            var text = Substitute(Substitute(Substitute(Template, PatientVariable, patient), ActeVariable, acte),
+            var template = acte.Length == 0 ? EmptyActeWithItsLead.Replace(Template, string.Empty) : Template;
+            var text = Substitute(Substitute(Substitute(template, PatientVariable, patient), ActeVariable, acte),
                 ClinicVariable, clinic);
             return Tidy(text);
         }

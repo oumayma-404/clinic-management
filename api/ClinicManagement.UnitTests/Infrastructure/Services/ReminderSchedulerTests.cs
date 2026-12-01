@@ -303,7 +303,8 @@ public class ReminderSchedulerTests
             Assert.Equal(NotificationStatus.Pending, n.Status);
             Assert.Equal(appointmentId, n.AppointmentId);
             Assert.Equal(patientId, n.PatientId);
-            Assert.Contains("Jean Dupont", n.Message);
+            // The default wording no longer names the patient (owner, 2026-12-01).
+            Assert.DoesNotContain("Jean Dupont", n.Message);
             Assert.Contains("Clinique Test", n.Message);
         });
     }

@@ -47,6 +47,11 @@ export function savedMessage(dto: ReminderSettingsDto): string {
   return dto.messageTemplateBody ?? dto.defaultMessageTemplate
 }
 
+/** The cabinet's name as the SMS states it now: the SMS name if one was saved, else the cabinet's own. */
+export function savedClinicName(dto: ReminderSettingsDto): string {
+  return dto.smsClinicName ?? dto.clinicName ?? ""
+}
+
 /** « la veille (24 h avant) » · « 2 jours avant et la veille (24 h avant) ». */
 export function leadTimesPhrase(hours: number[]): string {
   return hours.map((h) => LEAD_TIME_PHRASES[h] ?? `${h} h avant`).join(" et ")

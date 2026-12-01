@@ -39,6 +39,7 @@ public static class ReminderSettingsMappings
             WhatsAppApiUrl = settings?.WhatsAppApiUrl,
             LeadTimeHours = leadTimes.Count > 0 ? leadTimes : null,
             MessageTemplateBody = settings?.MessageTemplateBody,
+            SmsClinicName = settings?.SmsClinicName,
             WhatsAppBusinessAccountId = settings?.WhatsAppBusinessAccountId,
             WhatsAppConnectionStatus =
                 (settings?.WhatsAppConnectionStatus ?? Domain.Enums.WhatsAppConnectionStatus.NotConnected).ToString(),

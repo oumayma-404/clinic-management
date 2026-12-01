@@ -87,3 +87,15 @@ Written before the first edit (`.claude/rules/regression-safety.md` § 1).
 | 56 | `ReminderLogTable` 3 → 5 columns, hinge `@lg` → `@2xl` | component | `/rappels` only | must re-test — C rows at 5 widths |
 | 57 | « Paramètres » link card « Ouvrir « Rappels » » | link | — | must re-test — D1 |
 | 58 | `qa/promises/walk.mjs` /rappels rows (A7, A8, A9, A10, B2, B3, C2b, E10, E11) | probe | — | superseded by `qa/redesign/walk.mjs` (A1, A3, A5, B3, B4, C) — annotated in the walk |
+
+### New wording + « Nom du cabinet » (owner, 2026-12-01)
+
+| # | Touching | What it is | Other consumers | Verdict |
+|---|----------|------------|-----------------|---------|
+| 59 | `ReminderText.DefaultTemplate` | const | renderer (job, scheduler, preview), `CheckTemplate`'s « default always accepted », the DTO's `DefaultMessageTemplate` | must change — 2 tests pinned the old text (`ReminderTextTests`, `ReminderSchedulerTests`) |
+| 60 | `Shape.Compose` drops an empty `{acte}`'s lead word | renderer | every cabinet wording with `{acte}` | must re-test — `ReminderSmsClinicNameTests` (5 forms + a non-word) |
+| 61 | `ClinicReminderSettings.SmsClinicName` + migration | column | update command, provider, mapping | must change — `ApplyNonSecretSettings` untouched; set by its own method |
+| 62 | `ResolvedReminderSettings.SmsClinicName` | model | `NotificationJob.RenderAsync`, `ReminderScheduler` | must change — both read it first |
+| 63 | `UpdateReminderSettingsRequest.SmsClinicName` (tri-state) | wire | message sheet (sends), channels sheet (omits) | unaffected for the channels sheet — omitted = unchanged (tested) |
+| 64 | `PreviewReminderTextRequest.ClinicName` | wire | sheet (draft), band hook (omits → saved) | must change — both |
+| 65 | `GetClinicReminderSettingsQueryHandler` gains `IClinicRepository` | ctor | DI, 1 test class | must change |

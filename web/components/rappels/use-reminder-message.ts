@@ -65,8 +65,10 @@ export function useReminderMessage(enabled: boolean): ReminderMessageState {
     if (enabled) void reload()
   })
 
-  // The saved wording rendered by the server's own renderer, so the band shows exactly what goes out.
+  // The saved wording rendered by the server's own renderer, so the band shows exactly what goes out. Keyed on
+  // the SMS name too: renaming the cabinet in the sheet changes the text with the wording untouched.
   const wording = settings ? savedMessage(settings) : null
+  const smsName = settings?.smsClinicName ?? null
   useEffect(() => {
     if (wording === null) return
     let cancelled = false
@@ -83,7 +85,7 @@ export function useReminderMessage(enabled: boolean): ReminderMessageState {
     return () => {
       cancelled = true
     }
-  }, [wording])
+  }, [wording, smsName])
 
   return { settings, loading, loadFailed, reload, replace: setSettings, savedPreview, previewFailed }
 }

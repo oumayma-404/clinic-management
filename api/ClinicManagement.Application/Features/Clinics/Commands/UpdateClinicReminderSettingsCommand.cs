@@ -126,8 +126,22 @@ public class UpdateClinicReminderSettingsCommandHandler
 
             // Checked at save so the renderer, at send, only ever shortens a name or an act — never the doctor's text.
             var clinic = await _clinicRepository.GetByIdAsync(user.ClinicId, cancellationToken);
+
+            // The name the reminder will state once this save lands — the template is judged against IT, since a
+            // longer name leaves less room. Null in the request means « unchanged »; blank means « the cabinet's own ».
+            var smsClinicName = input.SmsClinicName is null
+                ? settings.SmsClinicName
+                : string.IsNullOrWhiteSpace(input.SmsClinicName) ? null : input.SmsClinicName.Trim();
+            if (smsClinicName is { Length: > ClinicReminderSettings.SmsClinicNameMaxLength })
+            {
+                return Result<ReminderSettingsDto>.Failure(
+                    $"Le nom du cabinet dans le SMS ne peut pas dépasser {ClinicReminderSettings.SmsClinicNameMaxLength} caractères.",
+                    ReminderTemplateRules.ClinicNameTooLongCode);
+            }
+
             var refusal = ReminderTemplateRules.CheckLeadTimes(input.LeadTimeHours)
-                ?? ReminderTemplateRules.CheckTemplate(input.MessageTemplateBody, clinic?.Name ?? string.Empty);
+                ?? ReminderTemplateRules.CheckTemplate(
+                    input.MessageTemplateBody, smsClinicName ?? clinic?.Name ?? string.Empty);
             if (refusal is not null)
             {
                 return Result<ReminderSettingsDto>.Failure(refusal.Sentence, refusal.Code);
@@ -151,6 +165,11 @@ public class UpdateClinicReminderSettingsCommandHandler
                     input.LeadTimeHours,
                     input.MessageTemplateBody,
                     allowPrivate);
+
+                if (input.SmsClinicName is not null)
+                {
+                    settings.SetSmsClinicName(input.SmsClinicName);
+                }
 
                 settings.ApplySmtpSettings(
                     input.SmtpHost,
@@ -209,6 +228,7 @@ public class UpdateClinicReminderSettingsCommandHandler
             }
             var dto = settings.ToDto(_vendorMessaging.SellsVendorMessaging, _vendorMessaging.OffersWhatsApp) with
             {
+                ClinicName = ReminderText.OwnClinicName(clinic?.Name),
                 SmsEffectiveStatus = resolved.SmsConfigured
                     ? ReminderEffectiveStatus.Configured
                     : ReminderEffectiveStatus.NotConfigured,

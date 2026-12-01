@@ -21,12 +21,13 @@ public class ReminderTextTests
         new(template, first, last, Appointment, acts, clinic);
 
     [Fact]
-    public void The_Default_Wording_Names_The_Patient_The_Moment_And_The_Cabinet()
+    public void The_Default_Wording_Names_The_Moment_And_The_Cabinet_But_Not_The_Patient()
     {
+        // Owner, 2026-12-01: no patient name by default (a name mistyped at the desk reads worse than none).
         var rendered = ReminderText.Render(Input());
 
         Assert.Equal(
-            "Rappel : Sami Ben Ali, vous avez un rendez-vous le 21/10/2026 à 14:30 chez Cabinet El Menzah.",
+            "Rappel : Bonjour, n'oubliez pas votre rendez-vous le 21/10/2026 à 14:30 chez Cabinet El Menzah.",
             rendered.Text);
         Assert.True(rendered.Fits);
     }

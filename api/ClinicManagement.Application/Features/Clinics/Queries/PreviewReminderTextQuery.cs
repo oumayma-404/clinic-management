@@ -36,6 +36,12 @@ public sealed record ReminderPreviewDto
 public sealed class PreviewReminderTextQuery : IRequest<Result<ReminderPreviewDto>>
 {
     public string? Template { get; init; }
+
+    /// <summary>
+    /// The cabinet's name as the editor has it now — null ⇒ what is saved (the SMS name, else the cabinet's own),
+    /// blank ⇒ the cabinet's own name. The same tri-state the save reads.
+    /// </summary>
+    public string? ClinicName { get; init; }
 }
 
 public sealed class PreviewReminderTextQueryHandler
@@ -44,15 +50,19 @@ public sealed class PreviewReminderTextQueryHandler
     /// <summary>A long, ordinary name, so the preview shows what a real one costs.</summary>
     private const string SampleFirstName = "Mohamed";
     private const string SampleLastName = "Ben Abdallah";
-    private static readonly IReadOnlyList<string> SampleActs = ["Détartrage", "Obturation composite"];
+    /// <summary>One ordinary act, so « pour {acte} » reads as most reminders will.</summary>
+    private static readonly IReadOnlyList<string> SampleActs = ["Détartrage"];
 
     private readonly ICurrentClinicResolver _clinicResolver;
     private readonly IClinicRepository _clinics;
+    private readonly IClinicReminderSettingsRepository _settings;
 
-    public PreviewReminderTextQueryHandler(ICurrentClinicResolver clinicResolver, IClinicRepository clinics)
+    public PreviewReminderTextQueryHandler(
+        ICurrentClinicResolver clinicResolver, IClinicRepository clinics, IClinicReminderSettingsRepository settings)
     {
         _clinicResolver = clinicResolver;
         _clinics = clinics;
+        _settings = settings;
     }
 
     public async Task<Result<ReminderPreviewDto>> Handle(
@@ -67,7 +77,10 @@ public sealed class PreviewReminderTextQueryHandler
             }
 
             var clinic = await _clinics.GetByIdAsync(clinicId.Value, cancellationToken);
-            var clinicName = clinic?.Name ?? string.Empty;
+            var smsName = request.ClinicName is null
+                ? (await _settings.GetByClinicIdAsync(clinicId.Value, cancellationToken))?.SmsClinicName
+                : string.IsNullOrWhiteSpace(request.ClinicName) ? null : request.ClinicName.Trim();
+            var clinicName = smsName ?? clinic?.Name ?? string.Empty;
 
             var tomorrowAt1430 = ClinicClock.ToUtc(ClinicClock.ClinicToday().AddDays(1).AddHours(14).AddMinutes(30));
             var rendered = ReminderText.Render(new ReminderTextInput(

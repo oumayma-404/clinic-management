@@ -103,6 +103,18 @@ public sealed record ReminderSettingsDto
     /// <summary>The wording sent when <see cref="MessageTemplateBody"/> is empty.</summary>
     public string DefaultMessageTemplate { get; init; } = ReminderText.DefaultTemplate;
 
+    /// <summary>The cabinet's name as the reminder states it, or null when the cabinet's own name is used.</summary>
+    public string? SmsClinicName { get; init; }
+
+    /// <summary>
+    /// The cabinet's own name as the reminder states it when <see cref="SmsClinicName"/> is null — « votre cabinet »
+    /// for a cabinet with no name, so the editor shows exactly what is sent.
+    /// </summary>
+    public string? ClinicName { get; init; }
+
+    /// <summary>Longest <see cref="SmsClinicName"/> the save accepts.</summary>
+    public int SmsClinicNameMaxLength { get; init; } = Domain.Entities.ClinicReminderSettings.SmsClinicNameMaxLength;
+
     /// <summary>
     /// Round-tripped by the settings sheet so two tabs cannot silently overwrite each other's channel configuration.
     /// <c>0</c> means « not supplied » and skips the check — which is what it was doing for every save.
@@ -132,6 +144,12 @@ public sealed record UpdateReminderSettingsRequest
     public string? WhatsAppApiUrl { get; init; }
     public IReadOnlyList<int>? LeadTimeHours { get; init; }
     public string? MessageTemplateBody { get; init; }
+
+    /// <summary>
+    /// The cabinet's name in the reminder. <b>Tri-state</b>, unlike the fields above: absent/null ⇒ unchanged (the
+    /// channels sheet never sends it), blank ⇒ cleared (the cabinet's own name is used), a value ⇒ set.
+    /// </summary>
+    public string? SmsClinicName { get; init; }
 
     // Outbound email (SMTP). Non-secret fields replace/clear as above; SmtpPassword is write-only like the two
     // other secrets — omitted/blank leaves the stored one untouched.
@@ -166,4 +184,7 @@ public sealed record ConnectWhatsAppRequest
 public sealed record PreviewReminderTextRequest
 {
     public string? Template { get; init; }
+
+    /// <summary>The cabinet's name as typed in the editor; null ⇒ what is saved, blank ⇒ the cabinet's own name.</summary>
+    public string? ClinicName { get; init; }
 }

@@ -114,7 +114,7 @@ const call = api(token)
 // Every run starts from the same state: an earlier run that stopped halfway must not decide this one's results.
 sql(`delete from "Notifications" where "ClinicId"='${IBN}'`)
 sql(`delete from "Appointments" where "ClinicId"='${IBN}' and "Notes"='${MARK}'`)
-sql(`update "ClinicReminderSettings" set "SmsEnabled"=null, "MessageTemplateBody"=null, "LeadTimeHours"=null where "ClinicId"='${IBN}'`)
+sql(`update "ClinicReminderSettings" set "SmsEnabled"=null, "MessageTemplateBody"=null, "LeadTimeHours"=null, "SmsClinicName"=null where "ClinicId"='${IBN}'`)
 {
   // Reminders included for this cabinet (the vendor's switch — arranged here, the console is not part of this walk).
   sql(`update "ClinicSubscriptions" set "RemindersIncluded"=false where "ClinicId"='${IBN}'`)
@@ -241,6 +241,46 @@ try {
   await page.keyboard.press('Escape')
   await dlg.waitFor({ state: 'hidden', timeout: 5000 })
 } catch (e) { bad('A5', 'threw', e.message) }
+
+// ── E — the new wording and the SMS's cabinet name (owner, 2026-12-01) ──────────────────────────────────────
+try {
+  await openRappels(page)
+  const bubble = await band(page).innerText()
+  check('E1', /Rappel : Bonjour, n'oubliez pas votre rendez-vous pour Détartrage le/.test(bubble),
+    'the band shows the new default wording, with the act', bubble.match(/Rappel[^\n]*/)?.[0] ?? '')
+  check('E1', !/Mohamed|Ben Abdallah/.test(bubble), 'no patient name in the default wording')
+
+  // A cabinet with no name is sent as « votre cabinet » — and this copy's cabinet has none, so both are checked.
+  const cabinet = sql(`select "Name" from "Clinics" where "Id"='${IBN}'`) || 'votre cabinet'
+  check('E2', cabinet.length > 0, `the expected name is not empty (${cabinet})`)
+  await page.getByRole('button', { name: 'Modifier le message' }).click()
+  const field = page.locator('#sms-reminder-clinic-name')
+  await field.waitFor({ timeout: 10000 })
+  check('E2', (await field.inputValue()) === cabinet, `« Nom du cabinet » prefilled with the cabinet's name (${cabinet})`)
+  await field.fill('Dr Salma Ben Youssef')
+  const follows = await page.waitForFunction(
+    () => /chez Dr Salma Ben Youssef\./.test(document.querySelector('[role="dialog"]')?.innerText ?? ''), null, { timeout: 8000 })
+    .then(() => true).catch(() => false)
+  check('E2', follows, 'the preview follows the name being typed')
+  await shot(page, 'E2-clinic-name')
+  await sheet(page).getByRole('button', { name: 'Enregistrer' }).click()
+  await sheet(page).waitFor({ state: 'hidden', timeout: 10000 })
+  await page.waitForFunction(() => /chez Dr Salma Ben Youssef/.test(document.querySelector('section[aria-label="Votre rappel"]')?.innerText ?? ''), null, { timeout: 8000 }).catch(() => {})
+  check('E2', /chez Dr Salma Ben Youssef/.test(await band(page).innerText()), 'the band states the new name after the save')
+  const storedName = sql(`select coalesce("SmsClinicName",'<null>') from "ClinicReminderSettings" where "ClinicId"='${IBN}'`)
+  check('E2', storedName === 'Dr Salma Ben Youssef', 'stored as the SMS name', storedName)
+
+  // E3 — emptied, it goes back to the cabinet's own name and stores nothing.
+  await page.getByRole('button', { name: 'Modifier le message' }).click()
+  await field.waitFor({ timeout: 10000 })
+  await field.fill('')
+  await sheet(page).getByRole('button', { name: 'Enregistrer' }).click()
+  await sheet(page).waitFor({ state: 'hidden', timeout: 10000 })
+  const cleared = sql(`select coalesce("SmsClinicName",'<null>') from "ClinicReminderSettings" where "ClinicId"='${IBN}'`)
+  check('E3', cleared === '<null>', 'an emptied field stores nothing (the cabinet\'s own name)', cleared)
+  await page.waitForTimeout(1200)
+  check('E3', (await band(page).innerText()).includes(`chez ${cabinet}`), `the band is back to « chez ${cabinet} »`)
+} catch (e) { bad('E', 'threw', e.message) }
 
 // ── B ─────────────────────────────────────────────────────────────────────────────────────────────────────
 try {
