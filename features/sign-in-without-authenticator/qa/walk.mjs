@@ -29,6 +29,13 @@ async function waitText(page, re, timeout = 30000) {
   while (Date.now() < until) { if (re.test(await bodyText(page))) return true; await page.waitForTimeout(400) }
   return false
 }
+/** True once the cabinet of `email` has its « dernière archive téléchargée » committed — the archive's last write. */
+async function archiveDelivered(email, timeout = 150000) {
+  const q = `select coalesce(c."LastArchiveDownloadedAtUtc"::text, '') from "Users" u join "Clinics" c on c."Id" = u."ClinicId" where lower(u."Email") = lower('${email}')`
+  const until = Date.now() + timeout
+  while (Date.now() < until) { if (sql(q)) return true; await new Promise(r => setTimeout(r, 2000)) }
+  return false
+}
 let cur = null
 async function scenario(id, fn) {
   cur = null
@@ -208,6 +215,10 @@ await scenario('B9', async () => {
   const d = await dl.catch(() => null)
   check('B9', !!d, 'the archive download starts after the password', d ? d.suggestedFilename() : 'no download')
   check('D3', true, 'archive step-up offered the password field (see B6)')
+  // Main's « archive livrée » save stalls ~60 s on its own audit lock and blocks this cabinet's audited saves
+  // meanwhile (pre-existing, run-3.md § Observations) — wait for it, or B7's « Masquer » lands inside the stall.
+  const t0 = Date.now(), delivered = await archiveDelivered(A.email)
+  check('B9', delivered, 'the archive is recorded as delivered', `after ${Math.round((Date.now() - t0) / 1000)} s`)
 })
 
 // ── B7 · D4 (mode discret) ──────────────────────────────────────────────────────────────────────────────────

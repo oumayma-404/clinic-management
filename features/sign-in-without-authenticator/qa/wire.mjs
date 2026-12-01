@@ -2,7 +2,7 @@
 import { freshCode } from './totp.mjs'
 
 const OLD = 'http://localhost:5098/api', NEW = 'http://localhost:5094/api'
-const SALMA = { email: 'salma.benyoussef@cabinet-ibnkhaldoun.tn', password: 'QaAudit2026!y', secret: '4YRLT22RBPRP3RRKUKLFQERU4H62BRBO' }
+const SALMA = { email: 'salma.benyoussef@cabinet-ibnkhaldoun.tn', password: 'QaAudit2026!y', secret: process.env.SALMA_SECRET ?? '4YRLT22RBPRP3RRKUKLFQERU4H62BRBO' }
 const findings = []
 const ok = (id, m) => console.log(`  ✅ [${id}] ${m}`)
 const bad = (id, m, d = '') => { console.log(`  ❌ [${id}] ${m} ${d}`); findings.push({ id, m, d }) }

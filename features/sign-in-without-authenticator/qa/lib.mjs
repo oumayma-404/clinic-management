@@ -5,7 +5,7 @@ export const WEB = 'http://localhost:3094'
 export const API = 'http://localhost:5094/api'
 export const OLD_API = 'http://localhost:5098/api'
 export const MAILPIT = 'http://localhost:8025/api/v1'
-export const SALMA = { email: 'salma.benyoussef@cabinet-ibnkhaldoun.tn', password: 'QaAudit2026!y', secret: '4YRLT22RBPRP3RRKUKLFQERU4H62BRBO' }
+export const SALMA = { email: 'salma.benyoussef@cabinet-ibnkhaldoun.tn', password: 'QaAudit2026!y', secret: process.env.SALMA_SECRET ?? '4YRLT22RBPRP3RRKUKLFQERU4H62BRBO' }
 export const DESK = { email: 'qa.secretary@ibnkhaldoun.test', password: 'QaAudit2026!y' }
 export const DOC = { email: 'qa.doctor@ibnkhaldoun.test', password: 'QaAudit2026!y' }
 
