@@ -45,13 +45,27 @@ public class ClinicMessagingMonth : Entity<Guid>
     /// </summary>
     public int ConsumedMessages { get; private set; }
 
+    /// <summary>
+    /// What the cabinet had left at the end of the month before, carried into this one — unused messages never expire
+    /// (owner, 2026-11-30). Written by <c>MessagingCarryOver</c> only.
+    ///
+    /// <para>⚠️ <b>Null is « written before roll-over existed »</b>, never zero: such a row carries nothing in and,
+    /// read as the previous month, carries nothing out — so the months before the feature bank nothing.</para>
+    /// </summary>
+    public int? CarriedInMessages { get; private set; }
+
     public DateTime CreatedAt { get; private set; }
 
     public DateTime? UpdatedAt { get; private set; }
 
     private ClinicMessagingMonth() { } // For EF Core
 
-    public static ClinicMessagingMonth For(Guid clinicId, string monthKey, int allowanceMessages, DateTime createdAtUtc)
+    /// <param name="carriedInMessages">
+    /// What the month before left over — <c>MessagingCarryOver.CarriedInto</c>'s answer. Every production writer passes
+    /// it; the default exists for a cabinet's very first month, which has nothing to carry.
+    /// </param>
+    public static ClinicMessagingMonth For(
+        Guid clinicId, string monthKey, int allowanceMessages, DateTime createdAtUtc, int carriedInMessages = 0)
     {
         if (clinicId == Guid.Empty)
         {
@@ -68,12 +82,18 @@ public class ClinicMessagingMonth : Entity<Guid>
             throw new ArgumentException("Le forfait ne peut pas être négatif.", nameof(allowanceMessages));
         }
 
+        if (carriedInMessages < 0)
+        {
+            throw new ArgumentException("Le report ne peut pas être négatif.", nameof(carriedInMessages));
+        }
+
         return new ClinicMessagingMonth
         {
             Id = Guid.NewGuid(),
             ClinicId = clinicId,
             MonthKey = monthKey.Trim(),
             AllowanceMessages = allowanceMessages,
+            CarriedInMessages = carriedInMessages,
             CreatedAt = createdAtUtc
         };
     }
@@ -110,10 +130,34 @@ public class ClinicMessagingMonth : Entity<Guid>
     }
 
     /// <summary>
-    /// What is left, floored at zero (AC-2.1). Never negative: a cancellation can put consumption above the
-    /// allowance, and « −17 rappels » is not a quantity a practice can act on.
+    /// Rewrites what was carried in from the month before. Idempotent; only <c>MessagingCarryOver</c> computes the
+    /// figure, so the chain has one definition.
     /// </summary>
-    public int RemainingMessages => Math.Max(0, AllowanceMessages - ConsumedMessages);
+    public void SetCarriedIn(int carriedInMessages, DateTime whenUtc)
+    {
+        if (carriedInMessages < 0)
+        {
+            throw new ArgumentException("Le report ne peut pas être négatif.", nameof(carriedInMessages));
+        }
+
+        if (CarriedInMessages == carriedInMessages)
+        {
+            return;
+        }
+
+        CarriedInMessages = carriedInMessages;
+        UpdatedAt = whenUtc;
+    }
+
+    /// <summary>What can be spent this month: this month's forfait plus what the month before left over.</summary>
+    public int AvailableMessages => AllowanceMessages + (CarriedInMessages ?? 0);
+
+    /// <summary>
+    /// What is left, floored at zero (AC-2.1). Never negative: a cancellation can put consumption above what was
+    /// available, and « −17 rappels » is not a quantity a practice can act on. It is also exactly what the next month
+    /// is carried.
+    /// </summary>
+    public int RemainingMessages => Math.Max(0, AvailableMessages - ConsumedMessages);
 
     /// <summary>Nothing left to send with. A zero allowance is exhausted from the first tick (AC-8.2's own note).</summary>
     public bool IsExhausted => RemainingMessages == 0;

@@ -35,10 +35,14 @@ public record RecordMessagingAllowanceRequest(
     decimal? AmountDt,
     string? Method,
     string? Reference,
-    string? Note);
+    string? Note,
+    int? AddPerMonth = null);
 
 /// <summary>
 /// The body of « annuler cette allocation » (AC-7.1). The motif is <b>mandatory</b>: the current month's forfait can
 /// fall below what the cabinet has already spent, and « pourquoi ce forfait a-t-il diminué ? » has to stay answerable.
 /// </summary>
 public record CancelMessagingAllowanceRequest(string? Reason);
+
+/// <summary>The console's « Rappels inclus » switch (owner, 2026-11-30).</summary>
+public record SetRemindersIncludedRequest(bool Included);

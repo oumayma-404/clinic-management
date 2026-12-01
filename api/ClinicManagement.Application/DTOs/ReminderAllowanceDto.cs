@@ -20,10 +20,20 @@ public class ReminderAllowanceDto
     public string MonthLabel { get; set; } = string.Empty;
 
     /// <summary>
-    /// What the vendor allowed this month, or <b>null</b> where the cabinet has no counting row at all
+    /// What the cabinet can spend this month — this month's forfait <b>plus</b> what last month left over (unused
+    /// messages roll over, owner 2026-11-30) — or <b>null</b> where the cabinet has no counting row at all
     /// (<see cref="Measured"/> false). Null, never 0: see the ⚠️ on the class.
     /// </summary>
     public int? Allowance { get; set; }
+
+    /// <summary>The part of <see cref="Allowance"/> carried in from last month, or null where nothing was measured.</summary>
+    public int? CarriedIn { get; set; }
+
+    /// <summary>
+    /// Whether this cabinet's subscription includes reminders. Always true where the cabinet runs its own gateway;
+    /// where the vendor sends, only once the vendor switched it on in the console (owner, 2026-11-30).
+    /// </summary>
+    public bool RemindersIncluded { get; set; } = true;
 
     /// <summary>WhatsApp reminders sent this month, or null where nothing was measured.</summary>
     public int? Consumed { get; set; }
@@ -91,6 +101,12 @@ public class ReminderAllowanceDto
     /// the button anyway would be a dead control whose failure the practice cannot act on (§ 0).</para>
     /// </summary>
     public bool CanConnect { get; set; }
+
+    /// <summary>
+    /// Whether WhatsApp is offered at all (owner, 2026-11-30: not for now). False, « Rappels » shows no WhatsApp: no
+    /// sender state, no connection card, no channel filter, no WhatsApp wording.
+    /// </summary>
+    public bool WhatsAppOffered { get; set; }
 }
 
 /// <summary>
@@ -104,12 +120,15 @@ public class ReminderAllowanceDto
 /// False ⇒ no counting row for that month, which reads « non mesuré » and is a statement about us. A month
 /// <b>before</b> the cabinet existed is not in the list at all rather than unmeasured (D-5).
 /// </param>
+/// <param name="Allowance">What could be spent that month: its forfait plus what the month before left over.</param>
+/// <param name="CarriedIn">The part of <paramref name="Allowance"/> carried in, or null where nothing was measured.</param>
 public record ReminderAllowanceMonthDto(
     string Month,
     string MonthLabel,
     int? Allowance,
     int? Consumed,
-    bool Measured);
+    bool Measured,
+    int? CarriedIn = null);
 
 /// <summary>
 /// The twelve preceding Tunisian months plus the current one, newest first (AC-2.3).

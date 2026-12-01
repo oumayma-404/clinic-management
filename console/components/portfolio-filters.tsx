@@ -153,7 +153,7 @@ export function PortfolioFilters({
       </fieldset>
 
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-sm font-medium">Rappels WhatsApp</legend>
+        <legend className="mb-1.5 text-sm font-medium">Rappels</legend>
         <div className="flex flex-wrap gap-2">
           {messagingFilters.map((filter) => {
             const active = query.messaging === filter.value;

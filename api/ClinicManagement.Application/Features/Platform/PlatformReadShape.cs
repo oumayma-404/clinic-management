@@ -209,6 +209,12 @@ public static class PlatformReadShape
         "MessagingMonth",
         "MessagingMonthLabel",
         "MessagingNearThresholdPercent",
+        // Owner, 2026-11-30: unused messages roll over (a count carried into the month) and reminders are an option the
+        // vendor switches on per cabinet (a boolean). Neither can reach a patient.
+        "RemindersIncluded",
+        "CarriedIn",
+        // Owner, 2026-11-30: WhatsApp is not offered for now — a deployment-wide boolean, nothing about a patient.
+        "WhatsAppOffered",
         "Allowance",
         "Consumed",
         "Remaining",

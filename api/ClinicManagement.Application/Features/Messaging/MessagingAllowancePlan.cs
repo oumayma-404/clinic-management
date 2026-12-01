@@ -9,7 +9,32 @@ namespace ClinicManagement.Application.Features.Messaging;
 /// What one submitted allocation turns out to be: a standing figure or a top-up, and the Tunisian month it starts
 /// applying in.
 /// </summary>
-public sealed record MessagingAllocationPlan(MessagingAllowanceKind Kind, int Messages, string EffectiveMonth);
+/// <param name="AddedPerMonth">
+/// Set when the vendor asked to <b>add</b> N to every month (« Ajouter chaque mois »): <paramref name="Messages"/> is then
+/// the resulting standing figure, and this is the N — what the entry's note states.
+/// </param>
+/// <param name="StandingBefore">The standing figure in force before an addition, for the same note.</param>
+public sealed record MessagingAllocationPlan(
+    MessagingAllowanceKind Kind,
+    int Messages,
+    string EffectiveMonth,
+    int? AddedPerMonth = null,
+    int? StandingBefore = null)
+{
+    /// <summary>« Ajout de 200 par mois (200 → 400). », or null for any other form.</summary>
+    public string? AdditionNote => AddedPerMonth is { } added
+        ? $"Ajout de {added} par mois ({StandingBefore ?? 0} → {Messages})."
+        : null;
+
+    /// <summary>The note the entry carries: the addition's own sentence first, then whatever the vendor typed.</summary>
+    public string? NoteWith(string? typed)
+    {
+        var trimmed = string.IsNullOrWhiteSpace(typed) ? null : typed.Trim();
+        return AdditionNote is { } addition
+            ? trimmed is null ? addition : $"{addition} {trimmed}"
+            : trimmed;
+    }
+}
 
 /// <summary>
 /// The single decision behind AC-6.4a: <b>the server</b> works out whether the vendor recorded a standing figure or a
@@ -27,11 +52,17 @@ public sealed record MessagingAllocationPlan(MessagingAllowanceKind Kind, int Me
 public static class MessagingAllowancePlan
 {
     public const string NoFormError =
-        "Indiquez le forfait à enregistrer : un forfait mensuel, ou un complément ponctuel pour un mois donné.";
+        "Indiquez le forfait à enregistrer : un ajout chaque mois, un forfait mensuel, "
+        + "ou un complément ponctuel pour un mois donné.";
 
     public const string BothFormsError =
-        "Un forfait mensuel et un complément ponctuel sont deux enregistrements distincts : "
-        + "indiquez l'un ou l'autre, pas les deux.";
+        "Un ajout chaque mois, un forfait mensuel et un complément ponctuel sont des enregistrements distincts : "
+        + "indiquez-en un seul.";
+
+    public const string AddNeedsAtLeastOneError = "Indiquez combien de messages ajouter chaque mois (au moins 1).";
+
+    public const string MonthOnAdditionError =
+        "Un ajout chaque mois ne porte pas de mois : il s'applique dès ce mois-ci et à tous les mois suivants.";
 
     public const string MonthOnStandingError =
         "Un forfait mensuel ne porte pas de mois : son mois d'effet est déterminé par le serveur "
@@ -66,18 +97,27 @@ public static class MessagingAllowancePlan
     /// The Tunisian month « now », from <c>ClinicClock.CurrentMonthKey()</c>. A parameter for
     /// <c>MessagingAllowanceLedger</c>'s reason: an answer that reads the clock cannot be asked about a boundary.
     /// </param>
+    /// <param name="addPerMonth">
+    /// « Ajouter chaque mois » (owner, 2026-11-30): the vendor types how many to add, and the server adds it to the
+    /// standing figure in force — a cabinet on 200 that asks for 400 gets « +200 ». Recorded as an ordinary
+    /// <see cref="MessagingAllowanceKind.Standing"/> entry carrying the resulting figure, so the fold is unchanged; and
+    /// since it always raises the figure it always applies from the current month.
+    /// </param>
     public static Result<MessagingAllocationPlan> Decide(
         int? messagesPerMonth,
         int? topUpMessages,
         string? appliesToMonth,
         decimal? amountDt,
         IReadOnlyList<MessagingAllowanceLedgerEntry> ledger,
-        string currentMonthKey)
+        string currentMonthKey,
+        int? addPerMonth = null)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentException.ThrowIfNullOrWhiteSpace(currentMonthKey);
 
-        var forms = (messagesPerMonth.HasValue ? 1 : 0) + (topUpMessages.HasValue ? 1 : 0);
+        var forms = (messagesPerMonth.HasValue ? 1 : 0)
+            + (topUpMessages.HasValue ? 1 : 0)
+            + (addPerMonth.HasValue ? 1 : 0);
 
         if (forms == 0)
         {
@@ -95,6 +135,27 @@ public static class MessagingAllowancePlan
         if (amountDt == 0m)
         {
             return Result<MessagingAllocationPlan>.Failure(ZeroAmountError);
+        }
+
+        if (addPerMonth is { } added)
+        {
+            if (!string.IsNullOrWhiteSpace(appliesToMonth))
+            {
+                return Result<MessagingAllocationPlan>.Failure(MonthOnAdditionError);
+            }
+
+            if (added < 1)
+            {
+                return Result<MessagingAllocationPlan>.Failure(AddNeedsAtLeastOneError);
+            }
+
+            var before = MessagingAllowanceLedger.StandingInForce(ledger, currentMonthKey);
+            return Result<MessagingAllocationPlan>.Success(new MessagingAllocationPlan(
+                MessagingAllowanceKind.Standing,
+                (before ?? 0) + added,
+                currentMonthKey,
+                AddedPerMonth: added,
+                StandingBefore: before));
         }
 
         if (messagesPerMonth is { } perMonth)

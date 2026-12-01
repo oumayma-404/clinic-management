@@ -15,6 +15,7 @@ namespace ClinicManagement.API.Maintenance;
 ///   ClinicManagement.API.exe messaging-grant --clinic owner@cabinet.tn --per-month 500 \
 ///       [--amount 45.000] [--method Transfer|Cash|Cheque|Card] [--reference VIR-2026-0413] [--note "..."]
 ///   ClinicManagement.API.exe messaging-grant --clinic &lt;id&gt; --top-up 300 --month 2026-08
+///   ClinicManagement.API.exe messaging-grant --clinic &lt;id&gt; --add 200     (« Ajouter chaque mois »)
 /// </code>
 ///
 /// <para><b>Why a verb and not an endpoint.</b> AC-9.3: a practice able to raise its own forfait does not have one, so
@@ -43,7 +44,7 @@ public static class MessagingGrantCommand
     public const string CommandName = "messaging-grant";
 
     private const string Usage =
-        "Usage: messaging-grant --clinic <identifiant|email> (--per-month <nombre> | --top-up <nombre> "
+        "Usage: messaging-grant --clinic <identifiant|email> (--add <nombre> | --per-month <nombre> | --top-up <nombre> "
         + "--month <AAAA-MM>) [--amount <montant>] [--method Transfer|Cash|Cheque|Card] [--reference <ref>] "
         + "[--note <note>]";
 
@@ -59,13 +60,14 @@ public static class MessagingGrantCommand
 
             if (!MessagingVerbs.TryReadCount(args, "--per-month", out var perMonth)
                 || !MessagingVerbs.TryReadCount(args, "--top-up", out var topUp)
+                || !MessagingVerbs.TryReadCount(args, "--add", out var addPerMonth)
                 || !MessagingVerbs.TryReadAmount(args, out var amount)
                 || !TryReadMethod(args, out var method))
             {
                 return SubscriptionVerbs.Failed;
             }
 
-            if (perMonth is null && topUp is null)
+            if (perMonth is null && topUp is null && addPerMonth is null)
             {
                 Console.Error.WriteLine(Usage);
                 return SubscriptionVerbs.Failed;
@@ -105,6 +107,7 @@ public static class MessagingGrantCommand
                     ClinicId = clinicId,
                     MessagesPerMonth = perMonth,
                     TopUpMessages = topUp,
+                    AddPerMonth = addPerMonth,
                     AppliesToMonth = month,
                     AmountDt = amount,
                     Method = method,

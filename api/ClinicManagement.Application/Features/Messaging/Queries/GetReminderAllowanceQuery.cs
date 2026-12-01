@@ -87,7 +87,9 @@ public class GetReminderAllowanceQueryHandler
             {
                 Month = monthKey,
                 MonthLabel = ClinicClock.MonthLabelFr(monthKey),
-                Allowance = month?.AllowanceMessages,
+                Allowance = month?.AvailableMessages,
+                CarriedIn = month is null ? null : month.CarriedInMessages ?? 0,
+                RemindersIncluded = !resolved.NotIncludedByVendor,
                 Consumed = month?.ConsumedMessages,
                 Remaining = month?.RemainingMessages,
                 // False where nothing was measured: an unknown is not an exhaustion, and telling a practice its
@@ -102,6 +104,7 @@ public class GetReminderAllowanceQueryHandler
                 ContactPhone = _policy.ContactPhone,
                 // AC-1.1 — see the DTO: this is the deployment's Meta credentials, NOT whether it sells messaging.
                 CanConnect = _availability.CanOnboardCabinets,
+                WhatsAppOffered = _availability.OffersWhatsApp,
             });
         }
         catch (Exception ex) when (ex is not ConflictException)

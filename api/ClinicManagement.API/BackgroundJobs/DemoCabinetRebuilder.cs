@@ -231,7 +231,6 @@ public sealed class DemoCabinetRebuilder
             services.GetRequiredService<IClinicSubscriptionRepository>(),
             services.GetRequiredService<ISubscriptionPolicy>(),
             services.GetRequiredService<IMessagingAllowanceRepository>(),
-            services.GetRequiredService<IMessagingAllowancePolicy>(),
             services.GetRequiredService<IUnitOfWork>(),
             services.GetRequiredService<IClinicCatalogSeeder>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ActorName),

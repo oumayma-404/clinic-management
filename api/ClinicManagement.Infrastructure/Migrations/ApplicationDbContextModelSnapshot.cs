@@ -976,6 +976,9 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<int>("AllowanceMessages")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("CarriedInMessages")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("ClinicId")
                         .HasColumnType("uuid");
 
@@ -1311,6 +1314,10 @@ namespace ClinicManagement.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("SmsClinicName")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
                     b.Property<bool?>("SmsEnabled")
                         .HasColumnType("boolean");
 
@@ -1510,6 +1517,16 @@ namespace ClinicManagement.Infrastructure.Migrations
 
                     b.Property<int?>("Plan")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("RemindersIncluded")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("RemindersIncludedChangedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RemindersIncludedChangedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<DateTime?>("SuspendedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -2958,6 +2975,9 @@ namespace ClinicManagement.Infrastructure.Migrations
 
                     b.Property<Guid?>("AppointmentId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("AppointmentMomentUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int?>("BlockedReason")
                         .HasColumnType("integer");

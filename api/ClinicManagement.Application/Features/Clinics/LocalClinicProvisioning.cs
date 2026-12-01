@@ -96,7 +96,6 @@ public static class LocalClinicProvisioning
         IClinicSubscriptionRepository subscriptionRepository,
         ISubscriptionPolicy subscriptionPolicy,
         IMessagingAllowanceRepository messagingAllowanceRepository,
-        IMessagingAllowancePolicy messagingAllowancePolicy,
         IUnitOfWork unitOfWork,
         IClinicCatalogSeeder clinicCatalogSeeder,
         ILogger logger,
@@ -185,7 +184,7 @@ public static class LocalClinicProvisioning
         // door 1 of 2; door 2 is CreateClinicCommand's Auth0 branch, which builds its own Clinic and never
         // reaches this helper — which is exactly why it is the door easiest to forget.
         await StageMessagingAllowanceAsync(
-            clinic.Id, messagingAllowanceRepository, messagingAllowancePolicy, cancellationToken);
+            clinic.Id, messagingAllowanceRepository, cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -224,8 +223,14 @@ public static class LocalClinicProvisioning
     }
 
     /// <summary>
-    /// Stages the cabinet's WhatsApp reminder forfait: the opening <b>standing</b> ledger entry <i>and</i> the current
+    /// Stages the cabinet's reminder forfait: the opening <b>standing</b> ledger entry <i>and</i> the current
     /// Tunisian month's counting row (FR-3).
+    ///
+    /// <para>⚠️ <b>The opening figure is 0</b> (owner, 2026-11-30): reminders are an option the vendor switches on per
+    /// cabinet from the console, which records the forfait then (<c>SetClinicRemindersIncludedFromConsoleCommand</c>).
+    /// A cabinet provisioned with 200 would bank 200 a month for as long as it never buys the option, since unused
+    /// messages now roll over. 0 — not « no entry » — because 0 is « the vendor decided none » while no entry is our own
+    /// bookkeeping fault (<c>MessagingAllowanceLedger</c>).</para>
     ///
     /// <para><b>Both rows, not just the entry</b>, and that is the point rather than convenience: the gate meters
     /// against the <i>month row</i>, and a cabinet whose row does not exist yet is held under
@@ -244,10 +249,9 @@ public static class LocalClinicProvisioning
     public static async Task StageMessagingAllowanceAsync(
         Guid clinicId,
         IMessagingAllowanceRepository messagingAllowanceRepository,
-        IMessagingAllowancePolicy messagingAllowancePolicy,
         CancellationToken cancellationToken = default)
     {
-        var messagesPerMonth = messagingAllowancePolicy.DefaultMessagesPerMonth;
+        const int messagesPerMonth = 0;
         var monthKey = ClinicClock.CurrentMonthKey();
         var now = DateTime.UtcNow;
 

@@ -26,6 +26,8 @@ public class ReminderSettingsProvider : IReminderSettingsProvider
     private readonly IClinicReminderSettingsRepository _repository;
     private readonly IReminderSecretProtector _secretProtector;
     private readonly IConfiguration _configuration;
+    private readonly IVendorMessagingAvailability _vendorMessaging;
+    private readonly IClinicSubscriptionRepository _subscriptions;
     private readonly ILogger<ReminderSettingsProvider> _logger;
 
     // Dedupe decryption-failure Error logs within this (scoped) instance so one dispatch tick doesn't
@@ -42,11 +44,15 @@ public class ReminderSettingsProvider : IReminderSettingsProvider
         IClinicReminderSettingsRepository repository,
         IReminderSecretProtector secretProtector,
         IConfiguration configuration,
+        IVendorMessagingAvailability vendorMessaging,
+        IClinicSubscriptionRepository subscriptions,
         ILogger<ReminderSettingsProvider> logger)
     {
         _repository = repository;
         _secretProtector = secretProtector;
         _configuration = configuration;
+        _vendorMessaging = vendorMessaging;
+        _subscriptions = subscriptions;
         _logger = logger;
     }
 
@@ -54,7 +60,8 @@ public class ReminderSettingsProvider : IReminderSettingsProvider
         Guid? clinicId, CancellationToken cancellationToken = default)
     {
         var clinic = await LoadAsync(clinicId, cancellationToken);
-        return ResolveEnabledChannels(clinic);
+        var included = await IsIncludedAsync(clinicId, cancellationToken);
+        return ResolveEnabledChannels(clinic, included);
     }
 
     public async Task<ResolvedReminderSettings> ResolveAsync(
@@ -67,16 +74,20 @@ public class ReminderSettingsProvider : IReminderSettingsProvider
         }
 
         var clinic = await LoadAsync(clinicId, cancellationToken);
+        var included = await IsIncludedAsync(clinicId, cancellationToken);
 
         // ⚠️ Each channel resolves as an ATOMIC UNIT — see ClaimsItsOwn* below. Resolving the endpoint and the
         // secret independently is how the install's credential ended up being offered to a tenant-chosen host.
-        var clinicOwnsSms = ClaimsItsOwnSms(clinic);
+        // Where the vendor sells messaging the SMS gateway is its own account for every cabinet: a stale gateway field
+        // on a clinic row must never detach that cabinet from it (the save refuses new ones — MessagingRefusals.ManualSms).
+        var clinicOwnsSms = !_vendorMessaging.SellsVendorMessaging && ClaimsItsOwnSms(clinic);
         var clinicOwnsWhatsApp = ClaimsItsOwnWhatsApp(clinic);
         var clinicOwnsSmtp = ClaimsItsOwnSmtp(clinic);
 
         var resolved = new ResolvedReminderSettings
         {
-            EnabledChannels = ResolveEnabledChannels(clinic),
+            EnabledChannels = ResolveEnabledChannels(clinic, included),
+            NotIncludedByVendor = !included,
 
             // Endpoint URLs are a per-clinic override (else the per-install value) so an admin can turn a
             // channel fully on without a server-config edit (reliability-and-polish AC-1) — but a clinic that
@@ -102,6 +113,7 @@ public class ReminderSettingsProvider : IReminderSettingsProvider
 
             LeadTimeHours = ResolveLeadTimeHours(clinic),
             MessageTemplateBody = clinic?.MessageTemplateBody,
+            SmsClinicName = clinic?.SmsClinicName,
 
             // Outbound email (SMTP) — same atomic rule. A clinic naming its own SmtpHost must supply its own
             // credentials: offering the install's SMTP username and password to a tenant-chosen host is exactly
@@ -134,12 +146,40 @@ public class ReminderSettingsProvider : IReminderSettingsProvider
             ? _repository.GetByClinicIdAsync(clinicId.Value, cancellationToken)
             : Task.FromResult<ClinicReminderSettings?>(null);
 
-    // Per channel: the clinic's explicit toggle if set, otherwise whether the install enables the channel.
-    private IReadOnlyList<NotificationType> ResolveEnabledChannels(ClinicReminderSettings? clinic)
+    /// <summary>
+    /// Whether this cabinet may send reminders at all. Where the vendor sells messaging that is the vendor's
+    /// « Rappels inclus » switch (<see cref="ClinicSubscription.RemindersIncluded"/>, owner 2026-11-30) — a cabinet
+    /// with no entitlement row is not included, since nothing records that it bought the option. Elsewhere the
+    /// cabinet runs its own gateway and the question does not arise.
+    /// </summary>
+    private async Task<bool> IsIncludedAsync(Guid? clinicId, CancellationToken cancellationToken)
     {
+        if (!_vendorMessaging.SellsVendorMessaging || clinicId is not { } id)
+        {
+            return true;
+        }
+
+        var subscription = await _subscriptions.GetByClinicAsync(id, cancellationToken);
+        return subscription?.RemindersIncluded ?? false;
+    }
+
+    // Per channel: the clinic's explicit toggle if set, otherwise whether the install enables the channel.
+    // ⚠️ Where the vendor switched the option on, SMS defaults to ON: the vendor turned reminders on because the
+    // cabinet asked for them, and the cabinet's own switch is a pause — not a second opt-in nobody would find.
+    private IReadOnlyList<NotificationType> ResolveEnabledChannels(ClinicReminderSettings? clinic, bool included)
+    {
+        if (!included)
+        {
+            return Array.Empty<NotificationType>();
+        }
+
         var installChannels = RemindersConfig.Channels(_configuration);
-        var smsEnabled = clinic?.SmsEnabled ?? installChannels.Contains(NotificationType.SMS);
-        var whatsAppEnabled = clinic?.WhatsAppEnabled ?? installChannels.Contains(NotificationType.WhatsApp);
+        var smsEnabled = clinic?.SmsEnabled
+            ?? (_vendorMessaging.SellsVendorMessaging || installChannels.Contains(NotificationType.SMS));
+        // WhatsApp is not offered for now (owner, 2026-11-30): off, the channel resolves as disabled for every cabinet
+        // whatever its own toggle or the install's says — so nothing is enqueued and a queued row is parked.
+        var whatsAppEnabled = _vendorMessaging.OffersWhatsApp
+                              && (clinic?.WhatsAppEnabled ?? installChannels.Contains(NotificationType.WhatsApp));
 
         var channels = new List<NotificationType>();
         if (smsEnabled)

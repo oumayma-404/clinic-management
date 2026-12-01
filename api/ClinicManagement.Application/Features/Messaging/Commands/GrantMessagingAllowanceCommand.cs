@@ -76,6 +76,12 @@ public class GrantMessagingAllowanceCommand : IRequest<Result<MessagingAllowance
     public int? TopUpMessages { get; set; }
 
     /// <summary>
+    /// « Ajouter chaque mois »: N more every month, added by the server to the standing figure in force. Mutually
+    /// exclusive with the two above — see <see cref="MessagingAllowancePlan.Decide"/>.
+    /// </summary>
+    public int? AddPerMonth { get; set; }
+
+    /// <summary>
     /// The <c>AAAA-MM</c> month a top-up applies to — the current one or a future one, never a past one (AC-6.5).
     /// Required with <see cref="TopUpMessages"/> and refused with <see cref="MessagesPerMonth"/>, whose month the
     /// server decides.
@@ -144,7 +150,8 @@ public class GrantMessagingAllowanceCommandHandler
                 request.AppliesToMonth,
                 request.AmountDt,
                 ledger,
-                currentMonth);
+                currentMonth,
+                request.AddPerMonth);
 
             if (planned.IsFailure)
             {
@@ -163,7 +170,7 @@ public class GrantMessagingAllowanceCommandHandler
                 request.AmountDt,
                 request.Method,
                 request.Reference,
-                request.Note,
+                plan.NoteWith(request.Note),
                 request.RecordedBy);
 
             await _allowances.AddEntryAsync(entry, cancellationToken);

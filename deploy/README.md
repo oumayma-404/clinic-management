@@ -663,8 +663,9 @@ re-read** — a few minutes at most — with nobody signing out.
 
 **You buy the WhatsApp messages; a cabinet spends them.** Each practice gets a monthly allowance of WhatsApp
 appointment reminders, counted one per message actually sent; past it, reminders are **held** rather than dropped —
-they go out when you top the cabinet up, and nothing is lost. SMS is never counted, and an exhausted forfait never
-affects anything but WhatsApp reminders.
+they go out when you top the cabinet up, and nothing is lost. Since `sms-rappels-tunisie-sms` an **SMS counts one
+message too** — both channels are your account — so an exhausted forfait holds SMS reminders as well. The SMS gateway
+is set once for the whole deployment (`REMINDERS_SMS_*`, see `.env.hosted.example`); a cabinet only switches SMS on.
 
 Like subscriptions this is `HostedMultiTenant` only, decided by `Deployment__Profile` and by nothing an operator
 can set. Elsewhere the whole feature is **absent**: no screen section, no notifications, no enforcement, no daily
@@ -700,10 +701,11 @@ MESSAGING_CONTACT_EMAIL=facturation@…         # → Messaging__ContactEmail
 MESSAGING_CONTACT_PHONE=+216 …                # → Messaging__ContactPhone
 ```
 
-The first is what every **new** cabinet is provisioned with — read at provisioning time, so changing it does not
-move any existing cabinet's figure, which is what `messaging-grant` is for. Anything unreadable, absent or out of
-range falls back to **200** rather than throwing, because that value is read *while a clinic is being created* and a
-typo must not abort it.
+The first is the monthly forfait recorded when you switch a cabinet's reminders **on** in the console (cabinet file →
+« Rappels » → « Rappels inclus »). A cabinet starts with reminders off and 0 messages; what a cabinet does not spend
+in a month carries over to the next one and never expires. Changing the value does not move any existing cabinet's
+figure — that is the console's « Ajouter chaque mois » or `messaging-grant --add`. Anything unreadable, absent or out
+of range falls back to **200** rather than throwing.
 
 The other two are how a practice that has run out reaches you, and they appear **verbatim** on the cabinet's own
 « Rappels » screen beside « forfait épuisé ». Leave them unset and the screen states the exhaustion with no route

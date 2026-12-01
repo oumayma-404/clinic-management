@@ -21,12 +21,15 @@ public sealed class VendorMessagingAvailability : IVendorMessagingAvailability
 
     public bool SellsVendorMessaging => _profile.SellsVendorMessaging;
 
+    public bool OffersWhatsApp => RemindersConfig.WhatsAppOffered(_configuration);
+
     /// <summary>
     /// Both halves. The credentials are the app id and secret the Embedded-Signup code exchange needs — without
     /// them the browser's connect button no-ops and the server could not complete the exchange anyway.
     /// </summary>
     public bool CanOnboardCabinets =>
         SellsVendorMessaging
+        && OffersWhatsApp
         && !string.IsNullOrWhiteSpace(MetaConfig.AppId(_configuration))
         && !string.IsNullOrWhiteSpace(MetaConfig.AppSecret(_configuration));
 }
