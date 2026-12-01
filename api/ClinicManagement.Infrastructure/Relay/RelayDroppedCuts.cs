@@ -4,8 +4,8 @@ using ClinicManagement.Application.Features.Relay;
 namespace ClinicManagement.Infrastructure.Relay;
 
 /// <summary>
-/// The safety net under <see cref="RelayHandback.DropStaleCutAsync"/>: a cut this PC lets go of without the cloud taking
-/// it is first written here whole — its log, its rows, its journal — and read back, so a save wrongly counted as the
+/// The safety net under <see cref="RelayHandback.LetGoStaleCutAsync"/>: a cut this PC lets go of without the cloud taking
+/// it back is first written here whole — its log, its rows, its journal — and read back, so a save wrongly counted as the
 /// agenda job's can still be put back by hand. No copy on disk, no drop: the cut is kept and tried again.
 ///
 /// <para>Only the newest <see cref="Kept"/> stay (a PC de secours must not fill its disk), and « Effacer la copie »
