@@ -359,7 +359,90 @@ public class ReminderAllowanceQueryTests
         Assert.Equal(140, line.CarriedIn);
     }
 
+    /// <summary>
+    /// Owner, 2026-12-01 — rows written <b>before roll-over</b> (null carry) are not listed: their « 200 restants »
+    /// was the provisioned WhatsApp placeholder, never carried, and read as messages lost above a December that
+    /// starts at 200. Measured on prod: every cabinet's pre-December rows are null-carry, December carries 0.
+    /// </summary>
+    [Fact]
+    public async Task Months_Written_Before_Roll_Over_Are_Not_Listed()
+    {
+        var current = ClinicClock.CurrentMonthKey();
+        var preceding = ClinicClock.PrecedingMonthKeys(current, 3);
+
+        var harness = new Harness(
+            months: new List<ClinicMessagingMonth>
+            {
+                BeforeRollOver(Month(allowance: 200, consumed: 0, monthKey: preceding[2])),
+                BeforeRollOver(Month(allowance: 200, consumed: 0, monthKey: preceding[1])),
+                BeforeRollOver(Month(allowance: 200, consumed: 0, monthKey: preceding[0])),
+                Month(allowance: 200, consumed: 4, monthKey: current),
+            },
+            clinicCreatedAtUtc: new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        var dto = await harness.ReadHistory();
+
+        Assert.Equal(new[] { current }, dto.Months.Select(m => m.Month));
+    }
+
+    /// <summary>
+    /// The floor is the FIRST month under roll-over, not the current one: once roll-over has run for a while, its
+    /// earlier months stay listed (they are the ones whose « restant » really carried).
+    /// </summary>
+    [Fact]
+    public async Task Months_Under_Roll_Over_Stay_Listed_Below_The_Current_One()
+    {
+        var current = ClinicClock.CurrentMonthKey();
+        var preceding = ClinicClock.PrecedingMonthKeys(current, 2);
+
+        var harness = new Harness(
+            months: new List<ClinicMessagingMonth>
+            {
+                BeforeRollOver(Month(allowance: 200, consumed: 0, monthKey: preceding[1])),
+                Month(allowance: 200, consumed: 9, monthKey: preceding[0]),
+                Month(allowance: 200, consumed: 2, monthKey: current),
+            },
+            clinicCreatedAtUtc: new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        var dto = await harness.ReadHistory();
+
+        Assert.Equal(new[] { current, preceding[0] }, dto.Months.Select(m => m.Month));
+    }
+
+    /// <summary>
+    /// Rows exist but none was written under roll-over yet (the current month's row is not there): only the current
+    /// month is listed, unmeasured — never the placeholder months.
+    /// </summary>
+    [Fact]
+    public async Task Only_Pre_Roll_Over_Rows_Leave_The_Current_Month_Alone()
+    {
+        var current = ClinicClock.CurrentMonthKey();
+        var lastMonth = ClinicClock.PrecedingMonthKeys(current, 1).Single();
+
+        var harness = new Harness(
+            months: new List<ClinicMessagingMonth> { BeforeRollOver(Month(allowance: 200, consumed: 0, monthKey: lastMonth)) },
+            clinicCreatedAtUtc: new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        var dto = await harness.ReadHistory();
+
+        var only = Assert.Single(dto.Months);
+        Assert.Equal(current, only.Month);
+        Assert.False(only.Measured);
+    }
+
     // ---- Fixtures ----------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A row as it was written before roll-over existed: <c>CarriedInMessages</c> null. <c>ClinicMessagingMonth.For</c>
+    /// always writes a carry, so this state is only reachable the way the migration left it. Test-only.
+    /// </summary>
+    private static ClinicMessagingMonth BeforeRollOver(ClinicMessagingMonth row)
+    {
+        typeof(ClinicMessagingMonth).GetProperty(nameof(ClinicMessagingMonth.CarriedInMessages))!
+            .GetSetMethod(nonPublic: true)!
+            .Invoke(row, new object?[] { null });
+        return row;
+    }
 
     private static ClinicMessagingMonth Month(int allowance, int consumed, string? monthKey = null)
     {

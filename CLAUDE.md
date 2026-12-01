@@ -22,7 +22,7 @@ from **no screen** — see [`features/cnam-ui-withdrawal/notes.md`](features/cna
 | Backend API | .NET 8, Clean Architecture, ASP.NET Core, MediatR (CQRS), Hangfire | `api/` |
 | Database | PostgreSQL 16 (EF Core) | docker-compose `postgres` |
 | Object storage | MinIO (S3-compatible) | docker-compose `minio` |
-| Auth | **Self-issued** email+password accounts, HS256 JWTs signed with a per-install key — on the offline LAN install **and** the hosted multi-tenant backend alike. Clinic membership resolved server-side. ⚠️ Auth0 (`Auth:Mode=Cloud`) is **retired** along with the `CloudBrowser` deployment kind; `Auth:Mode` has one value and every deployment difference is a named capability on `Deployment:Profile`. | both |
+| Auth | **Self-issued** email+password accounts, HS256 JWTs signed with a per-install key — on the offline LAN install **and** the hosted multi-tenant backend alike. Clinic membership resolved server-side. **The clinic second factor (TOTP) is optional, off by default** since 2026-11-28 — anyone turns it on in « Sécurité », those enrolled keep being asked ([`sign-in-without-authenticator`](features/sign-in-without-authenticator/notes.md)); the vendor console's TOTP stays mandatory. ⚠️ Auth0 (`Auth:Mode=Cloud`) is **retired** along with the `CloudBrowser` deployment kind; `Auth:Mode` has one value and every deployment difference is a named capability on `Deployment:Profile`. | both |
 | External | Google Calendar (two-way sync), SMS/WhatsApp reminders, Meta WhatsApp onboarding | `api/...Infrastructure/Services` |
 
 ⚠️ **There is no AI subsystem.** No code in this product reaches an inference endpoint: the chat, the patient
@@ -37,8 +37,8 @@ product's own accounts). They are a `DeploymentProfile` of ~18 **named capabilit
 ⚠️ There was a third, `CloudBrowser` (one hosted backend, Auth0), and it is **retired** — the profile, the
 `@auth0/nextjs-auth0` dependency, both session providers, the management-API client and its no-op twin are all
 gone. `Auth:Mode` no longer selects anything, and an absent `Deployment:Profile` with a non-`Local` auth mode
-now **throws** rather than guessing between two profiles that disagree about accounts, storage, subscriptions
-and the second factor. What deliberately stayed is the `User.Auth0Sub` **column name** — it is the token
+now **throws** rather than guessing between two profiles that disagree about accounts, storage and
+subscriptions. What deliberately stayed is the `User.Auth0Sub` **column name** — it is the token
 subject, written and read on every authenticated request, so the name is a legacy of where it came from and
 not a live dependency.
 
@@ -271,6 +271,7 @@ how it was built, `notes.md` is what shipped.
 
 **Getting back in**
 
+- [`sign-in-without-authenticator`](features/sign-in-without-authenticator/notes.md) — E-mail + password and you're in: 2FA optional and off by default, the sign-up link / invitation / reset each open the session (not a reset of an account holding 2FA), nobody already signed in was signed out
 - [`password-recovery-gaps`](features/password-recovery-gaps/notes.md) — A forgotten password has a way back its owner can take alone, and it never touches the second factor · The vendor's console can re-credential an account, and says so in the journal · `platform-account --reset-password`
 
 **Who may do what, and whose data it is**
@@ -282,7 +283,7 @@ how it was built, `notes.md` is what shipped.
 - [`adoption-qa-i-access-control-and-audit`](features/adoption-qa-i-access-control-and-audit/notes.md) — Who may do what, and who did it · The patient AI summary is gone, and the claim that used to be here was false on both halves (I4)
 - [`gestionnaire-role`](features/gestionnaire-role/notes.md) — « Gestionnaire » : tout l'admin sauf le tableau de bord, Factures / Caisse / Chèques, le journal et le mode discret, et jamais un compte admin
 - [`secretary-wider-access`](features/secretary-wider-access/notes.md) — La secrétaire fait les devis, supprime dans le dossier patient, gère les patients et les catalogues (2026-11-28) · les corrections d'argent restent fermées
-- [`money-discreet-mode`](features/money-discreet-mode/notes.md) — « Mode discret » : un clic masque l'argent du cabinet sur tous les postes, seul un code d'authentificateur le réaffiche
+- [`money-discreet-mode`](features/money-discreet-mode/notes.md) — « Mode discret » : un clic masque l'argent du cabinet sur tous les postes, le mot de passe (ou un code) de l'admin le réaffiche
 - [`multi-tenant-cloud`](features/multi-tenant-cloud/notes.md) — Three deployment topologies, one capability per question (US-1 / Part A) · The hosted runtime can be watched, and it cannot race itself (US-6 / Part F) · Every blob knows whose it is (US-5 / Part E)
 - [`windows-desktop-app`](features/windows-desktop-app/notes.md) — Local-disk file storage (Phase 2) · Connectivity awareness (Phase 3, Local mode) · LAN hosting & security gates (Phase 4, Local mode) · Packaging, installers & manual backup (Phase 5, Local mode)
 

@@ -32,11 +32,12 @@ public class RegenerateRecoveryCodesCommand : IRequest<Result<RecoveryCodesDto>>
 /// « un administrateur ne peut pas désactiver » would strand an admin who enrolled <i>voluntarily</i> on
 /// `SelfHostedLan` — permanently unable to remove a control their deployment never required. That is a control
 /// with no way out, on precisely the profile the capability's own documentation says must not have one.</para>
+///
+/// <para>⚠️ <b>No code, and nobody is signed out</b> (owner's call, 2026-11-29: « if user wants to opt out, he
+/// just opts out »). The second factor is optional, so turning it off is the signed-in holder's own choice —
+/// see <see cref="User.OptOutOfTotp"/>.</para>
 /// </summary>
-public class DisableTotpCommand : IRequest<Result>
-{
-    public string TotpCode { get; set; } = string.Empty;
-}
+public class DisableTotpCommand : IRequest<Result>;
 
 public class ManageTotpCommandHandler
     : IRequestHandler<RegenerateRecoveryCodesCommand, Result<RecoveryCodesDto>>,
@@ -71,7 +72,7 @@ public class ManageTotpCommandHandler
         _unitOfWork = unitOfWork;
     }
 
-    /// <summary>Loads the caller and checks the presented code against their own factor.</summary>
+    /// <summary>Loads the caller and checks the presented code against their own factor (regeneration only).</summary>
     private async Task<(User? User, string? Error)> AuthoriseAsync(string totpCode, CancellationToken ct)
     {
         var userId = _clinicContext.GetUserId();
@@ -92,9 +93,8 @@ public class ManageTotpCommandHandler
         }
 
         // ⚠️ Verified FIRST, then claimed — same order as `LoginCommand`, so a wrong guess cannot burn the real
-        // code's one use. What this helper gates is not a sign-in: it is « regenerate my recovery codes » and
-        // « disable my second factor », so a code captured once and replayed here hands over the two operations
-        // that dismantle the factor itself.
+        // code's one use. What this helper gates is not a sign-in: it is « regenerate my recovery codes », so a
+        // code captured once and replayed here would mint a fresh set.
         if (!_secretProtector.TryUnprotect(user.ProtectedTotpSecret!, out var secret)
             || !_totpService.VerifyCode(secret, totpCode)
             || !_totpReplayGuard.TryConsume(user.Id, totpCode))
@@ -137,10 +137,18 @@ public class ManageTotpCommandHandler
     {
         try
         {
-            var (user, error) = await AuthoriseAsync(request.TotpCode, cancellationToken);
+            var userId = _clinicContext.GetUserId();
+            var user = string.IsNullOrWhiteSpace(userId)
+                ? null
+                : await _userRepository.GetByAuth0SubAsync(userId, cancellationToken);
             if (user is null)
             {
-                return Result.Failure(error!);
+                return Result.Failure(ErrorMessages.Generic);
+            }
+
+            if (!user.IsTotpEnrolled)
+            {
+                return Result.Failure(NotEnrolled);
             }
 
             // ⚠️ The capability AND the role, never the role alone — see the command's own note.
@@ -150,7 +158,7 @@ public class ManageTotpCommandHandler
                     "Le second facteur est obligatoire pour les administrateurs de cette installation et ne peut pas être désactivé.");
             }
 
-            user.DisableTotp();
+            user.OptOutOfTotp();
             _userRepository.Update(user);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 

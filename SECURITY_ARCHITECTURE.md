@@ -38,7 +38,7 @@ data sits in **London**, not Tunisia (§ 10, first row).
 | # | Threat | Primary control |
 |---|---|---|
 | T1 | A clinic reads another clinic's records | EF global query filters, fail-closed on unset scope (§ 4) |
-| T2 | A stolen password yields a practice's records | Mandatory admin TOTP + account-keyed rate limit (§ 5) |
+| T2 | A stolen password yields a practice's records | **Reduced by optional TOTP** since 2026-11-28 (off by default, any account may turn it on — owner's decision, `features/sign-in-without-authenticator/notes.md`) + account-keyed rate limit + lockout, 12-char floor, step-up on the sensitive actions (§ 5). An account without the factor is defended by its password alone |
 | T3 | A stolen or replayed session outlives its revocation | `TokenVersion` + session families + per-request DB state check |
 | T4 | A packet capture on the container network | TLS on every internal hop, startup-refused if absent (§ 6) |
 | T5 | A stolen disk, snapshot or decommissioned volume | LUKS + certificate-encrypted key ring + individually encrypted secrets |
@@ -84,8 +84,9 @@ in the solution asks a capability — never `IsLocalMode`, never `Auth:Mode`. An
 | `CloudBrowser` | One hosted backend, browser-reached | Auth0 |
 
 **The rule that matters:** a capability is decided by the **kind**, never by a setting an operator can
-change. `RequiresAdminSecondFactor` is true on `HostedMultiTenant` and there is no key to turn it off
-— because "we shipped MFA and an operator disabled it" is not a state we want to be reachable.
+change. `RequiresAdminSecondFactor` is the textbook example, and since 2026-11-28 it is **false on every kind**
+(`sign-in-without-authenticator`: the second factor is optional, off by default) — still with no key to turn it
+back on, because a capability an operator can flip is not one.
 
 ⚠️ `HostedMultiTenant` runs with `AUTH_MODE=local`. Anything that asks "is this Local?" meaning "is
 this a clinic's own PC?" is already wrong there. That is the whole reason the profile abstraction
@@ -209,11 +210,12 @@ pre-US-5 flat keys still resolve. There is no backfill.
 |---|---|
 | Password hash | PBKDF2-HMAC-SHA512 via `PasswordHasher<User>` (v3 format) at **210 000 iterations**, rehash-on-login |
 | Password floor | 12 chars, enforced on **set**, served by the server so no client can drift |
-| TOTP secret | Encrypted at rest; own Data Protection purpose (§ 6.2) |
+| TOTP secret | **Optional for clinic accounts** (off by default since 2026-11-28; mandatory for console accounts). Encrypted at rest; own Data Protection purpose (§ 6.2) |
 | Recovery codes | 8, hex SHA-256, single-use, **spent even when the accompanying sign-in fails** |
 | Refresh | Rotating; family accepts current + immediate predecessor (two tabs racing must both work) |
 | Revocation | `User.TokenVersion`, checked per request — **and `POST /api/auth/logout` now bumps it**, so signing out ends the session server-side rather than only clearing a cookie |
 | One-time codes | `ITotpReplayGuard` on **every** `VerifyCode` call site (RFC 6238 § 5.2); enrolment is the sole exemption and is named |
+| Step-up | The password **or** a current code, for every action (none is code-only since 2026-11-28); single-use token per (user, action), 5 min; its own 3-per-15-min failure counter that never touches the login lockout |
 | JWT validation | issuer / audience / lifetime / key, `ClockSkew = TimeSpan.Zero`, distinct audiences for access vs refresh |
 
 ⚠️ **Signing out used to clear cookies only.** A captured refresh credential stayed valid for its

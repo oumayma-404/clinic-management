@@ -9,39 +9,21 @@
  *   node drive.mjs offered <seconds>           waits until the PC offers « Travailler sur le PC de secours »
  *   node drive.mjs take-over                   presses it (POST /relay/local/take-over) and asserts the PC holds
  *   node drive.mjs save <side> <ok|refused>    one expense; fails unless the side answers as expected
- *   node drive.mjs retire                      « Retirer ce PC » on the cloud: refused without a code, done with one
+ *   node drive.mjs retire                      « Retirer ce PC » on the cloud: refused without a step-up, done with the password
  *   node drive.mjs erase-refused <code>        « Effacer la copie » on the PC: refused with that code
  *
- * Environment: CLOUD_API, PC_API, CLINIC_EMAIL, CLINIC_PASSWORD, CLINIC_TOTP_SECRET, RT_STATE (state.json path).
+ * Environment: CLOUD_API, PC_API, CLINIC_EMAIL, CLINIC_PASSWORD, RT_STATE (state.json path).
  * ⚠️ The PC serves HTTPS with its own self-signed certificate: run with NODE_TLS_REJECT_UNAUTHORIZED=0.
- * ⚠️ A TOTP code is single-use per 30 s window — every call that spends one waits for a fresh window.
  */
-import crypto from "node:crypto"
 import fs from "node:fs"
 
 const [cmd, ...args] = process.argv.slice(2)
 const API = { cloud: process.env.CLOUD_API, pc: process.env.PC_API }
 const EMAIL = process.env.CLINIC_EMAIL
 const PASSWORD = process.env.CLINIC_PASSWORD
-const SECRET = process.env.CLINIC_TOTP_SECRET
 const STATE = process.env.RT_STATE ?? "state.json"
 const state = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, "utf8")) : {}
 const save = () => fs.writeFileSync(STATE, JSON.stringify(state, null, 2))
-
-function totp() {
-  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-  let bits = ""
-  for (const c of SECRET.replace(/[\s=]/g, "").toUpperCase()) bits += A.indexOf(c).toString(2).padStart(5, "0")
-  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)))
-  const counter = Math.floor(Date.now() / 1000 / 30)
-  const buf = Buffer.alloc(8)
-  buf.writeUInt32BE(Math.floor(counter / 2 ** 32), 0)
-  buf.writeUInt32BE(counter >>> 0, 4)
-  const h = crypto.createHmac("sha1", key).update(buf).digest()
-  const o = h[h.length - 1] & 0xf
-  return ((h.readUInt32BE(o) & 0x7fffffff) % 1000000).toString().padStart(6, "0")
-}
-const freshWindow = () => new Promise((r) => setTimeout(r, (30 - (Math.floor(Date.now() / 1000) % 30) + 2) * 1000))
 
 async function call(side, method, path, body, token = state[side], extra = {}) {
   const res = await fetch(API[side] + path, {
@@ -67,16 +49,14 @@ const must = (what, r, ok = [200, 201]) => {
 const localDay = () => new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10) // Tunis is UTC+1
 
 if (cmd === "code") {
-  await freshWindow()
   const r = await call("cloud", "POST", "/auth/relay-pairing-code",
-    { email: EMAIL, password: PASSWORD, totpCode: totp(), label: "PC-CI" }, null)
+    { email: EMAIL, password: PASSWORD, label: "PC-CI" }, null)
   const code = must("relay-pairing-code", r).code
   fs.writeFileSync(args[0], code)
   console.log("pairing code issued")
 } else if (cmd === "login") {
   const side = args[0]
-  await freshWindow()
-  const r = await call(side, "POST", "/auth/login", { email: EMAIL, password: PASSWORD, totpCode: totp() }, null)
+  const r = await call(side, "POST", "/auth/login", { email: EMAIL, password: PASSWORD }, null)
   state[side] = must(`login on the ${side}`, r).accessToken
   save()
   console.log(`signed in on the ${side}`)
@@ -148,14 +128,13 @@ if (cmd === "code") {
   if (ok !== (expect === "ok")) throw new Error(`${side}: expected ${expect}, got ${r.status} ${r.text.slice(0, 300)}`)
   console.log(`${side}: save ${expect} (${r.status}${r.json?.code ? " " + r.json.code : ""})`)
 } else if (cmd === "retire") {
-  // Review finding 10: retiring needs an authenticator code — a stolen session alone must not do it.
+  // Review finding 10: retiring needs a fresh step-up (the password) — a stolen session alone must not do it.
   const bare = await call("cloud", "DELETE", "/relay")
-  if (bare.status !== 403) throw new Error(`retire without a code: expected 403, got ${bare.status} ${bare.text.slice(0, 300)}`)
-  await freshWindow()
-  const proof = must("step-up", await call("cloud", "POST", "/auth/step-up", { action: "relay-retire", totpCode: totp() }))
+  if (bare.status !== 403) throw new Error(`retire without a step-up: expected 403, got ${bare.status} ${bare.text.slice(0, 300)}`)
+  const proof = must("step-up", await call("cloud", "POST", "/auth/step-up", { action: "relay-retire", password: PASSWORD }))
   const r = must("retire", await call("cloud", "DELETE", "/relay", undefined, state.cloud,
     { "X-Step-Up-Confirmation": proof.confirmationToken }))
-  console.log(`cloud: retire refused without a code (403), done with one (${JSON.stringify(r?.label ?? r?.status ?? "")})`)
+  console.log(`cloud: retire refused without a step-up (403), done with the password (${JSON.stringify(r?.label ?? r?.status ?? "")})`)
 } else if (cmd === "erase-refused") {
   const r = await call("pc", "POST", "/relay/local/erase", {})
   if (r.status !== 409 || r.json?.code !== args[0])

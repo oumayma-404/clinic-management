@@ -220,7 +220,6 @@ public class RelayController : ApiControllerBase
         RelayRefusals.VersionMismatchCode => StatusCodes.Status409Conflict,
         RelayRefusals.NotRetiredCode => StatusCodes.Status409Conflict,
         // The password and the code were right; something else is owed first (AC-1.5).
-        RelayRefusals.AuthenticatorRequiredCode => StatusCodes.Status403Forbidden,
         RelayRefusals.PasswordChangeRequiredCode => StatusCodes.Status403Forbidden,
         "relay_blob_not_found" => StatusCodes.Status404NotFound,
         _ => StatusCodes.Status400BadRequest,

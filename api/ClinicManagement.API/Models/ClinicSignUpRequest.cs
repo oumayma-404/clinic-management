@@ -38,4 +38,13 @@ public class ClinicSignUpRequest
 public class ClinicSignUpVerifyRequest
 {
     public string Token { get; set; } = string.Empty;
+
+    /// <summary>« Rester connecté » for the session this door opens; absent means yes.</summary>
+    public bool? TrustDevice { get; set; }
+
+    /// <summary>What « Mes appareils » calls this device. Free text, cleaned server-side.</summary>
+    public string? DeviceLabel { get; set; }
+
+    /// <summary>Where the request comes from (<c>web/lib/shell.ts</c>'s <c>appSurface()</c>). Optional.</summary>
+    public string? ClientSurface { get; set; }
 }

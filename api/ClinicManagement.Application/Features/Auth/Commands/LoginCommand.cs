@@ -2,6 +2,7 @@ using MediatR;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.DTOs;
+using ClinicManagement.Application.Features.Auth.Sessions;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
 
@@ -33,8 +34,8 @@ public class LoginCommand : IRequest<Result<LoginResultDto>>
     /// lockouts and the second factor are all in front of this flag, so it can only be set by somebody who has
     /// already completed the full sign-in — which is what makes a long session defensible at all.</para>
     ///
-    /// <para>Default <c>false</c>, and the screen's checkbox is unticked to match: the right answer for the
-    /// reception PC that half the practice shares is « no », and a default is what a shared machine gets.</para>
+    /// <para>The screens tick it by default (<c>sign-in-without-authenticator</c>): a cabinet's PCs are the cabinet's
+    /// own, and a session ending after lunch was the commonest « it logged me out again ».</para>
     /// </summary>
     public bool TrustDevice { get; set; }
 
@@ -71,8 +72,7 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
     private readonly ITotpReplayGuard _totpReplayGuard;
     private readonly IUserSecretProtector _secretProtector;
     private readonly ISecondFactorPolicy _secondFactorPolicy;
-    private readonly ISessionFamilyRepository _sessionFamilies;
-    private readonly IAuditActorProvider _auditActor;
+    private readonly ISessionOpener _sessionOpener;
     private readonly IRelayLocalStatus _relayLocal;
 
     public LoginCommandHandler(
@@ -84,8 +84,7 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
         ITotpReplayGuard totpReplayGuard,
         IUserSecretProtector secretProtector,
         ISecondFactorPolicy secondFactorPolicy,
-        ISessionFamilyRepository sessionFamilies,
-        IAuditActorProvider auditActor,
+        ISessionOpener sessionOpener,
         IRelayLocalStatus relayLocal)
     {
         _relayLocal = relayLocal;
@@ -97,8 +96,7 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
         _totpReplayGuard = totpReplayGuard;
         _secretProtector = secretProtector;
         _secondFactorPolicy = secondFactorPolicy;
-        _sessionFamilies = sessionFamilies;
-        _auditActor = auditActor;
+        _sessionOpener = sessionOpener;
     }
 
     /// <summary>
@@ -251,69 +249,20 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
 
             // A user who simply mistyped should not carry a penalty into their next session.
             _attemptTracker.ClearForCurrentSource(user.Id);
-            /*
-             * ⚠️ Declared BEFORE the save that stamps `LastLoginAt`, or the row it writes is attributed to
-             * `job|unknown` and the journal renders « Tâche automatique » for a person signing in — 329 of 1 868
-             * rows, ~18 %, on the one ledger an owner reaches for when something else has gone wrong. This
-             * endpoint is anonymous by construction (the token is its output), so nothing else can know who this is.
-             */
-            _auditActor.AuthenticatedAs(user.Id, user.Email);
-            user.RecordSuccessfulLogin();
-            // Rides the one save below; first time only, never overwritten.
-            user.RecordPhoneAppSignIn(request.ClientSurface);
 
-            // ── The durable session credential, and the chain it belongs to ───────────────────────────────
-            //
-            // Both are staged BEFORE the single save, so the account's login stamp and its new session family
-            // land in one transaction. A second save here would leave a window in which the user is recorded
-            // as signed in with no family to rotate — and it would break the one-save invariant this handler's
-            // own test asserts.
-            //
-            // FR-1.6: the credential names its own family, so a later exchange can tell « the one I issued »
-            // from « one I replaced three rotations ago ».
-            var family = new SessionFamily(
-                user.Id,
-                // A placeholder, replaced two lines down: the family needs an id before the token can name it,
-                // and the token must exist before it can be hashed into the family. Deliberately an already-
-                // expired instant, so a row that somehow escaped the rotation is purged rather than trusted.
-                SessionCredential.Hash(Guid.NewGuid().ToString()),
-                DateTime.UtcNow,
-                DeviceLabels.Sanitise(request.DeviceLabel),
-                request.TrustDevice);
-            await _sessionFamilies.AddAsync(family, cancellationToken);
-
-            // `family.IsTrusted` rather than `request.TrustDevice`, so the credential's lifetime and the row that
-            // will decide every later rotation are read from the same place. They cannot disagree.
-            var refreshToken = _localAuthService.GenerateRefreshToken(user, family.Id, family.IsTrusted);
-            family.Rotate(SessionCredential.Hash(refreshToken.AccessToken), refreshToken.ExpiresAtUtc);
-
-            // ⚠️ Minted AFTER the family, not before, and the order is load-bearing: the access token names the
-            // chain it belongs to so « Mes appareils » can mark one row « cet appareil ». Issued first — as it was —
-            // it would carry no family, the screen could mark nothing, and the most likely mistake becomes a user
-            // ending their own session while trying to remove a device they no longer have.
-            var token = _localAuthService.GenerateToken(user, family.Id);
-
-            _userRepository.Update(user);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-            var result = new LoginResultDto
+            // One save: the login stamp, the rehash above and the new session family land together.
+            var result = await _sessionOpener.StageAsync(
+                user,
+                new SessionRequest(request.TrustDevice, request.DeviceLabel, request.ClientSurface),
+                SessionProof.SignIn,
+                cancellationToken);
+            if (result is null)
             {
-                AccessToken = token.AccessToken,
-                RefreshToken = refreshToken.AccessToken,
-                ExpiresAt = token.ExpiresAtUtc,
-                RefreshExpiresAt = refreshToken.ExpiresAtUtc,
-                MustChangePassword = user.MustChangePassword,
-                User = new UserDto
-                {
-                    Id = user.Id,
-                    ClinicId = user.ClinicId,
-                    Role = user.Role,
-                    Email = user.Email,
-                    FullName = user.FullName,
-                    CreatedAt = user.CreatedAt
-                }
-            };
+                // Unreachable after the checks above (active, local); refused rather than trusted.
+                return Refuse(ClinicAuthRefusals.InvalidCredentials);
+            }
 
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
             return Result<LoginResultDto>.Success(result);
         }
         catch (Exception)

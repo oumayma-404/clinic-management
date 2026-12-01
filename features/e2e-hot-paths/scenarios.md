@@ -793,6 +793,22 @@ the toast's « Annuler » are client-side and need a second signed-in person: he
 | WAIT-07 | 0 | an arrived visit | « Parti sans être vu », then back to the waiting room | `Cancelled` with lane `Left`; then waiting again, no longer cancelled | a cancellation that cannot be taken back |
 | WAIT-08 | 0 | a patient in the chair, his fiche saved mid-séance | The desk bills the fiche | The visit is **Completed** and leaves the chair | `WaitingRoomPaymentInterceptor` — the payment is the visit's end the desk already records |
 
+---
+
+# HP-22 · Se connecter (`features/sign-in-without-authenticator`)
+
+E-mail + password; the second factor is optional and off by default (owner, 2026-11-28). Tier 1 because none of these
+touches money or a clinical fact, and because three of them need a mail catcher (Mailpit) to read the link — held by
+the feature's browser QA plan until the suite gains one.
+
+| Id | T | Pre | Do | Expect | Defends |
+|---|---|---|---|---|---|
+| SIGN-01 | 1 | an admin account that never turned 2FA on | Sign in with e-mail + password | The dashboard, no code asked, no enrolment step, `TokenVersion` unchanged | the old forced enrolment surviving on one path (login, the middleware, the PC de secours pairing) |
+| SIGN-02 | 1 | an invitation link | Choose a password on `/invitation` | Lands signed in on her screen — no second login | the invitation opening no session |
+| SIGN-03 | 1 | a password-reset link, account **without** 2FA | Set a new password | Lands signed in; other devices signed out | the reset opening no session, or forgetting `TokenVersion` |
+| SIGN-04 | 1 | a pending sign-up | Click « Ouvrir mon cabinet » in the e-mail | The new cabinet's dashboard; a second click → « déjà prêt », no session | the verification opening no session, or opening two |
+| SIGN-05 | 1 | an account that turned 2FA on | Sign in; then reset its password from the e-mail link | Sign-in asks the code; the reset opens **no** session and sends it to `/login`, where the code is asked | a mailbox becoming a way past a second factor its owner chose |
+
 ## Coverage count
 
 | Path | Scenarios | T0 |
@@ -812,7 +828,8 @@ the toast's « Annuler » are client-side and need a second signed-in person: he
 | HP-13 Transversal | 9 | 5 |
 | HP-20 Séance au fauteuil | 12 | 11 |
 | HP-21 Salle d'attente | 8 | 7 |
-| **Total** | **288** | **143** |
+| HP-22 Se connecter | 5 | 0 |
+| **Total** | **293** | **143** |
 
 
 ---

@@ -217,7 +217,7 @@ self-generated HTTPS trust material, and per-clinic reference-catalog seeding. A
   is null and every global clinic filter is inactive — no `IgnoreQueryFilters()` needed. `SchemaVerificationReader`
   is the only class here that queries **PostgreSQL's own catalog** (`pg_extension`, `pg_constraint`, `pg_index`,
   `information_schema.columns`) over raw ADO, because those views are not in the EF model at all; it also projects
-  the **model's** declared indexes/FKs/precisions so the service can diff the two sides. ⚠️ « admins without a factor holding a live session » is read only where `RequiresAdminSecondFactor` (hosted, PC de secours): on the LAN install and the demo it is the allowed state, and on the demo every visitor is that admin. Note it excludes owned-type
+  the **model's** declared indexes/FKs/precisions so the service can diff the two sides. ⚠️ « admins without a factor holding a live session » is read only where `RequiresAdminSecondFactor` — which no profile sets since 2026-11-28 (`sign-in-without-authenticator`: the factor is optional), so it reports « not applicable » everywhere. Note it excludes owned-type
   and table-splitting identity "foreign keys" (`Patients(Id) -> Patients`) — PostgreSQL has no such constraint and
   reporting them produced 7 false positives on the first run.
 - **`UnitOfWork.cs`** — `IUnitOfWork`: wraps `SaveChangesAsync` + `BeginTransaction/Commit/Rollback`.

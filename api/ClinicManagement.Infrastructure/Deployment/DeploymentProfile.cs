@@ -318,8 +318,10 @@ public sealed class DeploymentProfile
     /// A clinic <b>administrator</b> must present a second factor to obtain a session, and must enrol one before
     /// they can obtain their first (<c>hosted-security-hardening</c> FR-1.1–FR-1.3).
     ///
-    /// <para><b>True for <see cref="DeploymentKind.HostedMultiTenant"/> alone</b>, and each ✗ is its own decision
-    /// rather than a default.</para>
+    /// <para>⚠️ <b>False on every profile since <c>sign-in-without-authenticator</c></b> (owner, 2026-11-28): the code
+    /// is optional — off by default, switched on in « Sécurité », kept by whoever already enrolled, droppable there.
+    /// Forcing it on the hosted administrators lost cabinets at the QR step. The capability stays rather than being
+    /// deleted so turning the requirement back on for one kind is a one-line, reviewed change.</para>
     ///
     /// <para><b><see cref="DeploymentKind.SelfHostedLan"/> ✗ — an administrator locked out with no vendor to call
     /// is worse than the threat.</b> That deployment is one practice's own PC on its own network: reaching the
@@ -536,9 +538,9 @@ public sealed class DeploymentProfile
             // The one topology we host and bill, so the one where the vendor's own WhatsApp credit line is what
             // the cabinets' reminders are spent from.
             sellsVendorMessaging: true,
-            // Reached over the internet, holding every cabinet's records, with a vendor on call: the one
-            // topology where a stolen admin password is the whole attack and a way back genuinely exists.
-            requiresAdminSecondFactor: true,
+            // sign-in-without-authenticator (owner, 2026-11-28): the code is optional — off by default, switched on
+            // in « Sécurité ». Forcing it lost cabinets at the QR step (2 of 12 self-serve trials).
+            requiresAdminSecondFactor: false,
             // The one topology whose clinics can have a PC de secours to follow them.
             publishesChangeFeed: true,
             mirrorsCloudClinic: false,
@@ -575,8 +577,8 @@ public sealed class DeploymentProfile
             // It IS the copy; the Windows app's weekly archive pull keeps running beside it (FR-12).
             backsUpItsOwnData: false,
             sellsVendorMessaging: false,
-            // Same accounts as the cloud, so the same rule for their administrators.
-            requiresAdminSecondFactor: true,
+            // Same accounts as the cloud, so the same rule: optional.
+            requiresAdminSecondFactor: false,
             publishesChangeFeed: false,
             mirrorsCloudClinic: true,
             // The cloud runs them; the PC runs only the cut's two, and only while it holds the lease (below).

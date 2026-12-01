@@ -13,9 +13,11 @@ import { FormErrorBanner } from "@/components/ui/form-error-banner"
 import { LoadFailureNotice } from "@/components/ui/load-failure"
 import { authApi, type StaffInvitationPreviewDto } from "@/lib/api/auth"
 import { ApiError } from "@/lib/api/client"
+import { deviceName } from "@/lib/auth/device-name"
 import { usePasswordMinLength } from "@/lib/hooks/use-password-policy"
 import { getErrorMessage, isNetworkError } from "@/lib/errors"
 import { replaceUrl } from "@/lib/history"
+import { appSurface } from "@/lib/shell"
 
 /** The server's own sentence for a used, expired, re-sent or unknown link — the fallback if none arrives. */
 const UNUSABLE_LINK =
@@ -48,8 +50,8 @@ type Stage =
  * A colleague invited by e-mail chooses her first password (`guided-first-days` C).
  *
  * ⚠️ **Nothing is spent on mount** — the preview only reads, so a mail client's link-preview fetch cannot burn the
- * link; it is spent by « Enregistrer », like the password reset. ⚠️ **No session is issued**: success is a full
- * navigation to `/login` with her address filled in, because only a full load lets that page read its query string.
+ * link; it is spent by « Enregistrer », like the password reset. Spending it opens her session in this browser
+ * (`sign-in-without-authenticator`), so success is a full navigation into the app — no second sign-in.
  */
 export default function InvitationPage() {
   const minLength = usePasswordMinLength()
@@ -60,7 +62,6 @@ export default function InvitationPage() {
   const [stage, setStage] = useState<Stage>({ kind: "reading" })
 
   const [password, setPassword] = useState("")
-  const [confirmation, setConfirmation] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -98,10 +99,6 @@ export default function InvitationPage() {
     if (stage.kind !== "ready") return
     setError(null)
 
-    if (password !== confirmation) {
-      setError("Les deux mots de passe ne correspondent pas.")
-      return
-    }
     // The floor is the server's (`usePasswordMinLength`); unknown → no pre-check, the server answers in French.
     if (minLength !== null && password.length < minLength) {
       setError(`Le mot de passe doit contenir au moins ${minLength} caractères.`)
@@ -110,8 +107,15 @@ export default function InvitationPage() {
 
     setIsSubmitting(true)
     try {
-      await authApi.acceptInvitation(token.current ?? "", password)
-      window.location.href = `/login?passwordChanged=1&email=${encodeURIComponent(stage.preview.email)}`
+      const { signedIn } = await authApi.acceptInvitation(token.current ?? "", password, {
+        deviceLabel: deviceName(),
+        clientSurface: appSurface(),
+      })
+      // Signed in: a full navigation so the new cookie reaches the middleware and the providers. Otherwise the
+      // password is saved and she signs in with it, her address already filled in.
+      window.location.href = signedIn
+        ? "/"
+        : `/login?passwordChanged=1&email=${encodeURIComponent(stage.preview.email)}`
     } catch (err) {
       if (isUnusableLink(err)) {
         setStage({ kind: "unusable", message: getErrorMessage(err, UNUSABLE_LINK) })
@@ -173,18 +177,6 @@ export default function InvitationPage() {
                       value={password}
                       disabled={isSubmitting}
                       onChange={(e) => setPassword(e.target.value)}
-                      required
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="invitation-confirm">Confirmer le mot de passe</Label>
-                    <PasswordInput
-                      id="invitation-confirm"
-                      autoComplete="new-password"
-                      value={confirmation}
-                      disabled={isSubmitting}
-                      onChange={(e) => setConfirmation(e.target.value)}
                       required
                     />
                   </div>

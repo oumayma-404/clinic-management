@@ -233,11 +233,11 @@ export const clinicsApi = {
   }): Promise<TeamModulesDto> =>
     apiPut<TeamModulesDto>('/clinics/team-modules', body),
 
-  /** « Masquer l'argent » — one click. Refused with `totp_not_enrolled` to an admin with no authenticator. */
+  /** « Masquer l'argent » — one click. */
   hideMoney: async (): Promise<ClinicMoneyMaskDto> =>
     apiPost<ClinicMoneyMaskDto>('/clinics/money/hide', {}),
 
-  /** « Afficher l'argent » — spends a `show-money` step-up confirmation, which only an authenticator code mints. */
+  /** « Afficher l'argent » — spends a `show-money` step-up confirmation, minted by the password or a code. */
   showMoney: async (confirmationToken: string): Promise<ClinicMoneyMaskDto> =>
     apiPost<ClinicMoneyMaskDto>('/clinics/money/show', { confirmationToken }),
 

@@ -24,8 +24,8 @@ export type Fixtures = {
    * early tests green and the late ones reporting « element not found ». Measured exactly that way: PLAN-01
    * and BOOK-25b passed, BOOK-33 and BOOK-44 timed out looking for a dialog on the login page.
    *
-   * Signing in again per file is not the alternative: a TOTP code is single-use and one 30-second window
-   * apart, so a suite that re-authenticates cannot run faster than two files a minute.
+   * Signing in again per file is not the alternative: each sign-in spends the per-account anonymous-auth
+   * window (30 per 5 min), so a suite that re-authenticates per file would trip its own rate limit.
    *
    * Sharing the context keeps the rotated cookie in one jar. `workers: 1` makes that one jar for the whole
    * run.

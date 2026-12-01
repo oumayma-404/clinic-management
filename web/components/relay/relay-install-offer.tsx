@@ -117,7 +117,8 @@ interface RelayOfferDialogProps {
 
 /**
  * « Garder une copie du cabinet sur ce PC ? » — an admin signed in on this Windows PC (AC-1.1, AC-1.4). « Oui » asks
- * for the authenticator code, then the Windows app shows its one permission prompt and does the rest.
+ * for the password (or the code, for an account holding one), then the Windows app shows its one permission prompt
+ * and does the rest.
  */
 export function RelayOfferDialog({ open, onOpenChange, facts, needBytes, onLater, onNever }: RelayOfferDialogProps) {
   const openRef = useRef(open)
@@ -209,7 +210,6 @@ export function RelayOfferDialog({ open, onOpenChange, facts, needBytes, onLater
         onOpenChange={setStepUpOpen}
         action={RELAY_PAIRING_STEP_UP}
         purpose="Vous allez faire de ce PC le PC de secours du cabinet."
-        hasTotp
         onConfirmed={(token) =>
           void install(() => relayApi.issuePairingCode(facts.machineName, token), facts.freeBytes)}
       />

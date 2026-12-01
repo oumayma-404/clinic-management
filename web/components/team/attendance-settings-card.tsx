@@ -609,7 +609,7 @@ function BorneDialog({
   const [nameError, setNameError] = useState<string | null>(null)
   const [deviceError, setDeviceError] = useState<string | null>(null)
   const [stepUp, setStepUp] = useState(false)
-  const [hasTotp, setHasTotp] = useState(true)
+  const [hasTotp, setHasTotp] = useState(false)
   const [saving, setSaving] = useState(false)
   const guard = useDirtyGuard(open, (next) => !next && onClose())
 
@@ -636,11 +636,11 @@ function BorneDialog({
     setNameError(null)
     setDeviceError(null)
     void loadDevices()
-    // Unknown means both proofs are offered; the server re-checks whichever arrives.
+    // Unknown offers the password; an enrolled account can switch to its code, and the server accepts either.
     securityApi
       .getTotpState()
       .then((state) => setHasTotp(state.enrolledAt !== null))
-      .catch(() => setHasTotp(true))
+      .catch(() => setHasTotp(false))
   }, [requestKey, loadDevices])
 
   const others = (devices ?? []).filter((d) => !d.isThisDevice)
