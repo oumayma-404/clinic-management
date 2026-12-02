@@ -77,6 +77,7 @@ public class PlatformMessagingController : ApiControllerBase
                 IdempotencyKey = request.IdempotencyKey,
                 MessagesPerMonth = request.MessagesPerMonth,
                 TopUpMessages = request.TopUpMessages,
+                AddPerMonth = request.AddPerMonth,
                 AppliesToMonth = request.AppliesToMonth,
                 AmountDt = request.AmountDt,
                 Method = request.Method,
@@ -112,6 +113,37 @@ public class PlatformMessagingController : ApiControllerBase
     /// and one already struck through is a state of the world (409) rather than a rejected request — the fiche is then
     /// re-read so the existing motif and author appear (AC-7.5). Neither is recovered by matching the French sentence.</para>
     /// </summary>
+    /// <summary>
+    /// « Rappels inclus » — the vendor switches a cabinet's reminders option on or off. A PUT with the state, not a
+    /// toggle: a retried request lands on the same state instead of flipping it back.
+    /// </summary>
+    [HttpPut("clinics/{clinicId:guid}/reminders")]
+    [AllowsWithoutSubscription(
+        "Switching a cabinet's reminders option is the vendor's own decision about the cabinet, and it must not depend "
+        + "on whether that cabinet has paid its own subscription.")]
+    public async Task<ActionResult<PlatformRemindersSwitchedDto>> SetRemindersIncluded(
+        Guid clinicId,
+        [FromBody] SetRemindersIncludedRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _mediator.Send(
+            new SetClinicRemindersIncludedFromConsoleCommand { ClinicId = clinicId, Included = request.Included },
+            cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(result.Value);
+        }
+
+        return HandleFailure(result, result.Code switch
+        {
+            SetClinicRemindersIncludedFromConsoleCommandHandler.UnknownClinicCode => StatusCodes.Status404NotFound,
+            SetClinicRemindersIncludedFromConsoleCommandHandler.NotSoldCode => StatusCodes.Status404NotFound,
+            SetClinicRemindersIncludedFromConsoleCommandHandler.NoSubscriptionCode => StatusCodes.Status409Conflict,
+            _ => StatusCodes.Status400BadRequest,
+        });
+    }
+
     [HttpPost("clinics/{clinicId:guid}/messaging-allowances/{entryId:guid}/cancellation")]
     [AllowsWithoutSubscription(
         "Correcting a forfait recorded by mistake is the vendor's own bookkeeping, and it must not depend on whether "

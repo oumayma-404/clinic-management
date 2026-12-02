@@ -55,7 +55,7 @@ every one of them fails **quietly** if wrong. Each is commented in place; in sho
 
 | Key | Omitting it |
 |---|---|
-| `Deployment__Profile=HostedMultiTenant` | **startup throws.** The fallback used to derive `CloudBrowser` from a non-`Local` `Auth:Mode`; that kind is retired, and the two survivors disagree about accounts, storage, subscriptions and the second factor — so guessing between them is refused rather than silently wrong |
+| `Deployment__Profile=HostedMultiTenant` | **startup throws.** The fallback used to derive `CloudBrowser` from a non-`Local` `Auth:Mode`; that kind is retired, and the two survivors disagree about accounts, storage and subscriptions — so guessing between them is refused rather than silently wrong |
 | `DataProtection__KeyRingPath=/keys` **+ the `dataprotection_keys` volume** | **startup fails loud** without the key (by design). With the key but **no volume** it works — until the first redeploy, after which every clinic's reminder credentials are undecryptable and each channel reports « non configuré » with nothing in any log tying that to a deployment |
 | `AUTH_MODE=local` (web) | nothing, now — `resolveAuthMode()` returns `'local'` whatever the env says. Kept as a literal because it is still a **build** ARG (`/login` is statically prerendered) and because an env var that silently stopped mattering is worth stating rather than deleting |
 | `API_INTERNAL_URL=http://api:5000/api` (web) | login, refresh and change-password 500 — and only those, because only the BFF fetches server-side |
@@ -121,7 +121,7 @@ Then create the deployment's own identity **on the server**, once — these neve
 
 ⚠️ **The workflow excludes all three from what it ships, by name.** They are also gitignored, so they are not in
 the runner's checkout to begin with — the exclusion is the second statement of an invariant worth relying on.
-A deploy able to overwrite them could make every administrator's second factor and every clinic's reminder
+A deploy able to overwrite them could make every second factor and every clinic's reminder
 credentials undecryptable, with nothing in any log saying why.
 
 ### What to set in GitHub
@@ -561,7 +561,7 @@ docker run --rm -v clinic-management_dataprotection_keys:/keys alpine grep -rl '
 docker exec clinic-api-prod env | grep -Ei 'password|apikey|token|secret' | grep -v '_FILE='
 ```
 
-⚠️ **Deleting a plaintext key file before its ciphertext has moved destroys every administrator's second factor
+⚠️ **Deleting a plaintext key file before its ciphertext has moved destroys every second factor
 at once.** `reprotect-secrets` exits `2` and *names* every row it could not decrypt — while one is listed, its
 old key is exactly what is still needed.
 
@@ -663,8 +663,9 @@ re-read** — a few minutes at most — with nobody signing out.
 
 **You buy the WhatsApp messages; a cabinet spends them.** Each practice gets a monthly allowance of WhatsApp
 appointment reminders, counted one per message actually sent; past it, reminders are **held** rather than dropped —
-they go out when you top the cabinet up, and nothing is lost. SMS is never counted, and an exhausted forfait never
-affects anything but WhatsApp reminders.
+they go out when you top the cabinet up, and nothing is lost. Since `sms-rappels-tunisie-sms` an **SMS counts one
+message too** — both channels are your account — so an exhausted forfait holds SMS reminders as well. The SMS gateway
+is set once for the whole deployment (`REMINDERS_SMS_*`, see `.env.hosted.example`); a cabinet only switches SMS on.
 
 Like subscriptions this is `HostedMultiTenant` only, decided by `Deployment__Profile` and by nothing an operator
 can set. Elsewhere the whole feature is **absent**: no screen section, no notifications, no enforcement, no daily
@@ -700,10 +701,11 @@ MESSAGING_CONTACT_EMAIL=facturation@…         # → Messaging__ContactEmail
 MESSAGING_CONTACT_PHONE=+216 …                # → Messaging__ContactPhone
 ```
 
-The first is what every **new** cabinet is provisioned with — read at provisioning time, so changing it does not
-move any existing cabinet's figure, which is what `messaging-grant` is for. Anything unreadable, absent or out of
-range falls back to **200** rather than throwing, because that value is read *while a clinic is being created* and a
-typo must not abort it.
+The first is the monthly forfait recorded when you switch a cabinet's reminders **on** in the console (cabinet file →
+« Rappels » → « Rappels inclus »). A cabinet starts with reminders off and 0 messages; what a cabinet does not spend
+in a month carries over to the next one and never expires. Changing the value does not move any existing cabinet's
+figure — that is the console's « Ajouter chaque mois » or `messaging-grant --add`. Anything unreadable, absent or out
+of range falls back to **200** rather than throwing.
 
 The other two are how a practice that has run out reaches you, and they appear **verbatim** on the cabinet's own
 « Rappels » screen beside « forfait épuisé ». Leave them unset and the screen states the exhaustion with no route

@@ -73,7 +73,7 @@ public class DisconnectClinicWhatsAppCommandHandler
             // No settings row / nothing connected → nothing to do; return the current (not-connected) view.
             if (settings == null || string.IsNullOrEmpty(settings.WhatsAppBusinessAccountId))
             {
-                return Result<ReminderSettingsDto>.Success(settings.ToDto(_vendorMessaging.SellsVendorMessaging));
+                return Result<ReminderSettingsDto>.Success(settings.ToDto(_vendorMessaging.SellsVendorMessaging, _vendorMessaging.OffersWhatsApp));
             }
 
             await TryUnsubscribeAsync(settings.WhatsAppBusinessAccountId, settings.WhatsAppAccessTokenEncrypted, cancellationToken);
@@ -82,7 +82,7 @@ public class DisconnectClinicWhatsAppCommandHandler
             await _settingsRepository.UpdateAsync(settings, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-            return Result<ReminderSettingsDto>.Success(settings.ToDto(_vendorMessaging.SellsVendorMessaging));
+            return Result<ReminderSettingsDto>.Success(settings.ToDto(_vendorMessaging.SellsVendorMessaging, _vendorMessaging.OffersWhatsApp));
         }
         catch (Exception ex) when (ex is not ConflictException)
         {

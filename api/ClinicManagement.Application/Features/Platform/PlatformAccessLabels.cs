@@ -42,6 +42,8 @@ public static class PlatformAccessLabels
         // « Cabinet supprimé », flatly, and it is the only row here whose subject no longer exists — which is why
         // the journal prints the cabinet's stored name beside it rather than resolving one.
         PlatformAccessAction.DeletedClinic => "Cabinet supprimé définitivement",
+        PlatformAccessAction.RemindersIncluded => "Rappels inclus",
+        PlatformAccessAction.RemindersExcluded => "Rappels retirés",
         _ => action.ToString()
     };
 

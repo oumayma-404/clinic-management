@@ -16,7 +16,7 @@
    ⚠️ Look at every capture before shipping it: a name that slipped the filter
    is a real person, or a test, on the public page.
 
-   CAPTURE_EMAIL=… CAPTURE_PASSWORD=… CAPTURE_TOTP_SECRET=… node capture-phones.mjs [names]
+   CAPTURE_EMAIL=… CAPTURE_PASSWORD=… [CAPTURE_TOTP_SECRET=…  only if the account turned 2FA on] node capture-phones.mjs [names]
    ═══════════════════════════════════════════════════════════════════════════ */
 import { chromium } from 'playwright-core'
 import crypto from 'node:crypto'
@@ -26,7 +26,7 @@ const only = process.argv[2] ? process.argv[2].split(',') : null
 const OUT = process.env.CAPTURE_OUT || 'capture-out'; mkdirSync(OUT, { recursive: true })
 // The dev QA account (never a real one). Values: ~/.claude/skills/clinic-browser/SKILL.md § The account.
 const { CAPTURE_EMAIL: EMAIL, CAPTURE_PASSWORD: PASS, CAPTURE_TOTP_SECRET: SECRET } = process.env
-if (!EMAIL || !PASS || !SECRET) { console.error('set CAPTURE_EMAIL, CAPTURE_PASSWORD and CAPTURE_TOTP_SECRET'); process.exit(1) }
+if (!EMAIL || !PASS) { console.error('set CAPTURE_EMAIL and CAPTURE_PASSWORD (and CAPTURE_TOTP_SECRET if the account has 2FA on)'); process.exit(1) }
 const KARIM = 'd48ed6b4-6e1e-40b5-b14a-224b33c6f512'
 
 const totp = () => {
@@ -98,9 +98,11 @@ await p.waitForURL(/login/, { timeout: 60000 })
 await p.fill('input[type=email]', EMAIL)
 await p.fill('input[type=password]', PASS)
 await p.click('button:has-text("Se connecter")')
-await p.waitForSelector('input[inputmode=numeric]', { timeout: 30000 })
-await p.waitForTimeout((30 - (Math.floor(Date.now() / 1000) % 30) + 1) * 1000)
-await p.fill('input[inputmode=numeric]', totp())
+if (SECRET) { // the second factor is optional (sign-in-without-authenticator)
+  await p.waitForSelector('input[inputmode=numeric]', { timeout: 30000 })
+  await p.waitForTimeout((30 - (Math.floor(Date.now() / 1000) % 30) + 1) * 1000)
+  await p.fill('input[inputmode=numeric]', totp())
+}
 await p.waitForURL(u => !/login/.test(u.toString()), { timeout: 30000 })
 console.log('signed in')
 

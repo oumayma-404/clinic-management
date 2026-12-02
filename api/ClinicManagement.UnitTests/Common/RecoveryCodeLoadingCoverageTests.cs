@@ -62,7 +62,7 @@ public class RecoveryCodeLoadingCoverageTests
     /// guard failing on files that touch nothing.</para>
     /// </summary>
     private static readonly Regex TouchesTheCodes = new(
-        @"\.(?:ConsumeRecoveryCode|ReplaceRecoveryCodes|CompleteTotpEnrolment|IssueTotpSecret|DisableTotp)\s*\("
+        @"\.(?:ConsumeRecoveryCode|ReplaceRecoveryCodes|CompleteTotpEnrolment|IssueTotpSecret|DisableTotp|OptOutOfTotp)\s*\("
         + @"|\.UnusedRecoveryCodeCount\b",
         RegexOptions.Compiled);
 

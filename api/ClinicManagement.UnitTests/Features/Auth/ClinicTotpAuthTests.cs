@@ -1,6 +1,7 @@
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Features.Auth;
 using ClinicManagement.Application.Features.Auth.Commands;
+using ClinicManagement.Application.Features.Auth.Sessions;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
 using Moq;
@@ -73,7 +74,7 @@ public class ClinicTotpAuthTests
         return new(
             _users.Object, _auth.Object, _uow.Object, _attempts.Object,
             _totp.Object, _replay.Object, _secrets.Object, _policy.Object,
-            _sessionFamilies.Object, _auditActor.Object, _relayLocal.Object);
+            new SessionOpener(_users.Object, _auth.Object, _sessionFamilies.Object, _auditActor.Object), _relayLocal.Object);
     }
 
     // ⚠️ The attempt tracker is now a dependency, and it is permissive here by default: every scenario in this
@@ -258,6 +259,21 @@ public class ClinicTotpAuthTests
     {
         _policy.SetupGet(p => p.RequiresAdminSecondFactor).Returns(false);
         Enrolled(Account(User.RoleDoctor));
+
+        var result = await LoginHandler().Handle(Login(), CancellationToken.None);
+
+        Assert.Equal(ClinicAuthRefusals.TotpRequired, result.Code);
+    }
+
+    /// <summary>
+    /// [sign-in-without-authenticator] The code is optional on every deployment now, and an administrator who had
+    /// enrolled keeps it: they are still asked for it at every sign-in, until they turn it off in « Sécurité ».
+    /// </summary>
+    [Fact]
+    public async Task An_Enrolled_Admin_Keeps_Their_Code_Where_Nothing_Requires_It()
+    {
+        _policy.SetupGet(p => p.RequiresAdminSecondFactor).Returns(false);
+        Enrolled(Account(User.RoleAdmin));
 
         var result = await LoginHandler().Handle(Login(), CancellationToken.None);
 

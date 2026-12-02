@@ -133,7 +133,7 @@ public class ConnectClinicWhatsAppCommandHandler
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-            return Result<ReminderSettingsDto>.Success(settings.ToDto(_vendorMessaging.SellsVendorMessaging));
+            return Result<ReminderSettingsDto>.Success(settings.ToDto(_vendorMessaging.SellsVendorMessaging, _vendorMessaging.OffersWhatsApp));
         }
         catch (Exception ex) when (ex is not ConflictException)
         {

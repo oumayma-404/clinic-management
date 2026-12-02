@@ -76,7 +76,10 @@ public static class PasswordResetNotice
     /// mailbox an attacker most likely already holds, and would make this very notice the delivery mechanism for the
     /// takeover it exists to reveal.</para>
     /// </summary>
-    public static EmailContent Email(PasswordResetBy by) => new()
+    /// <param name="holdsSecondFactor">
+    /// Whether the account holds the (optional) code — the closing note says it is still required, which is true only then.
+    /// </param>
+    public static EmailContent Email(PasswordResetBy by, bool holdsSecondFactor) => new()
     {
         Title = Title,
         Preheader = WhoToTell(by),
@@ -89,9 +92,9 @@ public static class PasswordResetNotice
             + "première connexion."
         ],
         Outro = [WhoToTell(by)],
-        Note =
-            "Votre code de vérification à six chiffres reste exigé à la connexion et n'a pas "
-            + "été modifié."
+        Note = holdsSecondFactor
+            ? "Votre code de vérification à six chiffres reste exigé à la connexion et n'a pas été modifié."
+            : null
     };
 
     private static string Actor(PasswordResetBy by) => by switch

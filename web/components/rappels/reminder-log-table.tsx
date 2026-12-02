@@ -3,7 +3,7 @@
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { CardList, CARDS_ONLY_LG, TABLE_ONLY_LG } from "@/components/ui/card-list"
+import { CardList } from "@/components/ui/card-list"
 import { EmptyState } from "@/components/ui/empty-state"
 import { BellOff, SearchX, Send } from "lucide-react"
 import { STATUS_TONE_CLASS, STATUS_TONE_INK, STATUS_TONE_RAIL } from "@/components/ui/status-tone"
@@ -45,6 +45,11 @@ interface ReminderLogTableProps {
   onResetFilters?: () => void
   /** No channel is sendable — a different emptiness from "nothing sent yet", with a different way out. */
   noChannelConfigured?: boolean
+  /**
+   * The vendor has not included reminders for this cabinet: nothing to activate here, so the empty log must not
+   * say « Activez les rappels SMS » — the band above already says how to get them.
+   */
+  notIncluded?: boolean
   onConfigure?: () => void
   /**
    * Band C — the read FAILED. A fourth state, and the one that is not an emptiness at all: « Aucun message pour
@@ -53,6 +58,8 @@ interface ReminderLogTableProps {
    */
   loadFailed?: boolean
   onRetry?: () => void
+  /** Name the channel on each row — only worth a word when there is more than one it could be. */
+  showChannel?: boolean
 }
 
 export function ReminderLogTable({
@@ -62,9 +69,11 @@ export function ReminderLogTable({
   isFiltered = false,
   onResetFilters,
   noChannelConfigured = false,
+  notIncluded = false,
   onConfigure,
   loadFailed = false,
   onRetry,
+  showChannel = false,
 }: ReminderLogTableProps) {
   // Before the empty states AND before the skeleton: a failed read is neither loading nor empty.
   if (loadFailed) {
@@ -106,18 +115,25 @@ export function ReminderLogTable({
      */
     return (
       <div className="rounded-xl border">
-        {noChannelConfigured ? (
+        {notIncluded && !isFiltered ? (
+          <EmptyState
+            icon={BellOff}
+            chipClassName={OPS_CHIP}
+            title="Aucun rappel envoyé"
+            description="Les rappels SMS ne sont pas inclus dans votre abonnement."
+          />
+        ) : noChannelConfigured ? (
           <EmptyState
             icon={BellOff}
             // `text-warning-ink`, not `text-warning`: --warning sits at L 0.62 and lands near 3.5:1 on its own
             // wash, under the floor. --warning-ink is the darkened step that exists for exactly this pairing.
             chipClassName="bg-warning-wash text-warning-ink"
             title="Les rappels ne sont pas encore activés"
-            description="Ni SMS ni WhatsApp n'est configuré, donc aucun message ne part. Renseignez un canal pour commencer à envoyer des rappels de rendez-vous."
+            description="Aucun canal n'est actif, donc aucun message ne part. Activez les rappels SMS pour prévenir vos patients avant leurs rendez-vous."
             action={
               onConfigure && (
                 <Button size="sm" onClick={onConfigure}>
-                  Configurer les canaux
+                  Activer les rappels SMS
                 </Button>
               )
             }
@@ -149,18 +165,22 @@ export function ReminderLogTable({
   }
 
   return (
+    /*
+      ⚠️ `@container`, and both trees hinge on IT, not on the viewport (§ 10.2). Five columns — patient · rendez-vous
+      · envoi prévu · envoyé · statut — need a 672 px box: three dates that never wrap plus a name and a status.
+      Under that, cards. The page gives the log its whole width since the 2026-12-01 redesign (option A).
+    */
     <div
       className={cn(
-        "overflow-hidden rounded-xl border transition-opacity duration-200",
+        "@container overflow-hidden rounded-xl border bg-card transition-opacity duration-200",
         refreshing && "opacity-60",
       )}
       aria-busy={refreshing || undefined}
     >
       {/* ⚠️ `failureReason` stays IN the card, exactly as it stays in the row: it is the only thing that makes
-          a failure actionable, and the comment below records that a tooltip is unreachable on the tablet a
-          dentist actually holds. A card list would have been an easy place to lose it. */}
+          a failure actionable, and a tooltip is unreachable on the tablet a dentist actually holds. */}
       <CardList
-        className={CARDS_ONLY_LG}
+        className="@2xl:hidden"
         ariaLabel="Journal des rappels"
         items={rows}
         getKey={(r) => r.id}
@@ -187,19 +207,18 @@ export function ReminderLogTable({
           r.failureReason ? <span className={reasonClass(r.status)}>{r.failureReason}</span> : null
         }
         fields={(r) => [
-          { label: "Canal", value: <span className="font-mono text-2xs">{r.channel}</span> },
-          { label: "Destinataire", value: <span className="font-mono text-xs">{r.recipientMasked}</span> },
           { label: "Rendez-vous", value: r.appointmentAt ? formatDateTime(r.appointmentAt) : null },
-          { label: "Prévu", value: formatDateTime(r.scheduledAt) },
+          { label: "Envoi prévu", value: formatDateTime(r.scheduledAt) },
           { label: "Envoyé", value: r.sentAt ? formatDateTime(r.sentAt) : null },
+          { label: "Destinataire", value: <span className="font-mono text-xs">{r.recipientMasked}</span> },
+          ...(showChannel ? [{ label: "Canal", value: <span className="font-mono text-2xs">{r.channel}</span> }] : []),
         ]}
       />
-      <Table containerClassName={TABLE_ONLY_LG}>
+      <Table containerClassName="hidden @2xl:block">
         <TableHeader>
-          {/* Headers a step quieter than the data: mono, uppercase, muted. In the stock primitive they are
-              `text-foreground`, i.e. as black as the values, so the eye cannot tell which is the content. */}
+          {/* Headers a step quieter than the data: mono, uppercase, muted. */}
           <TableRow>
-            {["Patient", "Canal", "Destinataire", "Rendez-vous", "Prévu", "Statut"].map((h) => (
+            {["Patient", "Rendez-vous", "Envoi prévu", "Envoyé", "Statut"].map((h) => (
               <TableHead
                 key={h}
                 className="whitespace-nowrap font-mono text-2xs font-medium uppercase tracking-[0.07em] text-muted-foreground"
@@ -228,25 +247,24 @@ export function ReminderLogTable({
                   sent to patients, and hiding them would rewrite the past rather than remove a feature.
                 */}
                 {row.isRecall && (
-                  <Badge variant="secondary" className="ml-2 bg-muted text-muted-foreground">
+                  <Badge variant="secondary" className="ms-2 bg-muted text-muted-foreground">
                     relance
                   </Badge>
                 )}
+                <span className="mt-0.5 block font-mono text-xs text-muted-foreground">
+                  {row.recipientMasked}
+                  {showChannel && <span className="tracking-[0.04em]"> · {row.channel}</span>}
+                </span>
               </TableCell>
-              <TableCell>
-                <span className="font-mono text-2xs tracking-[0.04em] text-muted-foreground">{row.channel}</span>
-              </TableCell>
-              <TableCell className="font-mono text-xs text-muted-foreground">{row.recipientMasked}</TableCell>
               <TableCell className="whitespace-nowrap tabular-nums">
-                {row.appointmentAt ? (
-                  formatDateTime(row.appointmentAt)
-                ) : (
-                  // A faded dash, not a black one: the absence of an appointment is not a value to read.
-                  <span className="text-muted-foreground/60">—</span>
-                )}
+                {/* A faded dash, not a black one: an absent value is not a value to read. */}
+                {row.appointmentAt ? formatDateTime(row.appointmentAt) : <Absent />}
               </TableCell>
               <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
                 {formatDateTime(row.scheduledAt)}
+              </TableCell>
+              <TableCell className="whitespace-nowrap tabular-nums">
+                {row.sentAt ? formatDateTime(row.sentAt) : <Absent />}
               </TableCell>
               <TableCell>
                 <span className="flex flex-wrap items-center gap-2">
@@ -258,19 +276,10 @@ export function ReminderLogTable({
                       {holdKindLabel(row.blockReason)}
                     </Badge>
                   )}
-                  {row.sentAt && (
-                    <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-                      {formatDateTime(row.sentAt)}
-                    </span>
-                  )}
                 </span>
                 {/*
                   The reason lives IN the row, not in a tooltip. It is the only thing that makes a failure
                   actionable, and a tooltip is unreachable on the tablet a dentist actually holds.
-
-                  `whitespace-normal` is redundant now that `ui/table.tsx` wraps every cell by default, and is
-                  kept only because it is what `max-w-[38ch]` means to do — this box is deliberately narrower
-                  than its column.
                 */}
                 {row.failureReason && (
                   <p className={cn("mt-1 max-w-[38ch] whitespace-normal text-xs", reasonClass(row.status))}>
@@ -284,6 +293,10 @@ export function ReminderLogTable({
       </Table>
     </div>
   )
+}
+
+function Absent() {
+  return <span className="text-muted-foreground/60">—</span>
 }
 
 /** « Rappels » lives in the Gestion zone; its empty states wear the hue the rail and the page eyebrow already do. */

@@ -252,7 +252,7 @@ Still to do:
       answer it honestly; this app handles health data.
 - [ ] *(Needs 2.2 + §3)* **App access for the reviewer.** The first screen asks for a server address, so a reviewer
       with no domain sees a dead end. Needs a live domain, a demo clinic with a **granted subscription**, and a
-      demo user of role **`doctor`** — never `admin`, who is forced into TOTP on the hosted profile. Details in
+      demo user (any role that has not turned the optional 2FA on — nothing forces enrolment since 2026-11-28). Details in
       `mobile/STORE-SUBMISSION.md`.
 - [ ] *(Needs 2.2)* Enable **Play App Signing**, then release to the **internal testing** track first.
 
@@ -309,11 +309,11 @@ Not legal advice. Get a Tunisian lawyer or DPO; this is patient health data on a
 
 Each is a conscious "not yet", not an oversight:
 
-- ~~**No MFA** on staff accounts.~~ ✅ **Closed by `hosted-security-hardening` Part A**: TOTP is **mandatory for
-  clinic administrators** on `HostedMultiTenant` (`DeploymentProfile.RequiresAdminSecondFactor`, decided by the
-  deployment kind and by no operator setting), optional for doctors and secretaries, with 8 single-use recovery
-  codes and three documented ways back. `SelfHostedLan` is deliberately ✗ — an administrator locked out on a
-  clinic's own offline PC with no vendor to call is worse than the threat.
+- **MFA is optional on staff accounts — by decision.** `hosted-security-hardening` Part A made TOTP mandatory for
+  clinic administrators on `HostedMultiTenant`; the owner **made it optional and off by default on 2026-11-28**
+  (`sign-in-without-authenticator`): 2 of 12 self-serve cabinets were lost at the QR step and no law required it.
+  Anyone may turn it on in « Sécurité »; those already enrolled keep it. The vendor console keeps its own mandatory
+  TOTP.
 - **No auto-update** for the desktop app.
 - **No TTN admin surface** (§7).
 - **SignalR hub methods run with no tenant scope** — safe today only because `ClinicHub` reads an unfiltered table;

@@ -13,7 +13,7 @@ namespace ClinicManagement.Infrastructure.Services;
 /// </summary>
 public static class RemindersConfig
 {
-    private static readonly int[] DefaultLeadTimesHours = { 24, 6 };
+    private static readonly int[] DefaultLeadTimesHours = { 24 };
     private const int DefaultMinLeadHours = 1;
     private const int DefaultMaxRetries = 3;
 
@@ -100,7 +100,7 @@ public static class RemindersConfig
         return channels;
     }
 
-    /// <summary>Preferred lead-time tiers (hours before the appointment). Largest still-future tier wins.</summary>
+    /// <summary>Lead-time tiers (hours before the appointment): one reminder per tier still in the future.</summary>
     public static IReadOnlyList<int> LeadTimesHours(IConfiguration configuration)
     {
         var raw = configuration.GetSection("Reminders:LeadTimesHours").Get<int[]>();
@@ -162,6 +162,13 @@ public static class RemindersConfig
     public static string? SmsApiUrl(IConfiguration configuration) => configuration["Reminders:Sms:ApiUrl"];
     public static string? SmsSenderId(IConfiguration configuration) => configuration["Reminders:Sms:SenderId"];
     public static string? SmsApiKey(IConfiguration configuration) => configuration["Reminders:Sms:ApiKey"];
+
+    /// <summary>
+    /// Whether WhatsApp is offered at all (owner, 2026-11-30: not for now) — <b>false unless set</b>. Read through
+    /// <c>IVendorMessagingAvailability.OffersWhatsApp</c>, never directly.
+    /// </summary>
+    public static bool WhatsAppOffered(IConfiguration configuration) =>
+        configuration.GetValue<bool?>("Reminders:WhatsApp:Offered") ?? false;
 
     // WhatsApp Business (Graph API).
     public static string? WhatsAppApiUrl(IConfiguration configuration) => configuration["Reminders:WhatsApp:ApiUrl"];

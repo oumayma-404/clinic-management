@@ -35,7 +35,8 @@ public class GetClinicReminderSettingsQueryHandlerTests
     private readonly Mock<IVendorMessagingAvailability> _vendorMessaging = new();
 
     private GetClinicReminderSettingsQueryHandler Handler() =>
-        new(_settings.Object, _users.Object, _context.Object, _provider.Object, _vendorMessaging.Object);
+        new(_settings.Object, _users.Object, _context.Object, _provider.Object, _vendorMessaging.Object,
+            Mock.Of<IClinicRepository>());
 
     private static User Local(string role) =>
         User.CreateLocalUser(ClinicId, role, $"{role}@clinic.com", "HASH", $"{role} name");

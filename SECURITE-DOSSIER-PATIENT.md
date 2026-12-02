@@ -17,7 +17,8 @@ qu'elles restent les vôtres.
 
 - Les données de votre cabinet sont cloisonnées : aucune autre clinique ne peut y accéder, et
   cela est vérifié automatiquement à chaque livraison.
-- Les comptes administrateurs sont protégés par une double authentification obligatoire.
+- Chaque personne se connecte avec son propre compte ; la double authentification est disponible et facultative
+  (« Sécurité ») ; les essais sont limités et les actions sensibles redemandent le mot de passe.
 - Toutes les communications sont chiffrées, du poste de travail jusqu'à la base de données.
 - Chaque modification du dossier est enregistrée dans un journal infalsifiable.
 - Les sauvegardes sont automatiques, chiffrées, et chacune est vérifiée lisible.
@@ -76,12 +77,14 @@ document médical ou d'un antécédent est réservée au praticien ou à l'admin
 
 ## 4. Identification des utilisateurs
 
-**Un mot de passe volé ne suffit pas à entrer dans votre cabinet.**
+**On se connecte avec son adresse e-mail et son mot de passe ; chacun peut y ajouter un code depuis son téléphone.**
 
 | | |
 |---|---|
-| **Double authentification obligatoire** | Sur le service hébergé, tout compte administrateur doit présenter un code temporaire depuis son téléphone en plus de son mot de passe. Aucune session n'est ouverte avant que ce second facteur soit configuré. Les dentistes et secrétaires peuvent l'activer volontairement. |
-| **Huit codes de secours** | Remis une seule fois lors de la configuration, ils permettent de se reconnecter en cas de perte du téléphone. Chacun ne sert qu'une fois. Un administrateur du cabinet peut par ailleurs réinitialiser le second facteur d'un collègue. |
+| **Un compte par personne** | Chaque membre du cabinet a son propre compte et son propre rôle. L'adresse e-mail est vérifiée à l'inscription ; une secrétaire choisit son mot de passe depuis l'invitation envoyée à sa propre adresse. |
+| **Double authentification facultative** | Chacun peut l'activer dans « Sécurité » : un code temporaire depuis son téléphone est alors demandé à chaque connexion, en plus du mot de passe. Elle est désactivée par défaut et peut être désactivée de nouveau au même endroit. Avec elle, un mot de passe volé ne suffit plus à entrer. |
+| **Huit codes de secours** | Remis une seule fois lors de l'activation, ils permettent de se reconnecter en cas de perte du téléphone. Chacun ne sert qu'une fois. Un administrateur du cabinet peut par ailleurs réinitialiser le second facteur d'un collègue. |
+| **Les actions sensibles redemandent une preuve** | Exporter la liste des patients ou un dossier complet, télécharger ou restaurer l'archive du cabinet, réafficher l'argent en mode discret, gérer le PC de secours : chacune exige de retaper le mot de passe (ou un code), même avec une session déjà ouverte. |
 | **Les mots de passe ne sont jamais conservés** | Seule une empreinte cryptographique est enregistrée, calculée par un algorithme conçu pour résister aux tentatives de retrouver le mot de passe d'origine. Personne — nous compris — ne peut lire le mot de passe d'un utilisateur. |
 | **Douze caractères minimum** | Vérifié par le serveur au moment où un mot de passe est défini, et non par le navigateur seul. |
 | **Les tentatives sont limitées** | Le nombre d'essais est plafonné par compte, ce qui rend une attaque par force brute inopérante — sans qu'une erreur de frappe d'un collègue ne bloque tout le cabinet. |
@@ -207,7 +210,8 @@ obligations de l'INPDP en matière de données de santé.
 
 - **Un compte par personne.** Un compte partagé rend le journal d'activité inexploitable : on sait
   ce qui a été fait, mais plus par qui.
-- **Conservez vos codes de secours.** Ils ne sont affichés qu'une fois. Rangez-les hors du
+- **Un mot de passe propre au cabinet — et, idéalement, la double authentification.** Ne réutilisez pas celui de
+  votre messagerie ou d'un autre site. Activez le code dans « Sécurité », et rangez alors vos codes de secours hors du
   téléphone qui génère les codes.
 - **Désactivez les comptes des partants.** L'effet est immédiat, mais l'action vous appartient.
 - **Verrouillez les postes de la salle de soins.** Une session ouverte sur un écran visible du

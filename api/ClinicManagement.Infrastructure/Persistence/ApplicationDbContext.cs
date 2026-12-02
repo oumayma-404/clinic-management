@@ -778,16 +778,41 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
         if (Database.CurrentTransaction is not null)
         {
             await CaptureAsync(captures, cancellationToken);
-            await AuditChainAppender.AssignAsync(this, auditRows, _auditChainKey.Key, cancellationToken);
+            await ChainAsync(auditRows, _auditChainKey.Key, cancellationToken);
             return await SaveAndPlanAsync(numbers, cancellationToken);
         }
 
         await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
         await CaptureAsync(captures, cancellationToken);
-        await AuditChainAppender.AssignAsync(this, auditRows, _auditChainKey.Key, cancellationToken);
+        await ChainAsync(auditRows, _auditChainKey.Key, cancellationToken);
         var written = await SaveAndPlanAsync(numbers, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return written;
+    }
+
+    /// <summary>The transaction this context took an audit chain lock in — the lock lasts until that transaction ends.</summary>
+    private Guid? _auditChainLockedIn;
+
+    /// <summary>
+    /// True while this context's open transaction holds an audit chain's advisory lock.
+    ///
+    /// <para>⚠️ <see cref="AuditSaveChangesInterceptor"/> holds its rows back while this is true, and writes them
+    /// when the transaction ends. It writes on <b>another connection</b>, which waits for this lock while this
+    /// save waits for it: 30 s to a command timeout, 30 s more for the gap row, then the row lost and the chain
+    /// left with an undeclared hole. Every archive download did exactly that (2026-12-01) — its « livrée » row
+    /// and the cabinet's « dernière archive » stamp are one save.</para>
+    ///
+    /// <para>Virtual only so the interceptor's tests, which open no transaction, can stand a held lock in.</para>
+    /// </summary>
+    public virtual bool HoldsAuditChainLock =>
+        _auditChainLockedIn is { } id && Database.CurrentTransaction?.TransactionId == id;
+
+    private async Task ChainAsync(List<AuditEntry> rows, byte[] key, CancellationToken cancellationToken)
+    {
+        if (await AuditChainAppender.AssignAsync(this, rows, key, cancellationToken) > 0)
+        {
+            _auditChainLockedIn = Database.CurrentTransaction!.TransactionId;
+        }
     }
 
     /// <summary>A save with no audit row that touches a relay-scoped row: the change log rides the save's transaction (D1).</summary>

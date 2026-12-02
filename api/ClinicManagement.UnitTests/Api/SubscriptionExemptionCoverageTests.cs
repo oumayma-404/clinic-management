@@ -226,6 +226,9 @@ public class SubscriptionExemptionCoverageTests
         // stay reachable for the mirror reason — a mis-keyed forfait is the vendor's own bookkeeping.
         "PlatformMessaging.RecordAllowance",
         "PlatformMessaging.CancelAllowance",
+        // « Rappels inclus » (owner, 2026-11-30): the vendor's decision about which cabinets have the option, for the
+        // same reason — one cabinet's lapsed cover must not decide whether the vendor may switch its reminders.
+        "PlatformMessaging.SetRemindersIncluded",
 
         // --- Deleting a cabinet for good (`clinic-account-removal`). An abandoned trial whose cover lapsed is the
         // likeliest thing this route is pointed at, so gating it on that cabinet's own entitlement would make the

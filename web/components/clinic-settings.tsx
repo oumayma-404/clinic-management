@@ -396,10 +396,21 @@ export default function ClinicSettings() {
   const [clinicVersion, setClinicVersion] = useState<number | undefined>(undefined)
   const [clinicNameError, setClinicNameError] = useState<string | null>(null)
 
-  // The « Équipe » switch writes this row too; its own broadcast is not a colleague's change.
-  const ownSwitchSavedAt = useRef(0)
+  /*
+   * A save made on THIS screen broadcasts `clinics` like anyone's, and that echo can land before the save's own
+   * response — while the card is still in edit mode — so it read as « modifiés par quelqu'un d'autre » (owner,
+   * 2026-11-30, saving the cabinet's name; the save had succeeded). Ignored while one of this screen's saves is in
+   * flight and for 5 s after it ends; the « Équipe » switch, which has its own save, stamps the same clock.
+   */
+  const ownSaveAt = useRef(0)
+  useEffect(() => {
+    if (!isSaving) return
+    return () => {
+      ownSaveAt.current = Date.now()
+    }
+  }, [isSaving])
   useClinicRealtime(RealtimeResource.Clinics, () => {
-    if (Date.now() - ownSwitchSavedAt.current < 5000) return
+    if (isSaving || Date.now() - ownSaveAt.current < 5000) return
     if (!isEditingClinicInfo && !isEditingDoctors && !isEditingHours && !isEditingBilling) {
       loadClinicData()
       return
@@ -1014,6 +1025,8 @@ export default function ClinicSettings() {
 
         <LetterheadCard chipClassName={CONFIG_CHIP} canEdit={isClinicAdmin} />
 
+        {/* The reminder message moved to « Rappels » (owner, 2026-11-30): one home, beside the log it produces. */}
+
         {/* Doctors Card Collapsible */}
         <Card>
           <CardHeader className="pb-3">
@@ -1453,7 +1466,7 @@ export default function ClinicSettings() {
         {isClinicAdmin && (
           <TeamModulesCard
             onSaved={(version) => {
-              ownSwitchSavedAt.current = Date.now()
+              ownSaveAt.current = Date.now()
               setClinicVersion(version)
             }}
           />
@@ -1550,9 +1563,9 @@ export default function ClinicSettings() {
           <Card>
             <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="space-y-0.5">
-                <p className="text-sm font-medium">Rappels SMS / WhatsApp</p>
+                <p className="text-sm font-medium">Rappels aux patients</p>
                 <p className="text-xs text-muted-foreground">
-                  Les canaux, les délais et le journal des envois ont leur propre page.
+                  Le message envoyé aux patients, son heure d&apos;envoi et le journal des envois.
                 </p>
               </div>
               <Button variant="outline" size="sm" asChild>

@@ -188,11 +188,12 @@ export const relayApi = {
     apiPost<RelayPairingCodeDto>('/relay/pairing-codes', { label }, undefined, stepUpToken),
 
   /**
-   * « Installer le PC de secours ici… » on any PC (AC-1.5): an admin's email, password and code, whoever is signed in.
+   * « Installer le PC de secours ici… » on any PC (AC-1.5): an admin's email and password — plus the code when the
+   * account holds a second factor — whoever is signed in.
    * ⚠️ Sent with **no** session token (`null`): the door is the sign-in's own check, and a refusal here must never be
    * read as the signed-in secretary's session expiring.
    */
-  issuePairingCodeWithCredentials: (body: { email: string; password: string; totpCode: string; label: string }) =>
+  issuePairingCodeWithCredentials: (body: { email: string; password: string; totpCode?: string; label: string }) =>
     apiPost<RelayPairingCodeDto>('/auth/relay-pairing-code', body, null),
 
   /**

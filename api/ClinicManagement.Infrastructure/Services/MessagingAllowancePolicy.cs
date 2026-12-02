@@ -15,8 +15,9 @@ namespace ClinicManagement.Infrastructure.Services;
 public sealed class MessagingAllowancePolicy : IMessagingAllowancePolicy
 {
     /// <summary>
-    /// R-12's provisional figure. Public so the rollout migration's backfill and this fallback cannot disagree —
-    /// the scaffolded-default trap `backup-schedule-backfill` exists to catch.
+    /// The owner's figure (promised to customers, 2026-11-30): 200 messages per cabinet per month, recorded when the
+    /// vendor switches a cabinet's reminders on. Public so a migration and this fallback cannot disagree — the
+    /// scaffolded-default trap `backup-schedule-backfill` exists to catch.
     /// </summary>
     public const int DefaultMonthlyAllowance = 200;
 

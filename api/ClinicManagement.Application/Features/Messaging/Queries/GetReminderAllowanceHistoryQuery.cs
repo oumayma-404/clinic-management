@@ -10,15 +10,19 @@ using Microsoft.Extensions.Logging;
 namespace ClinicManagement.Application.Features.Messaging.Queries;
 
 /// <summary>
-/// The cabinet's WhatsApp reminder consumption month by month — the current Tunisian month plus the twelve before
-/// it, newest first (AC-2.3).
+/// The cabinet's reminder consumption month by month — the current Tunisian month plus the twelve before it, newest
+/// first (AC-2.3).
 ///
 /// <para><b>⚠️ Floored, not padded (D-5).</b> The list starts at the <b>later</b> of the cabinet's creation month and
-/// its earliest counting row, and every month below that floor is <b>omitted entirely</b> — the same treatment AC-2.4
-/// gives a month before the cabinet existed. Without the second term, every cabinet that predates the rollout would
-/// read « non mesuré » for the twelve months before this feature shipped, which is a statement about our counting
-/// applied to months there was nothing to count in. It needs no config key and no floor column because the rollout
-/// migration wrote that first row (FR-3).</para>
+/// its first month <b>under roll-over</b>, and every month below that floor is <b>omitted entirely</b> — the same
+/// treatment AC-2.4 gives a month before the cabinet existed. It needs no config key and no floor column: a row whose
+/// <c>CarriedInMessages</c> is null was written before roll-over, and <c>AddRemindersOptionAndCarryOver</c> started the
+/// chain at 0 on the month it ran.</para>
+///
+/// <para>⚠️ <b>Rows written before roll-over are not shown, though they exist</b> (owner, 2026-12-01). Their figure was
+/// the WhatsApp placeholder every cabinet was provisioned with, not a forfait anybody could spend, and its « restant »
+/// never carried — so « août 200 · 0 envoyé · 200 restants » above a December that starts at 200 read as 800 messages
+/// lost, under a promise that unused messages are never lost.</para>
 ///
 /// <para><b>⚠️ A gap INSIDE the range still reads « non mesuré », and that is the point.</b> The floor removes months
 /// nobody promised to count; a hole above it means the daily pass did not run (FR-1a), which is exactly what the
@@ -76,7 +80,7 @@ public class GetReminderAllowanceHistoryQueryHandler
             var rows = await _allowances.GetMonthsAsync(clinicId, window[^1], cancellationToken);
             var byMonth = rows.ToDictionary(r => r.MonthKey, StringComparer.Ordinal);
 
-            var floor = await ResolveFloorAsync(clinicId, rows.Select(r => r.MonthKey), cancellationToken);
+            var floor = await ResolveFloorAsync(clinicId, FirstRollOverMonth(rows, currentMonth), cancellationToken);
 
             var months = window
                 .Where(key => floor is null || string.CompareOrdinal(key, floor) >= 0)
@@ -96,25 +100,50 @@ public class GetReminderAllowanceHistoryQueryHandler
     private static ReminderAllowanceMonthDto ToDto(string monthKey, Domain.Entities.ClinicMessagingMonth? row) => new(
         monthKey,
         ClinicClock.MonthLabelFr(monthKey),
-        row?.AllowanceMessages,
+        row?.AvailableMessages,
         // A measured 0 stays 0 and reads « 0 rappel envoyé » (AC-2.4). Only an absent row is null.
         row?.ConsumedMessages,
-        row is not null);
+        row is not null,
+        row is null ? null : row.CarriedInMessages ?? 0);
 
     /// <summary>
-    /// D-5's floor: the <b>later</b> of the cabinet's creation month and its earliest counting row, or null when
-    /// neither is knowable — in which case the whole window is shown rather than nothing, since an unreadable
+    /// The earliest month counted under roll-over (a non-null <c>CarriedInMessages</c>). Rows exist but none carries
+    /// → the current month, so nothing written before roll-over is listed; no rows at all → null, and the creation
+    /// month alone floors the list as before.
+    /// </summary>
+    private static string? FirstRollOverMonth(IEnumerable<Domain.Entities.ClinicMessagingMonth> rows, string currentMonth)
+    {
+        string? first = null;
+        var anyRow = false;
+        foreach (var row in rows)
+        {
+            anyRow = true;
+            if (row.CarriedInMessages is null)
+            {
+                continue;
+            }
+
+            if (first is null || string.CompareOrdinal(row.MonthKey, first) < 0)
+            {
+                first = row.MonthKey;
+            }
+        }
+
+        return first ?? (anyRow ? currentMonth : null);
+    }
+
+    /// <summary>
+    /// D-5's floor: the <b>later</b> of the cabinet's creation month and its first month under roll-over, or null
+    /// when neither is knowable — in which case the whole window is shown rather than nothing, since an unreadable
     /// creation date must not silently empty the table (EC-12's rule, one field over).
     /// </summary>
     private async Task<string?> ResolveFloorAsync(
-        Guid clinicId, IEnumerable<string> measuredMonths, CancellationToken cancellationToken)
+        Guid clinicId, string? earliestMeasured, CancellationToken cancellationToken)
     {
         var clinic = await _clinics.GetByIdAsync(clinicId, cancellationToken);
         var creationMonth = clinic is null
             ? null
             : ClinicClock.MonthKey(ClinicClock.ToClinicLocal(clinic.CreatedAt));
-
-        var earliestMeasured = measuredMonths.OrderBy(m => m, StringComparer.Ordinal).FirstOrDefault();
 
         if (creationMonth is null)
         {
