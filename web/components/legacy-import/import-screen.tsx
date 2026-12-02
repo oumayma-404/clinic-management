@@ -1,10 +1,12 @@
 "use client"
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { FileText, FolderOpen, Images, Loader2 } from "lucide-react"
+import { FileText, FolderOpen, Images, ListChecks, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/ui/page-header"
+import { runsTheClinic } from "@/lib/auth/can"
+import { useSession } from "@/lib/auth/session"
 import { useDemo } from "@/lib/demo/demo-context"
 import { refuseInDemo } from "@/lib/demo/refuse-in-demo"
 import { showErrorToast } from "@/lib/errors"
@@ -23,6 +25,7 @@ import {
 } from "@/lib/legacy-import/plan"
 import { runImport, type PauseReason, type RowResult } from "@/lib/legacy-import/run"
 import { FolderChoiceCard } from "./folder-choice-card"
+import { MissingCheck } from "./missing-check"
 import { PlanPatientCard } from "./plan-patient-card"
 
 /**
@@ -34,7 +37,12 @@ import { PlanPatientCard } from "./plan-patient-card"
  */
 export function LegacyImportScreen() {
   const { isDemo } = useDemo()
+  const { user } = useSession()
+  // « Vérifier ce qui manque » reads every file of the cabinet in one call — a read the server opens to an admin or a
+  // gestionnaire only (`GET /api/backup/file-manifest`).
+  const canCheck = runsTheClinic(user?.role)
   const policy = useUploadPolicy("patient-file")
+  const [checking, setChecking] = useState(false)
   const [records, setRecords] = useState<File[]>([])
   const [attachments, setAttachments] = useState<File[]>([])
   const [reading, setReading] = useState<PlanProgress | null>(null)
@@ -111,6 +119,7 @@ export function LegacyImportScreen() {
   }
 
   const reset = () => {
+    setChecking(false)
     setPlan(null)
     setResults({})
     setRecords([])
@@ -226,7 +235,25 @@ export function LegacyImportScreen() {
         subtitle="Les PDF des dossiers, les radios et photos, ou les deux. Rien n'est écrit avant « Importer »."
       />
 
-      {!plan && (
+      {!plan && checking && (
+        <MissingCheck
+          records={records}
+          attachments={attachments}
+          onPickAttachments={setAttachments}
+          policy={policy}
+          isDemo={isDemo}
+          onImport={(prepared) => {
+            setChecking(false)
+            setPlan(prepared)
+            setResults({})
+            setFinished(false)
+            setStopped(null)
+          }}
+          onClose={() => setChecking(false)}
+        />
+      )}
+
+      {!plan && !checking && (
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <FolderPicker
@@ -256,6 +283,21 @@ export function LegacyImportScreen() {
               {reading && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
               Analyser
             </Button>
+            {canCheck && (
+              <Button
+                type="button"
+                variant="outline"
+                className="gap-2 coarse:min-h-11"
+                disabled={!!reading || !records.length}
+                onClick={() => {
+                  if (refuseInDemo(isDemo)) return
+                  setChecking(true)
+                }}
+              >
+                <ListChecks className="size-4" aria-hidden="true" />
+                Vérifier ce qui manque
+              </Button>
+            )}
             {reading && (
               <p className="text-sm text-muted-foreground" role="status">
                 {reading.total ? `Lecture des dossiers… ${reading.done} sur ${reading.total}` : "Lecture des dossiers…"}

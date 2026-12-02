@@ -12,6 +12,6 @@ import { defineConfig } from "@playwright/test"
  */
 export default defineConfig({
   testDir: "./specs",
-  testMatch: /(photo-match|token-renewal)\.spec\.ts$/,
+  testMatch: /(photo-match|token-renewal|legacy-missing-check)\.spec\.ts$/,
   reporter: "list",
 })

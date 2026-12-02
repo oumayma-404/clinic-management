@@ -33,6 +33,8 @@ export interface MatchTarget {
 const SURE = 0.9
 const MARGIN = 0.08
 const CLOSE = 0.55
+/** Below this score two names are not « close » — the floor the check uses too. */
+export const CLOSE_NAME_SCORE = CLOSE
 
 /** Words a folder name carries that are never part of a person's name. */
 const NOT_A_NAME = new Set([

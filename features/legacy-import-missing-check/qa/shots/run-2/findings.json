@@ -1,0 +1,30 @@
+{
+  "findings": [
+    {
+      "id": "B7",
+      "m": "changed since shown",
+      "d": "notice=La vérification a changé pour 1 dossier depuis l'affichage : relisez -le avant d'importer. planOpen=false figures={\"Déjà importés\":1010,\"À importer\":5,\"À vérifier\":5,\"Pour information\":2}"
+    },
+    {
+      "id": "A2",
+      "m": "plan from the decisions",
+      "d": "figures 2/3 | 1016 should not be in the plan"
+    },
+    {
+      "id": "A4",
+      "m": "check after the import",
+      "d": "1019: « Son PDF est sur la fiche de Hela Mansour · né(e) le 02/02/1980, qui vient du dossier n° 5000/2020. »"
+    },
+    {
+      "id": "B13/A7",
+      "m": "interrupted séparer",
+      "d": "A 9 → 5, B 5"
+    },
+    {
+      "id": "B6",
+      "m": "incomplete manifest",
+      "d": "msg=null kept=Le résultat affiché est celui de la vérification précédente."
+    }
+  ],
+  "pageErrors": []
+}

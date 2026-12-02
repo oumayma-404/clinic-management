@@ -28,6 +28,8 @@ export const patientsApi = {
     limit?: number;
     createdFrom?: string;
     createdTo?: string;
+    /** Archived patients too — the old-software check, where an archived patient is still an imported one. */
+    includeArchived?: boolean;
   }): Promise<PatientDto[]> => {
     return unwrapPaged(await apiGet<PagedResponse<PatientDto>>('/patients', params));
   },

@@ -9,4 +9,8 @@ public interface IPatientLegacyHistoryRepository
     Task<IReadOnlyList<PatientLegacyHistoryEntry>> GetByPatientAsync(Guid patientId, CancellationToken cancellationToken = default);
 
     Task AddRangeAsync(IEnumerable<PatientLegacyHistoryEntry> entries, CancellationToken cancellationToken = default);
+
+    /// <summary>These lines, tracked so they can be moved — whichever patient holds them; a missing id is simply absent.</summary>
+    Task<IReadOnlyList<PatientLegacyHistoryEntry>> GetTrackedByIdsAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
 }

@@ -30,4 +30,16 @@ public class PatientLegacyHistoryRepository : IPatientLegacyHistoryRepository
     {
         await _context.PatientLegacyHistoryEntries.AddRangeAsync(entries, cancellationToken);
     }
+
+    public async Task<IReadOnlyList<PatientLegacyHistoryEntry>> GetTrackedByIdsAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0) return Array.Empty<PatientLegacyHistoryEntry>();
+        // Tracked (no AsNoTracking): the caller moves them. The clinic filter applies like every read here.
+        return await _context.PatientLegacyHistoryEntries
+            .Where(e => ids.Contains(e.Id))
+            .OrderBy(e => e.Position)
+            .ThenBy(e => e.Id)
+            .ToListAsync(cancellationToken);
+    }
 }
