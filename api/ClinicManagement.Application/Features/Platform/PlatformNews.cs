@@ -5,13 +5,16 @@ using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.Features.Auth;
 using ClinicManagement.Application.Features.Platform.Dtos;
 using ClinicManagement.Domain.Entities;
+using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
 using ClinicManagement.Domain.ValueObjects;
 
 namespace ClinicManagement.Application.Features.Platform;
 
 /// <summary>A news e-mail's content once cleaned: a subject and 1–12 emoji + text rows, each with its optional guide.</summary>
-public sealed record PlatformNewsDraft(string Subject, IReadOnlyList<PlatformNewsItemInput> Items)
+/// <param name="Topic">What it is about — a cabinet announcement opens on its own line instead of « Voici les nouveautés ».</param>
+public sealed record PlatformNewsDraft(
+    string Subject, IReadOnlyList<PlatformNewsItemInput> Items, PlatformNewsTopic Topic = PlatformNewsTopic.General)
 {
     /// <summary>What a resumed send composes from. ⚠️ Carries the guide: a copy stopping at the text would mail it bare.</summary>
     public static PlatformNewsDraft From(PlatformNewsBroadcast broadcast) =>
@@ -19,7 +22,24 @@ public sealed record PlatformNewsDraft(string Subject, IReadOnlyList<PlatformNew
             broadcast.Subject,
             broadcast.OrderedItems()
                 .Select(i => new PlatformNewsItemInput(i.Emoji, i.Text, i.Description, i.Steps.ToList()))
-                .ToList());
+                .ToList(),
+            broadcast.Topic);
+}
+
+/// <summary>Who a broadcast names as its sender: the console account's name, else its address.</summary>
+public static class PlatformNewsSender
+{
+    public const string Fallback = "Console";
+
+    public static async Task<string> NameAsync(
+        IPlatformAccountRepository accounts,
+        IPlatformSessionContext session,
+        Guid accountId,
+        CancellationToken cancellationToken)
+    {
+        var account = await accounts.GetByIdAsync(accountId, cancellationToken);
+        return account?.FullName ?? session.GetEmail() ?? Fallback;
+    }
 }
 
 /// <summary>What the form may contain, and the refusals. Shared by the preview, the test and the send.</summary>
@@ -35,6 +55,21 @@ public static partial class PlatformNewsRules
         "L'envoi d'e-mails n'est pas configuré sur ce serveur : aucune nouveauté ne peut partir.";
 
     public const string NoAudience = "Aucun cabinet actif ou en essai n'a d'administrateur avec une adresse e-mail.";
+
+    /// <summary>A repeated <c>RequestId</c> lost the race: PostgreSQL 23505, matched on the type name like <c>UnitOfWork</c>.</summary>
+    public static bool IsUniqueViolation(Microsoft.EntityFrameworkCore.DbUpdateException ex)
+    {
+        for (var inner = ex.InnerException; inner != null; inner = inner.InnerException)
+        {
+            if (inner.GetType().FullName == "Npgsql.PostgresException"
+                && inner.GetType().GetProperty("SqlState")?.GetValue(inner) as string == "23505")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Cleans the form for sending: blank rows dropped, whitespace collapsed, every rule enforced.</summary>
     public static Result<PlatformNewsDraft> Normalize(string? subject, IReadOnlyList<PlatformNewsItemRequest>? items)
@@ -234,9 +269,9 @@ public static class PlatformNewsEmail
         {
             Kicker = Kicker,
             Title = draft.Subject,
-            Preheader = $"{Intro} {draft.Items[0].Text}",
+            Preheader = $"{IntroFor(draft.Topic)} {draft.Items[0].Text}",
             Greeting = EmailGreeting.For(recipientName),
-            Intro = [Intro],
+            Intro = [IntroFor(draft.Topic)],
             Bullets = draft.Items.Select(ToBullet).ToList(),
             Action = string.IsNullOrWhiteSpace(appUrl) ? null : new EmailAction(ActionLabel, appUrl),
             Contact = whatsApp is null
@@ -245,6 +280,13 @@ public static class PlatformNewsEmail
             Outro = [Closing, Signature],
             Note = $"Vous recevez cet e-mail en tant qu'administrateur du cabinet {clinicName}.",
         };
+
+    /// <summary>The line above the rows: product news, or a cabinet announcement's own opening.</summary>
+    public static string IntroFor(PlatformNewsTopic topic) => topic switch
+    {
+        PlatformNewsTopic.RemindersActivated => RemindersActivatedAnnouncement.Intro,
+        _ => Intro,
+    };
 
     // A row with no guide is the two-field bullet every news e-mail had before guides existed (AC-10).
     private static EmailBullet ToBullet(PlatformNewsItemInput item)

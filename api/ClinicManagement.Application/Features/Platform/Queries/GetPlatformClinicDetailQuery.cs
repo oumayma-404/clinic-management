@@ -62,6 +62,8 @@ public class GetPlatformClinicDetailQueryHandler
     private readonly IClinicReminderSettingsRepository _reminderSettings;
     private readonly IVendorMessagingAvailability _vendorMessaging;
     private readonly IClinicRelayRepository _relays;
+    /// <summary>The « rappels activés » announcement's status. Optional like <see cref="_storage"/>: absent reads « none ».</summary>
+    private readonly IPlatformNewsRepository? _news;
     private readonly ILogger<GetPlatformClinicDetailQueryHandler> _logger;
 
     public GetPlatformClinicDetailQueryHandler(
@@ -77,9 +79,11 @@ public class GetPlatformClinicDetailQueryHandler
         IVendorMessagingAvailability vendorMessaging,
         IClinicRelayRepository relays,
         ILogger<GetPlatformClinicDetailQueryHandler> logger,
-        IClinicStoragePolicy? storage = null)
+        IClinicStoragePolicy? storage = null,
+        IPlatformNewsRepository? news = null)
     {
         _storage = storage;
+        _news = news;
         _relays = relays;
         _activityRepository = activityRepository;
         _userRepository = userRepository;
@@ -279,6 +283,34 @@ public class GetPlatformClinicDetailQueryHandler
             .ToList();
     }
 
+    /// <summary>The announcement of the reminders now on, or null when this activation was never announced.</summary>
+    private async Task<PlatformRemindersAnnouncementDto?> ReadRemindersAnnouncementAsync(
+        Guid clinicId, CancellationToken cancellationToken)
+    {
+        if (_news is null)
+        {
+            return null;
+        }
+
+        var latest = await _news.GetLatestClinicAnnouncementAsync(
+            clinicId, PlatformNewsTopic.RemindersActivated, cancellationToken);
+        if (latest is null)
+        {
+            return null;
+        }
+
+        var subscription = await _subscriptions.GetByClinicAsync(clinicId, cancellationToken);
+        return RemindersActivatedAnnouncement.BelongsToCurrentActivation(latest.CreatedAtUtc, subscription)
+            ? new PlatformRemindersAnnouncementDto(
+                latest.Id,
+                latest.CreatedAtUtc,
+                latest.Recipients,
+                latest.Sent,
+                latest.Failed,
+                InProgress: latest.CompletedAtUtc is null)
+            : null;
+    }
+
     /// <summary>
     /// AC-8.1's WhatsApp reminder section: this month's figures, the sender and template state, and the whole
     /// allocation history with each live entry's cancellation consequence beside it.
@@ -367,7 +399,10 @@ public class GetPlatformClinicDetailQueryHandler
             TemplateCategoryLabel: MessagingAllowanceLabels.TemplateCategory(settings?.WhatsAppTemplateCategory),
             Entries: history,
             CarriedIn: row.HasMessagingMonth ? row.MessagingCarriedIn : null,
-            RemindersIncluded: row.RemindersIncluded);
+            RemindersIncluded: row.RemindersIncluded,
+            Announcement: row.RemindersIncluded
+                ? await ReadRemindersAnnouncementAsync(row.ClinicId, cancellationToken)
+                : null);
     }
 
     /// <summary>

@@ -28,6 +28,7 @@ public class RemindersPromiseTests
     private readonly MessagingVendorHarness _harness = new();
     private readonly RecordingAccessLedger _journal = new();
     private readonly Mock<IReminderScheduler> _scheduler = new();
+    private readonly Mock<IRemindersAnnouncer> _announcer = new();
     private readonly Mock<IClinicSubscriptionRepository> _subscriptions = new();
     private readonly ClinicSubscription _subscription =
         ClinicSubscription.For(MessagingVendorHarness.ClinicId, new DateTime(2026, 1, 5, 9, 0, 0, DateTimeKind.Utc));
@@ -219,7 +220,7 @@ public class RemindersPromiseTests
 
         return new SetClinicRemindersIncludedFromConsoleCommandHandler(
             _harness.Clinics.Object, _subscriptions.Object, _harness.Allowances, policy.Object, availability.Object,
-            _journal, session.Object, _harness.UnitOfWork.Object, scope, _scheduler.Object,
+            _journal, session.Object, _harness.UnitOfWork.Object, scope, _scheduler.Object, _announcer.Object,
             NullLogger<SetClinicRemindersIncludedFromConsoleCommandHandler>.Instance);
     }
 
@@ -302,6 +303,59 @@ public class RemindersPromiseTests
         Assert.Equal(entriesBefore, _harness.Allowances.Entries.Count);
         Assert.Equal(0, _harness.Saves);
         _scheduler.Verify(s => s.ResyncUpcomingForClinicAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // Owner, 2026-12-02: switching on tells the cabinet — one announcement, staged in the switch's own save.
+    [Fact]
+    public async Task Switching_On_Announces_It_To_The_Cabinet_With_Its_Monthly_Figure()
+    {
+        _harness.GivenStanding(0, ThisMonth);
+        var announcement = PlatformNewsBroadcast.CreateForClinic(
+            Guid.NewGuid(), MessagingVendorHarness.ClinicId, PlatformNewsTopic.RemindersActivated, "Objet",
+            RemindersActivatedAnnouncement.Items(200), [], AccountId, "Console", Recorded);
+        var savesWhenStaged = -1;
+        _announcer
+            .Setup(a => a.StageAsync(MessagingVendorHarness.ClinicId, 200, It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Callback(() => savesWhenStaged = _harness.Saves)
+            .ReturnsAsync(announcement);
+
+        var result = await SetIncluded(true);
+
+        Assert.Equal(announcement.Id, result.Value!.AnnouncementId);
+        Assert.Equal(0, savesWhenStaged);
+        Assert.Equal(1, _harness.Saves);
+        // Stamped with the switch's own instant, which « the current activation » compares against.
+        _announcer.Verify(a => a.StageAsync(
+            MessagingVendorHarness.ClinicId, 200, It.IsAny<Guid>(), _subscription.RemindersIncludedChangedAtUtc!.Value,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Switching_Back_On_Is_Announced_Again_With_The_Restored_Figure()
+    {
+        _harness.GivenStanding(400, ThisMonth);
+        _subscription.SetRemindersIncluded(true, "console|x", Recorded);
+
+        await SetIncluded(false);
+        await SetIncluded(true);
+
+        _announcer.Verify(a => a.StageAsync(
+            MessagingVendorHarness.ClinicId, 400, It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Switching_Off_Or_Repeating_A_Switch_Announces_Nothing()
+    {
+        _harness.GivenStanding(200, ThisMonth);
+        _subscription.SetRemindersIncluded(true, "console|x", Recorded);
+
+        var repeated = await SetIncluded(true);
+        var off = await SetIncluded(false);
+
+        Assert.Null(repeated.Value!.AnnouncementId);
+        Assert.Null(off.Value!.AnnouncementId);
+        _announcer.Verify(a => a.StageAsync(
+            It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

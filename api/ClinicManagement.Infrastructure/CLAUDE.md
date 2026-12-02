@@ -412,6 +412,10 @@ documents, nullable-patient appointments, and the multi-tenant clinic/user/docto
   rows start the chain at 0. `Down()` cancels its entries, never deletes. (`LowerDefaultMessagingAllowance`, 200 → 100,
   was deleted before shipping — see `features/sms-rappels-tunisie-sms/notes.md`.)
 
+- **`20261202173953_AddPlatformNewsAudience`** — `PlatformNewsBroadcasts.AudienceClinicId` (nullable, no FK, not a
+  tenant column) + `Topic` (int, default 0 = product news) + one index. No backfill: every existing news stays
+  « every cabinet ». Verified on a DB copy: `verify-schema` diff = that index only. See `features/rappels-announcement/`.
+
 ## Repositories (`Repositories/`)
 Concrete EF Core impls of Domain repo interfaces. Pattern: ctor-inject `ApplicationDbContext`; `GetById*` uses
 `.Include(...)` for needed graphs; mutations only stage (UoW commits). All registered Scoped.

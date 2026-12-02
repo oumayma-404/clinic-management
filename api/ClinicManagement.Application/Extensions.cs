@@ -35,6 +35,8 @@ public static class Extensions
         services.AddScoped<IPlatformSessionContext, PlatformSessionContext>();
         // The console's news e-mails: the background job sends a recorded broadcast through it.
         services.AddScoped<Features.Platform.IPlatformNewsDispatcher, Features.Platform.PlatformNewsDispatcher>();
+        // « Les rappels SMS sont activés » — staged by the console's switch and its « Envoyer l'annonce ».
+        services.AddScoped<Features.Platform.IRemindersAnnouncer, Features.Platform.RemindersAnnouncer>();
         // Best-effort writer for the in-app staff notification feed (generated inline from command handlers).
         services.AddScoped<INotificationGenerator, NotificationGenerator>();
         // sign-in-without-authenticator: the one place a clinic account is handed a session.

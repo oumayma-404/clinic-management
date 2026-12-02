@@ -229,6 +229,8 @@ public class SubscriptionExemptionCoverageTests
         // « Rappels inclus » (owner, 2026-11-30): the vendor's decision about which cabinets have the option, for the
         // same reason — one cabinet's lapsed cover must not decide whether the vendor may switch its reminders.
         "PlatformMessaging.SetRemindersIncluded",
+        // « Envoyer l'annonce » (owner, 2026-12-02): telling a cabinet of that same decision, for the same reason.
+        "PlatformMessaging.SendRemindersAnnouncement",
 
         // --- Deleting a cabinet for good (`clinic-account-removal`). An abandoned trial whose cover lapsed is the
         // likeliest thing this route is pointed at, so gating it on that cabinet's own entitlement would make the
