@@ -274,6 +274,8 @@ export interface PlatformMessaging {
   remindersIncluded: boolean;
   /** Whether WhatsApp is offered at all (owner, 2026-11-30: not for now). False → no sender, no template, no WhatsApp. */
   whatsAppOffered: boolean;
+  /** The « rappels activés » announcement of the current activation; null = never announced (or reminders off). */
+  announcement: PlatformRemindersAnnouncement | null;
   consumed: number | null;
   remaining: number | null;
   measured: boolean;
@@ -371,6 +373,24 @@ export interface PlatformMessagingRecorded {
   alreadyRecorded: boolean;
 }
 
+/** A cabinet's « Les rappels SMS sont activés » announcement — 0 recipients: shown in the app only. */
+export interface PlatformRemindersAnnouncement {
+  broadcastId: string;
+  sentAt: string;
+  recipients: number;
+  sent: number;
+  failed: number;
+  /** Some e-mails are still to leave. */
+  inProgress: boolean;
+}
+
+/** What « Envoyer l'annonce » answers with. `alreadySent`: this activation had already been announced. */
+export interface PlatformRemindersAnnouncementQueued {
+  broadcastId: string;
+  recipients: number;
+  alreadySent: boolean;
+}
+
 /** What switching a cabinet's « Rappels inclus » answers with. */
 export interface PlatformRemindersSwitched {
   clinicId: string;
@@ -379,6 +399,8 @@ export interface PlatformRemindersSwitched {
   standingAllowance: number | null;
   /** What the cabinet can spend this month after the switch, or null where nothing is measured. */
   allowance: number | null;
+  /** The announcement this switch recorded (off → on only). */
+  announcementId: string | null;
 }
 
 /**
@@ -651,6 +673,19 @@ export async function setRemindersIncluded(
     method: "PUT",
     token,
     body: { included },
+  });
+}
+
+/** « Envoyer l'annonce » — `requestId` is the press's key, so a double-click is one announcement. */
+export async function sendRemindersAnnouncement(
+  token: string,
+  clinicId: string,
+  requestId: string,
+): Promise<PlatformRemindersAnnouncementQueued> {
+  return consoleFetch<PlatformRemindersAnnouncementQueued>(`/platform/clinics/${clinicId}/reminders/announcement`, {
+    method: "POST",
+    token,
+    body: { requestId },
   });
 }
 

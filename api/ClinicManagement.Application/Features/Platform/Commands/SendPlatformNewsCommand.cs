@@ -91,7 +91,7 @@ public class SendPlatformNewsCommandHandler
             }
 
             var accountId = PlatformAccessLedger.RequireAccountId(_session);
-            var account = await _accounts.GetByIdAsync(accountId, cancellationToken);
+            var sentBy = await PlatformNewsSender.NameAsync(_accounts, _session, accountId, cancellationToken);
             var draft = drafted.Value!;
 
             var broadcast = PlatformNewsBroadcast.Create(
@@ -100,7 +100,7 @@ public class SendPlatformNewsCommandHandler
                 draft.Items,
                 plan.Recipients,
                 accountId,
-                account?.FullName ?? _session.GetEmail() ?? "Console",
+                sentBy,
                 DateTime.UtcNow);
 
             await _news.AddAsync(broadcast, cancellationToken);
@@ -113,7 +113,7 @@ public class SendPlatformNewsCommandHandler
             return Result<PlatformNewsQueuedDto>.Success(new PlatformNewsQueuedDto(
                 broadcast.Id, plan.Clinics, plan.Recipients.Count, AlreadyQueued: false, InProgress: true));
         }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        catch (DbUpdateException ex) when (PlatformNewsRules.IsUniqueViolation(ex))
         {
             // Two presses raced past the read; the unique RequestId refused the second — answer the first.
             _logger.LogInformation(ex, "A repeated news send lost the race on {RequestId}; replaying the first", request.RequestId);
@@ -136,19 +136,4 @@ public class SendPlatformNewsCommandHandler
             broadcast.Recipients.Count,
             AlreadyQueued: true,
             InProgress: broadcast.CompletedAtUtc is null));
-
-    /// <summary>PostgreSQL 23505 — matched on the type name, following <c>UnitOfWork.IsExclusionViolation</c>.</summary>
-    private static bool IsUniqueViolation(DbUpdateException ex)
-    {
-        for (var inner = ex.InnerException; inner != null; inner = inner.InnerException)
-        {
-            if (inner.GetType().FullName == "Npgsql.PostgresException"
-                && inner.GetType().GetProperty("SqlState")?.GetValue(inner) as string == "23505")
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

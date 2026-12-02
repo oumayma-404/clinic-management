@@ -46,3 +46,6 @@ public record CancelMessagingAllowanceRequest(string? Reason);
 
 /// <summary>The console's « Rappels inclus » switch (owner, 2026-11-30).</summary>
 public record SetRemindersIncludedRequest(bool Included);
+
+/// <summary>« Envoyer l'annonce »: the console's key for one press, so a double-click is one announcement.</summary>
+public record SendRemindersAnnouncementRequest(Guid RequestId);

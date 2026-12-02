@@ -46,7 +46,12 @@ export function MessagingSection({
         />
       </div>
 
-      <RemindersSwitch clinicId={clinicId} clinicName={clinicName} included={messaging.remindersIncluded} />
+      <RemindersSwitch
+        clinicId={clinicId}
+        clinicName={clinicName}
+        included={messaging.remindersIncluded}
+        announcement={messaging.announcement}
+      />
 
       {/* One column at 320 px, two from 380 px, four above `lg:` — the ladder every other figure grid here uses, so a
           number never shares a line with a label it does not belong to. */}

@@ -47,7 +47,7 @@ public class MarkNewsReadCommandHandler : IRequestHandler<MarkNewsReadCommand, R
                 return Result.Failure(ErrorMessages.Generic);
             }
 
-            if (await _newsRepository.GetNewestVisibleInAppAtAsync(cancellationToken) is not { } newest)
+            if (await _newsRepository.GetNewestVisibleInAppAtAsync(user.ClinicId, cancellationToken) is not { } newest)
             {
                 return Result.Success();
             }

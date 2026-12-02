@@ -80,6 +80,10 @@ public interface IClinicActivityRepository
     /// </summary>
     Task<IReadOnlyList<PlatformNewsAudienceClinic>> GetNewsAudienceAsync(
         DateTime clinicToday, CancellationToken cancellationToken = default);
+
+    /// <summary>One cabinet and its admin addresses, whatever its subscription; null when the cabinet is unknown.</summary>
+    Task<PlatformNewsAudienceClinic?> GetNewsAudienceForClinicAsync(
+        Guid clinicId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>One cabinet a news e-mail may reach, and the admin addresses it would reach there.</summary>

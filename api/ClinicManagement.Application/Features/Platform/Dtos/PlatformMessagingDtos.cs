@@ -31,6 +31,7 @@ namespace ClinicManagement.Application.Features.Platform.Dtos;
 /// <param name="CarriedIn">What last month left over (unused messages roll over), or null where nothing is measured.</param>
 /// <param name="RemindersIncluded">Whether the vendor switched this cabinet's reminders option on.</param>
 /// <param name="WhatsAppOffered">Whether WhatsApp is offered at all — off, the console shows no sender or template.</param>
+/// <param name="Announcement">The « rappels activés » announcement of the current activation, or null (none, or off).</param>
 public record PlatformMessagingDto(
     string Month,
     string MonthLabel,
@@ -49,18 +50,34 @@ public record PlatformMessagingDto(
     IReadOnlyList<PlatformMessagingEntryDto> Entries,
     int? CarriedIn = null,
     bool RemindersIncluded = false,
-    bool WhatsAppOffered = false);
+    bool WhatsAppOffered = false,
+    PlatformRemindersAnnouncementDto? Announcement = null);
+
+/// <summary>A cabinet's « rappels activés » announcement and how its e-mails went (0 addresses: shown in the app only).</summary>
+/// <param name="InProgress">Some e-mails are still to leave.</param>
+public record PlatformRemindersAnnouncementDto(
+    Guid BroadcastId,
+    DateTime SentAt,
+    int Recipients,
+    int Sent,
+    int Failed,
+    bool InProgress);
+
+/// <summary>What « Envoyer l'annonce » answers. <c>AlreadySent</c>: this activation was already announced.</summary>
+public record PlatformRemindersAnnouncementQueuedDto(Guid BroadcastId, int Recipients, bool AlreadySent);
 
 /// <summary>
 /// What the console gets back after switching a cabinet's reminders option (owner, 2026-11-30).
 /// </summary>
 /// <param name="StandingAllowance">The monthly forfait in force after the switch, or null where none is recorded.</param>
 /// <param name="Allowance">What the cabinet can spend this month after the switch, or null where nothing is measured.</param>
+/// <param name="AnnouncementId">The announcement this switch recorded (off → on only), for the controller to send.</param>
 public record PlatformRemindersSwitchedDto(
     Guid ClinicId,
     bool RemindersIncluded,
     int? StandingAllowance,
-    int? Allowance);
+    int? Allowance,
+    Guid? AnnouncementId = null);
 
 /// <summary>
 /// One entry of a cabinet's allocation ledger, as the console shows it (AC-6.2, AC-8.1).

@@ -249,11 +249,38 @@ public class ClinicActivityRepository : IClinicActivityRepository
             .Select(x => new { x.clinic.Id, x.clinic.Name })
             .ToListAsync(cancellationToken);
 
-        var ids = clinics.Select(c => c.Id).ToList();
+        var byClinic = await NewsAdminsAsync(clinics.Select(c => c.Id).ToList(), cancellationToken);
 
+        return clinics
+            .Select(c => new PlatformNewsAudienceClinic(c.Id, c.Name, byClinic[c.Id].ToList()))
+            .ToList();
+    }
+
+    public async Task<PlatformNewsAudienceClinic?> GetNewsAudienceForClinicAsync(
+        Guid clinicId, CancellationToken cancellationToken = default)
+    {
+        var clinic = await _context.Clinics
+            .AsNoTracking()
+            .Where(c => c.Id == clinicId)
+            .Select(c => new { c.Id, c.Name })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (clinic is null)
+        {
+            return null;
+        }
+
+        var byClinic = await NewsAdminsAsync([clinic.Id], cancellationToken);
+        return new PlatformNewsAudienceClinic(clinic.Id, clinic.Name, byClinic[clinic.Id].ToList());
+    }
+
+    // Who a news reaches in a cabinet: its active admins with an address — one rule for both audiences.
+    private async Task<ILookup<Guid, PlatformNewsAudienceAdmin>> NewsAdminsAsync(
+        IReadOnlyCollection<Guid> clinicIds, CancellationToken cancellationToken)
+    {
         var admins = await _context.Users
             .AsNoTracking()
-            .Where(u => ids.Contains(u.ClinicId)
+            .Where(u => clinicIds.Contains(u.ClinicId)
                 && u.Role == User.RoleAdmin
                 && u.IsActive
                 && u.Email != null
@@ -262,14 +289,7 @@ public class ClinicActivityRepository : IClinicActivityRepository
             .Select(u => new { u.ClinicId, Email = u.Email!, u.FullName })
             .ToListAsync(cancellationToken);
 
-        var byClinic = admins.ToLookup(a => a.ClinicId);
-
-        return clinics
-            .Select(c => new PlatformNewsAudienceClinic(
-                c.Id,
-                c.Name,
-                byClinic[c.Id].Select(a => new PlatformNewsAudienceAdmin(a.Email.Trim(), a.FullName)).ToList()))
-            .ToList();
+        return admins.ToLookup(a => a.ClinicId, a => new PlatformNewsAudienceAdmin(a.Email.Trim(), a.FullName));
     }
 
     /// <summary>

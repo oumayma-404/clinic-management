@@ -44,6 +44,7 @@ public class PlatformNewsRepository : IPlatformNewsRepository
     {
         var broadcasts = await _context.PlatformNewsBroadcasts
             .AsNoTracking()
+            .Where(b => b.AudienceClinicId == null)
             .OrderByDescending(b => b.CreatedAtUtc)
             .ThenBy(b => b.Id)
             .Select(b => new
@@ -94,9 +95,10 @@ public class PlatformNewsRepository : IPlatformNewsRepository
         Guid id, CancellationToken cancellationToken = default) =>
         await _context.PlatformNewsBroadcasts.FirstOrDefaultAsync(b => b.Id == id, cancellationToken);
 
-    public async Task<IReadOnlyList<PlatformNewsAppRow>> ListVisibleInAppAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<PlatformNewsAppRow>> ListVisibleInAppAsync(
+        Guid clinicId, CancellationToken cancellationToken = default)
     {
-        var broadcasts = await VisibleInApp()
+        var broadcasts = await VisibleInApp(clinicId)
             .OrderByDescending(b => b.CreatedAtUtc)
             .ThenBy(b => b.Id)
             .ToListAsync(cancellationToken);
@@ -110,11 +112,28 @@ public class PlatformNewsRepository : IPlatformNewsRepository
             .ToList();
     }
 
-    public async Task<int> CountVisibleInAppAfterAsync(DateTime after, CancellationToken cancellationToken = default) =>
-        await VisibleInApp().CountAsync(b => b.CreatedAtUtc > after, cancellationToken);
+    public async Task<int> CountVisibleInAppAfterAsync(
+        Guid clinicId, DateTime after, CancellationToken cancellationToken = default) =>
+        await VisibleInApp(clinicId).CountAsync(b => b.CreatedAtUtc > after, cancellationToken);
 
-    public async Task<DateTime?> GetNewestVisibleInAppAtAsync(CancellationToken cancellationToken = default) =>
-        await VisibleInApp().MaxAsync(b => (DateTime?)b.CreatedAtUtc, cancellationToken);
+    public async Task<DateTime?> GetNewestVisibleInAppAtAsync(Guid clinicId, CancellationToken cancellationToken = default) =>
+        await VisibleInApp(clinicId).MaxAsync(b => (DateTime?)b.CreatedAtUtc, cancellationToken);
+
+    public async Task<PlatformNewsClinicAnnouncementRow?> GetLatestClinicAnnouncementAsync(
+        Guid clinicId, PlatformNewsTopic topic, CancellationToken cancellationToken = default) =>
+        await _context.PlatformNewsBroadcasts
+            .AsNoTracking()
+            .Where(b => b.AudienceClinicId == clinicId && b.Topic == topic)
+            .OrderByDescending(b => b.CreatedAtUtc)
+            .ThenByDescending(b => b.Id)
+            .Select(b => new PlatformNewsClinicAnnouncementRow(
+                b.Id,
+                b.CreatedAtUtc,
+                b.CompletedAtUtc,
+                b.Recipients.Count,
+                b.Recipients.Count(r => r.Status == PlatformNewsDeliveryStatus.Sent),
+                b.Recipients.Count(r => r.Status == PlatformNewsDeliveryStatus.Failed)))
+            .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<PlatformNewsReadMarker?> GetReadMarkerAsync(
         string userId, CancellationToken cancellationToken = default) =>
@@ -133,6 +152,8 @@ public class PlatformNewsRepository : IPlatformNewsRepository
                    ""ReadUpToUtc"" = GREATEST(""PlatformNewsReadMarkers"".""ReadUpToUtc"", EXCLUDED.""ReadUpToUtc"")",
             cancellationToken);
 
-    private IQueryable<PlatformNewsBroadcast> VisibleInApp() =>
-        _context.PlatformNewsBroadcasts.AsNoTracking().Where(b => b.HiddenFromAppAtUtc == null);
+    // The one « what does this cabinet's page show » rule — the list, the badge and « marquer lu » all read it.
+    private IQueryable<PlatformNewsBroadcast> VisibleInApp(Guid clinicId) =>
+        _context.PlatformNewsBroadcasts.AsNoTracking().Where(b =>
+            b.HiddenFromAppAtUtc == null && (b.AudienceClinicId == null || b.AudienceClinicId == clinicId));
 }

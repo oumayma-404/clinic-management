@@ -215,6 +215,11 @@ public static class PlatformReadShape
         "CarriedIn",
         // Owner, 2026-11-30: WhatsApp is not offered for now — a deployment-wide boolean, nothing about a patient.
         "WhatsAppOffered",
+        // Owner, 2026-12-02: the « rappels activés » announcement — the vendor's own message (when, how many addresses
+        // reached), never a patient. Its leaf names (SentAt, Recipients, Sent, Failed…) are the news history's.
+        "Announcement",
+        "AnnouncementId",
+        "AlreadySent",
         "Allowance",
         "Consumed",
         "Remaining",

@@ -3,8 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { RemindersAnnouncement } from "@/components/reminders-announcement";
 import { Button } from "@/components/ui/button";
-import type { PlatformRemindersSwitched } from "@/lib/api/platform";
+import type { PlatformRemindersAnnouncement, PlatformRemindersSwitched } from "@/lib/api/platform";
 
 /**
  * « Rappels inclus » — the vendor's switch for a cabinet's reminders option (owner, 2026-11-30). On: SMS reminders go
@@ -12,16 +13,18 @@ import type { PlatformRemindersSwitched } from "@/lib/api/platform";
  * cabinet had banked is kept and comes back if it is switched on again.
  *
  * One button naming the action, not a bare toggle: turning a practice's reminders off is consequential enough to say
- * in words, and it asks first.
+ * in words, and it asks first. While on, the cabinet's « rappels activés » announcement is stated under it.
  */
 export function RemindersSwitch({
   clinicId,
   clinicName,
   included,
+  announcement,
 }: {
   clinicId: string;
   clinicName: string;
   included: boolean;
+  announcement: PlatformRemindersAnnouncement | null;
 }) {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
@@ -88,6 +91,9 @@ export function RemindersSwitch({
         <p className="text-sm text-destructive" role="alert">
           {error}
         </p>
+      ) : null}
+      {included ? (
+        <RemindersAnnouncement clinicId={clinicId} clinicName={clinicName} announcement={announcement} />
       ) : null}
     </div>
   );
