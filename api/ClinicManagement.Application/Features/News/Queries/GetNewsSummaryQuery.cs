@@ -42,7 +42,7 @@ public class GetNewsSummaryQueryHandler : IRequestHandler<GetNewsSummaryQuery, R
 
             var marker = await _newsRepository.GetReadMarkerAsync(user.Id, cancellationToken);
             var unread = await _newsRepository.CountVisibleInAppAfterAsync(
-                NewsReading.ReadUpTo(marker, user), cancellationToken);
+                user.ClinicId, NewsReading.ReadUpTo(marker, user), cancellationToken);
 
             return Result<NewsSummaryDto>.Success(new NewsSummaryDto(unread));
         }

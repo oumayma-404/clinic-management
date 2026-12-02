@@ -38,6 +38,9 @@ namespace ClinicManagement.Application.Features.Platform.Commands;
 ///
 /// <para>The journal row is staged before the single save, so the switch, the forfait and the record of who did it land
 /// in one transaction — every console write's shape.</para>
+///
+/// <para>⚠️ <b>« On » also stages the cabinet's « Les rappels SMS sont activés » announcement</b> in that save (owner,
+/// 2026-12-02: every real off → on is announced); the controller queues its e-mails.</para>
 /// </summary>
 public class SetClinicRemindersIncludedFromConsoleCommand : IRequest<Result<PlatformRemindersSwitchedDto>>
 {
@@ -71,6 +74,7 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly ITenantScope _tenantScope;
     private readonly IReminderScheduler _reminderScheduler;
+    private readonly IRemindersAnnouncer _announcer;
     private readonly ILogger<SetClinicRemindersIncludedFromConsoleCommandHandler> _logger;
 
     public SetClinicRemindersIncludedFromConsoleCommandHandler(
@@ -84,6 +88,7 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
         IUnitOfWork unitOfWork,
         ITenantScope tenantScope,
         IReminderScheduler reminderScheduler,
+        IRemindersAnnouncer announcer,
         ILogger<SetClinicRemindersIncludedFromConsoleCommandHandler> logger)
     {
         _clinics = clinics;
@@ -96,6 +101,7 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
         _unitOfWork = unitOfWork;
         _tenantScope = tenantScope;
         _reminderScheduler = reminderScheduler;
+        _announcer = announcer;
         _logger = logger;
     }
 
@@ -155,6 +161,16 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
                 cancellationToken,
                 messagingAllowanceEntryId: entry?.Id);
 
+            var after = entry is null ? ledger : ledger.Append(entry.ToLedgerEntry()).ToList();
+            var announcement = request.Included
+                ? await _announcer.StageAsync(
+                    clinic.Id,
+                    MessagingAllowanceLedger.StandingInForce(after, currentMonth) ?? _policy.DefaultMessagesPerMonth,
+                    Guid.NewGuid(),
+                    now,
+                    cancellationToken)
+                : null;
+
             // One save for the switch, the forfait and the journal row — through the refold when the forfait moved,
             // since this month's counting row (and the carry chain after it) must follow the ledger.
             if (entry is not null)
@@ -184,8 +200,8 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
                 await _reminderScheduler.ResyncUpcomingForClinicAsync(clinic.Id, cancellationToken);
             }
 
-            var after = entry is null ? ledger : ledger.Append(entry.ToLedgerEntry()).ToList();
-            return await AnswerAsync(clinic.Id, request.Included, after, currentMonth, cancellationToken);
+            return await AnswerAsync(
+                clinic.Id, request.Included, after, currentMonth, cancellationToken, announcement?.Id);
         }
         catch (ArgumentException ex)
         {
@@ -263,13 +279,15 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
         bool included,
         IReadOnlyList<MessagingAllowanceLedgerEntry> ledger,
         string currentMonth,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? announcementId = null)
     {
         var month = await _allowances.GetMonthAsync(clinicId, currentMonth, cancellationToken);
         return Result<PlatformRemindersSwitchedDto>.Success(new PlatformRemindersSwitchedDto(
             ClinicId: clinicId,
             RemindersIncluded: included,
             StandingAllowance: MessagingAllowanceLedger.StandingInForce(ledger, currentMonth),
-            Allowance: month?.AvailableMessages));
+            Allowance: month?.AvailableMessages,
+            AnnouncementId: announcementId));
     }
 }

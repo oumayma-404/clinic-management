@@ -1,7 +1,9 @@
+using ClinicManagement.API.BackgroundJobs;
 using ClinicManagement.API.Models;
 using ClinicManagement.Application.Common.Authorization;
 using ClinicManagement.Application.Features.Platform.Commands;
 using ClinicManagement.Application.Features.Platform.Dtos;
+using Hangfire;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -114,6 +116,43 @@ public class PlatformMessagingController : ApiControllerBase
     /// re-read so the existing motif and author appear (AC-7.5). Neither is recovered by matching the French sentence.</para>
     /// </summary>
     /// <summary>
+    /// « Envoyer l'annonce » — tells a cabinet whose reminders are already on that they are (owner, 2026-12-02). A
+    /// second press, or one for an activation already announced, answers the first and queues nothing.
+    /// </summary>
+    [HttpPost("clinics/{clinicId:guid}/reminders/announcement")]
+    [AllowsWithoutSubscription(
+        "Telling a cabinet its reminders are on is the vendor's own message about a decision the vendor made, and it "
+        + "must not depend on whether that cabinet has paid its own subscription.")]
+    public async Task<ActionResult<PlatformRemindersAnnouncementQueuedDto>> SendRemindersAnnouncement(
+        Guid clinicId,
+        [FromBody] SendRemindersAnnouncementRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _mediator.Send(
+            new SendRemindersAnnouncementFromConsoleCommand { ClinicId = clinicId, RequestId = request.RequestId },
+            cancellationToken);
+
+        if (result.IsFailure)
+        {
+            return HandleFailure(result, result.Code switch
+            {
+                SetClinicRemindersIncludedFromConsoleCommandHandler.UnknownClinicCode => StatusCodes.Status404NotFound,
+                SetClinicRemindersIncludedFromConsoleCommandHandler.NotSoldCode => StatusCodes.Status404NotFound,
+                SendRemindersAnnouncementFromConsoleCommandHandler.RemindersOffCode => StatusCodes.Status409Conflict,
+                _ => StatusCodes.Status400BadRequest,
+            });
+        }
+
+        var queued = result.Value!;
+        if (!queued.AlreadySent)
+        {
+            BackgroundJob.Enqueue<PlatformNewsDispatchJob>(job => job.Dispatch(queued.BroadcastId, CancellationToken.None));
+        }
+
+        return Accepted(queued);
+    }
+
+    /// <summary>
     /// « Rappels inclus » — the vendor switches a cabinet's reminders option on or off. A PUT with the state, not a
     /// toggle: a retried request lands on the same state instead of flipping it back.
     /// </summary>
@@ -132,6 +171,12 @@ public class PlatformMessagingController : ApiControllerBase
 
         if (result.IsSuccess)
         {
+            // Switched on: the « rappels activés » announcement the switch recorded leaves now (the sweep backs it up).
+            if (result.Value!.AnnouncementId is { } announcementId)
+            {
+                BackgroundJob.Enqueue<PlatformNewsDispatchJob>(job => job.Dispatch(announcementId, CancellationToken.None));
+            }
+
             return Ok(result.Value);
         }
 
