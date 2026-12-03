@@ -343,6 +343,12 @@
       "important": ["Allergie à l'amoxicilline"]
     },
     {
+      "id": "DRUG-28", "text": "Ogmentin 1g 2 fois par jour pendant 6 jours",
+      "why": "a brand two letters off, as dictation returns it: never guessed, left to the second reading",
+      "notes": ["Ogmentin 1g 2 fois par jour pendant 6 jours"],
+      "unread": ["Ogmentin 1g 2 fois par jour pendant 6 jours"]
+    },
+    {
       "id": "EXAM-01", "text": "Examens : NFS, radio panoramique",
       "examens": ["NFS", "Radio panoramique"]
     },
@@ -476,6 +482,17 @@
       "id": "NOTE-02", "text": "Gencive enflammée",
       "notes": ["Gencive enflammée"],
       "unread": ["Gencive enflammée"]
+    },
+    {
+      "id": "NOTE-03", "text": "Dévitalisé la 46, canaux préparés",
+      "acts": [ { "act": "Traitement de canal (dévitalisation)", "teeth": [46] } ],
+      "notes": ["Canaux préparés"]
+    },
+    {
+      "id": "NOTE-04", "text": "Surfaçage du secteur 3, gencive qui saigne",
+      "acts": [ { "act": "Traitement parodontal (surfaçage / curetage)" } ],
+      "notes": ["Surfaçage du secteur 3, gencive qui saigne"],
+      "unread": ["Surfaçage du secteur 3, gencive qui saigne"]
     },
     {
       "id": "FULL-01",

@@ -3,7 +3,7 @@
 | Part | What | Status |
 |------|------|--------|
 | 1 | The reader + the « Remplir la fiche » box (every deployment) | Done — server `b3bd8c50`, web in the next commit |
-| 2 | llama.cpp rewrite of leftover text + suggestions panel (hosted only, off by default) | Not started |
+| 2 | llama.cpp rewrite of leftover text + suggestions panel (hosted only, off by default) | Done — committed locally, not pushed |
 | 3 | `feature/seance-dictation`'s transcript feeds the same box (hosted only) | Not started |
 
 ## Part 1 — verification (2026-12-03)
@@ -30,3 +30,23 @@ Two defects it found, both fixed:
 
 One probe bug, not a product defect: `getByText` also matches a controlled `<textarea>` (React mirrors its value
 into its text content), so « no Augmentin left » counted the box's own restored text. The spec's `shown()` excludes it.
+
+## Part 2 — verification (2026-12-03)
+
+Same private stack (API :5096, web :3096). Browser runs headed, in a visible Chrome.
+
+| Gate | Result |
+|------|--------|
+| `npm run check:responsive` | 93 / 93 |
+| `npx tsc --noEmit` | 0 errors |
+| `npm run build` | OK |
+| Unit suite, unfiltered | 8 033 passed · 0 failed · 6 skipped |
+| `fiche-quick-entry-browser` + `fiche-suggestions-browser` (FICHE-45 … 55), API on `e2e/fiche-ai-stub.mjs` | 10 / 10 |
+| `e2e/scripts/check-coverage.mjs` | no FICHE row flagged (its exit 1 is older rows) |
+| `docker compose config`, profile off / on | off: no `fiche-ai`; on: `fiche-ai` present, context 4096, the API's `FicheAi__WorkerUrl` set |
+| Container | runs as uid 1654, read-only root, no capability, no published port |
+| Real model, typed séance, in the browser | the suggestions the doctor would expect (soin de carie 25 face O, Augmentin), added with « Ajouter » |
+| Blast radius row 16 (API client), headed | 2 / 2 — « Annuler » on a chunked upload ends « Annulé » with no failure sentence and no PC de secours check (before, the abort took the « injoignable » path); a request held past its 20 s deadline still starts that check |
+
+Measured with the real model: [`notes.md`](notes.md) § « The model, the prompt and the gate » and § « What it costs to
+run ».

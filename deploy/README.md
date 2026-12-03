@@ -763,6 +763,60 @@ at all, which is our fault and not theirs, and its reminders are held under thei
 
 ---
 
+## « Remplir la fiche » — suggestions (this profile only, off by default)
+
+The doctor types the séance and « Remplir la fiche » fills the fiche — that part needs nothing here. This section
+adds the **suggestions**: a free model (Qwen3-4B, Apache-2.0, run by llama.cpp) in a container of **this**
+deployment rewrites the words the reader could not place, and the doctor taps « Ajouter » on what comes back.
+Nothing leaves the server, and the model never receives the patient's name or record. Off, the box still fills the
+fiche; it simply offers no suggestion. Design: `features/fiche-from-text/notes.md`.
+
+### Turning it on
+
+1. Fetch the model **on the server** (~2,5 Go, checked against a pinned SHA-256; never in git, the image or the
+   deploy tar):
+   ```bash
+   cd ~/clinic/deploy && ./fiche-ai/fetch-model.sh
+   ```
+2. In `.env`: `COMPOSE_PROFILES=fiche-ai` and `FICHE_AI_WORKER_URL=http://fiche-ai:8080` (see
+   `.env.hosted.example`, « Remplir la fiche — suggestions »).
+3. Deploy as usual. The workflow starts `fiche-ai` **after** production is healthy and only **warns** if it is not
+   (a missing model, say) — a worker that cannot start never fails a deploy.
+
+**Turning it off**: empty `FICHE_AI_WORKER_URL`, drop `fiche-ai` from `COMPOSE_PROFILES`, redeploy, then
+`docker rm -f clinic-fiche-ai-prod`. Fiches keep filling from the reader.
+
+### What to expect (measured 2026-12-03, 2 capped cores, Qwen3-4B Q4_K_M)
+
+| | |
+|---|---|
+| Model load at container start | ~22 s |
+| First suggestion after a start (the instruction and the act list are read once) | ~35–45 s |
+| Each later séance, 1–5 fragments | ~4–11 s |
+| Memory | ~3,5 Go (the model file itself is 2,5 Go), peak 3,55 Go — under the 4 Go cap |
+| A cabinet whose act list the worker has not just read (another cabinet asked last) | its first suggestion pays ~25–30 s more |
+| CPU | its 2 cores at 100 % while it writes, idle otherwise |
+
+- **One rewrite at a time.** A second doctor waits up to 30 s, then simply gets no suggestion — never an error.
+- **Caps** (`FICHE_AI_CPUS`, `FICHE_AI_MEMORY`, `FICHE_AI_THREADS`) keep it off the API, web and PostgreSQL. Raise
+  the cores only if the server has them to spare: on 2 cores most of the time is the model *reading*, so more
+  threads shorten it almost in proportion.
+- **No `ports:`.** Only the API reaches it, over the internal network, in plain HTTP — the same footing as
+  Caddy → `api:5000` (« Transit inside the perimeter »). The worker stores nothing and logs no prompt (no `-v`).
+
+### Checking it
+
+```bash
+docker exec clinic-fiche-ai-prod id          # uid=1654, never 0
+docker compose -f docker-compose.hosted.yml ps fiche-ai    # (healthy)
+docker exec clinic-api-prod curl -s http://fiche-ai:8080/health   # {"status":"ok"}
+```
+
+The API logs one line per rewrite — counts and milliseconds, never a word of the text:
+`Fiche AI: 2 fragments rewritten in 6412 ms`.
+
+---
+
 ## Watching a running install
 
 Nobody is looking at the console in a datacentre, and two of this product's failure modes are **silent**:

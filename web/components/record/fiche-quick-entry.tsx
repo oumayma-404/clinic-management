@@ -2,19 +2,28 @@
 
 /**
  * « Remplir la fiche » — the doctor writes (or dictates) the séance in plain French and the fiche fills itself.
- * The server reads the text (`ficheReadingApi`); `apply-fiche-reading.ts` decides where each piece goes.
+ * The server reads the text (`ficheReadingApi`); `apply-fiche-reading.ts` decides where each piece goes. Where this
+ * installation runs its own model, the words the reader left in the notes come back as suggestions, added on a tap.
  *
  * ⚠️ The result and its « Annuler » sit in the box, never in a toast: over the open fiche a toast cannot be pressed
  * (Radix blocks pointer events outside the dialog, and a press there counts as one outside it).
+ * ⚠️ « Annuler » is last-in, first-out: each one puts the fiche back as it was before its step, so undoing an older
+ * step would also wipe every step after it.
  */
 import { useEffect, useId, useRef, useState } from "react"
 import { ClipboardPen, Loader2, Undo2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { ficheReadingApi, type FicheReadingDto } from "@/lib/api/fiche-reading"
+import { ficheReadingApi, type FicheReadingDto, type FicheSuggestionDto } from "@/lib/api/fiche-reading"
 import { showErrorToast } from "@/lib/errors"
-import { fillSummary, type FicheFillOutcome } from "./apply-fiche-reading"
+import {
+  fillSummary,
+  readingFromSuggestions,
+  type FicheFillOptions,
+  type FicheFillOutcome,
+} from "./apply-fiche-reading"
+import { FicheAiSuggestions } from "./fiche-ai-suggestions"
 
 interface FicheQuickEntryProps {
   patientId: string
@@ -23,22 +32,43 @@ interface FicheQuickEntryProps {
   disabled?: boolean
   /** The server copy the fiche holds: a new one (a colleague's version taken, a save) ends the last fill's undo. */
   loadedFrom?: object | null
-  onApply: (reading: FicheReadingDto) => FicheFillOutcome
+  onApply: (reading: FicheReadingDto, options?: FicheFillOptions) => FicheFillOutcome
+}
+
+/** What the model made of one fill's unread words; `items` is null while it is still answering. */
+interface SuggestionBatch {
+  id: number
+  items: FicheSuggestionDto[] | null
+  /** On the fiche now: no longer offered. */
+  applied: number[]
+  /** Pressed while the fiche already held it. */
+  already: number[]
 }
 
 interface FillResult {
+  kind: "fill" | "suggestion"
   /** « 2 actes · 1 médicament »; null when the fiche already held everything read. */
   summary: string | null
   undo: (() => void) | null
-  text: string
+  /** A fill's text, given back by « Annuler ». */
+  text: string | null
   loadedFrom: object | null
+  /** A fill's suggestions, withdrawn by « Annuler ». */
+  batchId: number | null
+  /** The suggestions added, offered again by « Annuler ». */
+  accepted: string[]
+  /** The step « Annuler » leads back to. */
+  previous: FillResult | null
 }
+
+const rowKey = (batchId: number, index: number) => `${batchId}:${index}`
 
 export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom = null, onApply }: FicheQuickEntryProps) {
   const fieldId = useId()
   const [text, setText] = useState("")
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<FillResult | null>(null)
+  const [batches, setBatches] = useState<SuggestionBatch[]>([])
   const boxRef = useRef<HTMLDivElement>(null)
   const fieldRef = useRef<HTMLTextAreaElement>(null)
   const inFlight = useRef(false)
@@ -49,11 +79,19 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
     applyRef.current = onApply
     loadedFromRef.current = loadedFrom
   })
+  const nextBatchId = useRef(1)
+  const controllers = useRef(new Map<number, AbortController>())
+  // The words each batch asked about, answered or not — never asked twice.
+  const asked = useRef(new Map<number, string[]>())
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
+    const running = controllers.current
     return () => {
       mounted.current = false
+      // Nobody is left to read the answer.
+      running.forEach((controller) => controller.abort())
+      running.clear()
     }
   }, [])
 
@@ -78,6 +116,59 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
     if (result && statusRef.current) revealInScroller(statusRef.current)
   }, [result])
 
+  const offered = batches.flatMap((batch) =>
+    (batch.items ?? []).flatMap((suggestion, index) =>
+      batch.applied.includes(index)
+        ? []
+        : [{ key: rowKey(batch.id, index), batchId: batch.id, index, suggestion, already: batch.already.includes(index) }],
+    ),
+  )
+  const suggestionsLoading = batches.some((batch) => batch.items === null)
+
+  // The fiche changed: whether it already holds a suggestion is asked again at the next press.
+  const clearAlready = () =>
+    setBatches((current) =>
+      current.some((batch) => batch.already.length > 0) ? current.map((batch) => ({ ...batch, already: [] })) : current,
+    )
+
+  /** The unread words of one fill, read again by this installation's model. Returns the batch, null when none. */
+  const askSuggestions = (unread: readonly string[], fillDay: string): number | null => {
+    const askedBefore = new Set([...asked.current.values()].flat())
+    // Words an earlier fill already asked about are not sent again: the model's time is the scarce part.
+    const fragments = [...new Set(unread.map((f) => f.trim()))].filter((f) => f !== "" && !askedBefore.has(f))
+    if (fragments.length === 0) return null
+    const id = nextBatchId.current++
+    const controller = new AbortController()
+    controllers.current.set(id, controller)
+    asked.current.set(id, fragments)
+    setBatches((current) => [...current, { id, items: null, applied: [], already: [] }])
+    ficheReadingApi
+      .suggest(patientId, fragments, fillDay, controller.signal)
+      .then(({ suggestions }) => {
+        if (!mounted.current) return
+        setBatches((current) =>
+          suggestions.length === 0
+            ? current.filter((batch) => batch.id !== id)
+            : current.map((batch) => (batch.id === id ? { ...batch, items: suggestions } : batch)),
+        )
+      })
+      .catch(() => {
+        // A bonus, not a step: a busy, absent or failed model costs the fiche nothing, so nothing is said.
+        asked.current.delete(id)
+        if (mounted.current) setBatches((current) => current.filter((batch) => batch.id !== id))
+      })
+      .finally(() => controllers.current.delete(id))
+    return id
+  }
+
+  // An undone fill takes back what its words were asked: the answer would offer acts for notes that are gone.
+  const dropBatch = (id: number) => {
+    controllers.current.get(id)?.abort()
+    controllers.current.delete(id)
+    asked.current.delete(id)
+    setBatches((current) => current.filter((batch) => batch.id !== id))
+  }
+
   const fill = async () => {
     const value = text.trim()
     if (!value || inFlight.current || disabled) return
@@ -87,12 +178,18 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
       const reading = await ficheReadingApi.read(patientId, value, day)
       if (!mounted.current) return
       const outcome = applyRef.current(reading)
+      if (outcome.undo) clearAlready()
+      const batchId = reading.aiAvailable ? askSuggestions(reading.unread, day) : null
       // Only the latest fill can be undone: an older « Annuler » would also wipe the fills after it.
       setResult({
+        kind: "fill",
         summary: outcome.undo ? fillSummary(outcome) : null,
         undo: outcome.undo,
         text: value,
         loadedFrom: loadedFromRef.current,
+        batchId,
+        accepted: [],
+        previous: null,
       })
       // Cleared, so a second press cannot add the same acts twice.
       if (outcome.undo) setText("")
@@ -105,11 +202,56 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
     }
   }
 
+  const addSuggestions = (keys: string[]) => {
+    const picked = offered.filter((row) => keys.includes(row.key) && !row.already)
+    if (picked.length === 0) return
+    const { reading, consumeNotes } = readingFromSuggestions(picked.map((row) => row.suggestion))
+    const outcome = applyRef.current(reading, { consumeNotes })
+    const mark = (field: "applied" | "already") =>
+      setBatches((current) =>
+        current.map((batch) => {
+          const indexes = picked.filter((row) => row.batchId === batch.id).map((row) => row.index)
+          if (indexes.length === 0) return batch
+          return field === "applied"
+            ? { ...batch, applied: [...batch.applied, ...indexes] }
+            : { ...batch, already: [...batch.already, ...indexes] }
+        }),
+      )
+    if (!outcome.undo) {
+      mark("already")
+      return
+    }
+    clearAlready()
+    mark("applied")
+    setResult({
+      kind: "suggestion",
+      summary: fillSummary(outcome),
+      undo: outcome.undo,
+      text: null,
+      loadedFrom: loadedFromRef.current,
+      batchId: null,
+      accepted: picked.map((row) => row.key),
+      previous: shown?.undo ? shown : null,
+    })
+  }
+
   const undoLast = () => {
     if (!shown?.undo) return
     shown.undo()
+    clearAlready()
+    if (shown.kind === "suggestion") {
+      const keys = new Set(shown.accepted)
+      setBatches((current) =>
+        current.map((batch) => ({ ...batch, applied: batch.applied.filter((i) => !keys.has(rowKey(batch.id, i))) })),
+      )
+      setResult(shown.previous)
+      if (!shown.previous) fieldRef.current?.focus()
+      return
+    }
+    if (shown.batchId !== null) dropBatch(shown.batchId)
     setResult(null)
-    setText((current) => (current.trim() === "" ? shown.text : current))
+    const given = shown.text ?? ""
+    setText((current) => (current.trim() === "" ? given : current))
     fieldRef.current?.focus()
   }
 
@@ -147,7 +289,7 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
               <p className="min-w-0 text-sm">
                 {shown.summary ? (
                   <>
-                    <span className="font-medium">Fiche remplie</span>
+                    <span className="font-medium">{resultTitle(shown)}</span>
                     <span className="text-muted-foreground"> · {shown.summary}</span>
                   </>
                 ) : (
@@ -160,7 +302,7 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
                   variant="outline"
                   size="sm"
                   onClick={undoLast}
-                  aria-label="Annuler le remplissage"
+                  aria-label={shown.kind === "fill" ? "Annuler le remplissage" : "Annuler l'ajout"}
                   className="gap-1.5"
                 >
                   <Undo2 className="h-4 w-4" aria-hidden />
@@ -171,8 +313,19 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
           )}
         </div>
       </div>
+      <FicheAiSuggestions
+        rows={offered}
+        loading={suggestionsLoading}
+        onAdd={addSuggestions}
+        disabled={disabled || busy}
+      />
     </div>
   )
+}
+
+function resultTitle(result: FillResult): string {
+  if (result.kind === "fill") return "Fiche remplie"
+  return result.accepted.length > 1 ? "Suggestions ajoutées" : "Suggestion ajoutée"
 }
 
 /** Scrolls the nearest scrolling box just enough to show `el` — that box only, never the page behind the fiche. */

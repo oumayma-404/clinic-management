@@ -50,6 +50,8 @@ public class ClinicalRecordAccessTests
         // « Remplir la fiche »: reads text into the open fiche and saves nothing, so it has the audience of the
         // create and update it feeds — reception records the fiche too.
         (typeof(DentalRecordsController), nameof(DentalRecordsController.ReadText)),
+        // Its second reading — the unread notes rewritten by the installation's own model; same audience.
+        (typeof(DentalRecordsController), nameof(DentalRecordsController.Suggest)),
 
         // The odontogram. RemoveCondition is here rather than with the deletes: it removes a charted *diagnosis*
         // — charting's own undo, for the tooth someone just mis-clicked — and cannot touch a treatment entry,

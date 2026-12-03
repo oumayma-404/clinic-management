@@ -283,6 +283,17 @@ public static class Extensions
         services.AddMemoryCache();
         services.AddSingleton<IInternetProbe, InternetProbe>();
 
+        // « Remplir la fiche » suggestions (fiche-from-text Part 2): this deployment's own llama.cpp worker
+        // (deploy/fiche-ai), reached on the internal network only. An unset `FicheAi:WorkerUrl` means no suggestions.
+        // ⚠️ Deliberately NOT behind `PublicEgressGuard`: `FicheAi:WorkerUrl` is the OPERATOR's configuration, never a
+        // clinic's, and `http://fiche-ai:8080` on the compose network is the intended address — the speech worker's
+        // precedent. `FicheAiEgressTests` holds both halves: this client unguarded, every other client still guarded.
+        services.AddHttpClient(ClinicManagement.Infrastructure.Services.FicheAi.LlamaServerFicheRewriter.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler());
+        // Singletons: the rewriter's one-at-a-time gate must be shared by every request, and the probe caches.
+        services.AddSingleton<IFicheTextRewriter, ClinicManagement.Infrastructure.Services.FicheAi.LlamaServerFicheRewriter>();
+        services.AddSingleton<IFicheAiAvailability, ClinicManagement.Infrastructure.Services.FicheAi.FicheAiAvailability>();
+
         // File storage base path (used by the Local-mode disk backend below). Resolved against the install
         // directory (R-6) so it is stable whether launched from a console or as a Windows service.
         var fileStoragePath = LocalInstallPaths.Resolve(configuration["FileStorage:BasePath"] ?? "Files");

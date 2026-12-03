@@ -29,6 +29,7 @@ public class ReadFicheTextQueryTests
     private readonly Mock<IProcedureTypeRepository> _acts = new();
     private readonly Mock<IMedicationCatalogRepository> _drugs = new();
     private readonly Mock<ICurrentClinicResolver> _clinic = new();
+    private readonly Mock<IFicheAiAvailability> _ai = new();
 
     private readonly List<ProcedureType> _actRows = new()
     {
@@ -181,8 +182,59 @@ public class ReadFicheTextQueryTests
         Assert.Contains("Extraction 48 le 10/11", planned.Value.Notes);
     }
 
+    // « Remplir la fiche » second reading: offered only for unread text, on an installation whose model answers.
+    [Fact]
+    public async Task No_Worker_Means_No_Suggestions_And_No_Probe()
+    {
+        var result = await Send("Gencive enflammée");
+
+        Assert.NotEmpty(result.Value!.Unread);
+        Assert.False(result.Value.AiAvailable);
+        _ai.Verify(a => a.IsReachableAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Unread_Text_On_An_Answering_Worker_Offers_Suggestions()
+    {
+        WorkerAnswers(true);
+
+        var result = await Send("Gencive enflammée");
+
+        Assert.True(result.Value!.AiAvailable);
+    }
+
+    [Fact]
+    public async Task Nothing_Unread_Asks_The_Worker_Nothing()
+    {
+        WorkerAnswers(true);
+
+        var result = await Send("Détartrage");
+
+        Assert.Empty(result.Value!.Unread);
+        Assert.False(result.Value.AiAvailable);
+        _ai.Verify(a => a.IsReachableAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_Silent_Worker_Offers_Nothing_And_The_Reading_Still_Arrives()
+    {
+        WorkerAnswers(false);
+
+        var result = await Send("Détartrage, gencive enflammée");
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Single(result.Value!.Acts);
+        Assert.False(result.Value.AiAvailable);
+    }
+
+    private void WorkerAnswers(bool reachable)
+    {
+        _ai.SetupGet(a => a.IsConfigured).Returns(true);
+        _ai.Setup(a => a.IsReachableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(reachable);
+    }
+
     private Task<Result<Application.DTOs.FicheReadingDto>> Send(string text, string? day = "2026-12-03") =>
-        new ReadFicheTextQueryHandler(_patients.Object, _acts.Object, _drugs.Object, _clinic.Object)
+        new ReadFicheTextQueryHandler(_patients.Object, _acts.Object, _drugs.Object, _clinic.Object, _ai.Object)
             .Handle(new ReadFicheTextQuery { PatientId = PatientId, Text = text, Day = day }, CancellationToken.None);
 
     private static ProcedureType Act(Guid id, Guid clinicId, string name) =>

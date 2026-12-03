@@ -25,6 +25,7 @@ public class DemoExemptionCoverageTests
         "MedicalDocuments.PreviewFicheOrdonnance",   // the ordonnance aperçu, persists nothing
         "MedicalDocuments.GeneratePdfForDownload",   // printing, persists nothing
         "DentalRecords.ReadText",                    // « Remplir la fiche », persists nothing
+        "DentalRecords.Suggest",                     // « Remplir la fiche » suggestions, persists nothing
     };
 
     /// <summary>The reads a visitor may not make.</summary>

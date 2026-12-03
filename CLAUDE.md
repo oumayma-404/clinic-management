@@ -25,9 +25,12 @@ from **no screen** — see [`features/cnam-ui-withdrawal/notes.md`](features/cna
 | Auth | **Self-issued** email+password accounts, HS256 JWTs signed with a per-install key — on the offline LAN install **and** the hosted multi-tenant backend alike. Clinic membership resolved server-side. **The clinic second factor (TOTP) is optional, off by default** since 2026-11-28 — anyone turns it on in « Sécurité », those enrolled keep being asked ([`sign-in-without-authenticator`](features/sign-in-without-authenticator/notes.md)); the vendor console's TOTP stays mandatory. ⚠️ Auth0 (`Auth:Mode=Cloud`) is **retired** along with the `CloudBrowser` deployment kind; `Auth:Mode` has one value and every deployment difference is a named capability on `Deployment:Profile`. | both |
 | External | Google Calendar (two-way sync), SMS/WhatsApp reminders, Meta WhatsApp onboarding | `api/...Infrastructure/Services` |
 
-⚠️ **There is no AI subsystem.** No code in this product reaches an inference endpoint: the chat, the patient
-AI summary and every service behind them were deleted. See
+⚠️ **There is no hosted AI.** No code in this product reaches a third-party inference endpoint: the chat, the
+patient AI summary and every service behind them were deleted. See
 [`features/adoption-qa-i-access-control-and-audit/notes.md`](features/adoption-qa-i-access-control-and-audit/notes.md).
+The one model left is **optional and runs inside the deployment**: « Remplir la fiche » may send the words its reader
+could not place to a llama.cpp container beside the API (`FicheAi:WorkerUrl`, off by default, never on a LAN install)
+— never the patient's name or record. See [`features/fiche-from-text/notes.md`](features/fiche-from-text/notes.md).
 
 ⚠️ **Two deployment kinds, and almost every design decision turns on one of them**: `SelfHostedLan` (a
 clinic's own Windows PC serving its LAN) and `HostedMultiTenant` (one hosted backend, many clinics, the
@@ -242,6 +245,8 @@ how it was built, `notes.md` is what shipped.
 - [`document-letterhead`](features/document-letterhead/notes.md) — Le cabinet imprime sur son propre papier : en-tête
   et pied de page en bandes à l'échelle réelle, sur chaque page de chaque document · sans papier importé, rien ne
   change · la date de naissance n'est plus sur aucun document
+- [`fiche-from-text`](features/fiche-from-text/notes.md) — « Remplir la fiche » : la séance écrite remplit la fiche,
+  et le modèle du serveur ne fait que proposer (rien n'entre sans « Ajouter ») · il ne reçoit jamais le patient
 - [`prescription-fiche-de-soins`](features/prescription-fiche-de-soins/notes.md) — La séance prescrit, et l'ordonnance est une vraie ordonnance · Un examen est une ordonnance DISTINCTE · On peut voir le document sur place · Elle n'efface jamais · Sexe et poids sont retirés
 - [`cnam-ui-withdrawal`](features/cnam-ui-withdrawal/notes.md) — La CNAM n'a plus d'interface, et tout le
   serveur est intact · **six choses ont délibérément survécu** (les deux entrées `DOCUMENT_TEMPLATES`, la clé

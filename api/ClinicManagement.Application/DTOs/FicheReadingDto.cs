@@ -20,6 +20,31 @@ public class FicheReadingDto
 
     /// <summary>The notes the reader could not place: each one is also in <see cref="Notes"/>.</summary>
     public List<string> Unread { get; set; } = new();
+
+    /// <summary>
+    /// There is something unread AND this installation's own model answers now: the browser may ask
+    /// <c>…/dental-records/suggest</c>. False on every installation without one, which is not a fault.
+    /// </summary>
+    public bool AiAvailable { get; set; }
+}
+
+/// <summary>What the cabinet's own model made of the unread notes. Nothing is applied until the doctor taps it.</summary>
+public class FicheSuggestionsDto
+{
+    public List<FicheSuggestionDto> Suggestions { get; set; } = new();
+}
+
+public class FicheSuggestionDto
+{
+    /// <summary>The note it was made from, character for character as the reading answered it.</summary>
+    public string Source { get; set; } = string.Empty;
+
+    public List<FicheReadActDto> Acts { get; set; } = new();
+
+    public List<FicheReadPrescriptionLineDto> Medications { get; set; } = new();
+
+    /// <summary>It carries every word of <see cref="Source"/>: accepting it may take that note away.</summary>
+    public bool ReplacesSource { get; set; }
 }
 
 public class FicheReadActDto

@@ -1,0 +1,124 @@
+# « Remplir la fiche » — what shipped, and why it is that way
+
+The doctor types (Part 3: dictates) the séance in French, presses « Remplir la fiche », and the open fiche fills
+itself: acts, teeth, faces, notes, médicaments, examens. Option C, the owner's call (2026-12-03): **a reader first,
+then — on the hosted deployment only — the deployment's own model for what the reader could not place**, offered as
+suggestions the doctor taps. Plan: [`blueprint.md`](blueprint.md). Status: [`progress.md`](progress.md).
+
+## Part 1 — the reader (every deployment)
+
+- **Deterministic and pure.** `FicheTextReader` reads against the cabinet's **active** acts and drugs plus
+  `FicheLexicon`'s built-in dental words; the séance's day is an input, never the clock. Same text, same fiche.
+- **Nothing the doctor wrote is lost.** What it cannot place goes to the notes verbatim. A plan, money, a warning,
+  a negation or dated history is a note, never an act — « revoir la 36 » is not work done today.
+- **It ADDS, it never replaces.** An act already on the fiche gets the new teeth, never a second card (it would be
+  billed twice). Read acts are grouped first, so each group fills exactly one card. Every act goes through the
+  fiche's own reducer and the « Aussi prévu » chip's own path, so pricing, devis and bridge rules apply as they do
+  to a hand-picked act.
+- **The result and « Annuler » are a line in the box, never a toast.** Over the open fiche a toast cannot be
+  pressed (Radix puts `pointer-events: none` on the body). « Annuler » is withdrawn at the first work outside the box
+  and when the fiche's server copy changes — its snapshot would revert that work too.
+- **The box clears after a fill**, so a second press cannot add the acts twice. No `maxLength` in the browser: the
+  server refuses past 2 000 characters in French, and a cap would cut a paste in silence.
+- **Not subscription-exempt**: it fills a fiche an expired cabinet cannot save (the ordonnance aperçu's reasoning).
+- **Never log the text.** It is patient data.
+
+## Part 2 — suggestions from the deployment's own model (hosted, off by default)
+
+### What the model is, and what it is not
+
+- **A container of the same deployment** — llama.cpp's `llama-server` with a free Hugging Face model, on the compose
+  network (`deploy/fiche-ai/`). No third party, no subscription, no new recipient of patient data.
+  `FicheAi:WorkerUrl` may only name such a worker. An unset one means no suggestions (every LAN install).
+- **It receives** a fixed French instruction, the cabinet's act names, the catalogue drugs written near the
+  fragments, and the fragments: at most 10, at most 300 characters each, only those `MaySuggest` lets through (a
+  plan, money, a warning or a negation could give nothing). **Never** the patient's name, record or history.
+- **It only RENAMES.** It answers text; the reader re-reads that text; `FicheSuggestionCheck` keeps only what the
+  doctor's own words carry — teeth, faces, « non terminé », a drug's dose, form and posology (a dose the model added
+  cannot survive). The one thing nothing can prove is that the fragment meant THAT act — which is why **nothing
+  reaches the fiche before « Ajouter »**.
+- **Nothing is logged** but counts, statuses and timings — no fragment, prompt or answer, on the API or the worker
+  (no `-v`).
+
+### Decisions that are easy to undo by accident
+
+- **A refusal is a 400 with a code, never a 5xx** (`fiche_ai_unavailable` · `fiche_ai_busy` · `fiche_ai_failed`):
+  the browser reads 502–504 as « outcome unknown », and here the outcome is known — the fiche keeps what was read.
+- **Neither question is kept by the replay store.** Both routes are `[RecordsNothing]` (the API's
+  `IdempotencyMiddleware` neither claims nor keeps them) and the browser sends no `Idempotency-Key`
+  (`savesNothing`). Without both, the doctor's words would sit 48 h in `IdempotencyRecords`.
+- **One rewrite at a time.** Two prompts on two cores are both slower than two in a row; a second doctor waits
+  `QueueWaitSeconds` (30), then is told busy — silently, in the browser.
+- **Timeouts are nested on purpose**: 30 s queue + 120 s rewrite = 150 s on the server, 180 s in the browser, so the
+  browser never gives up on an answer the server is about to send.
+- **A doctor's cancel is not « the server is down ».** An aborted request throws the ordinary retryable
+  `ApiError(0)` but does not fire the « injoignable » listeners, which in the Windows app start a check for the PC
+  de secours. A cancelled suggest is answered quietly and logged as no fault.
+- **The worker's client is not behind `PublicEgressGuard`** — it would refuse the private compose address at connect
+  time. `FicheAiEgressTests` holds both halves.
+- **The browser asks only when the reading says `aiAvailable`** (configured + `/health` 2xx, cached 15 s), so a
+  cabinet with no worker never sees a spinner.
+
+### How the suggestions behave in the box
+
+- **One batch per fill, and batches accumulate** — a new fill never cancels an older one, or dictating in pieces
+  would never see a slow CPU model answer. Words an earlier batch already asked about are not sent twice (model time
+  is the scarce part); a failed batch frees its words so a later fill may ask again.
+- **Undo is last-in, first-out**: « Annuler » takes back the last step only — a fill, or suggestions added on top of
+  it — because each undo restores a snapshot. Undoing a fill also aborts and withdraws its batch. Closing the fiche
+  aborts every batch.
+- **Accepting a suggestion that carries every word of its note takes the note away** (`replacesSource`, exact
+  trimmed text). Never for words that went back to the notes because their act left the catalogue.
+- **Failures say nothing.** Busy, unavailable, failed and empty answers simply show no row.
+- **Suggestions survive a save and work elsewhere**: they are offers; nothing is written until « Ajouter ».
+
+### The model, the prompt and the gate — measured, not assumed
+
+Measured 2026-12-03 on this PC, Qwen3-4B-Instruct-2507 Q4_K_M (2,5 Go) in the official llama.cpp image, 2 cores,
+4 Go cap, over 13 real-shaped séances.
+
+- **The prompt is example-led.** The first version stated rules and the model copied the fragments back unchanged.
+  Four worked examples (an informal act word → the exact act name + teeth; a misspelt drug → the catalogue name; a
+  symptom left unchanged; an act and a diagnosis in one fragment) took it to 8 useful answers out of 13. The one
+  wrong act it proposed is the next bullet, and the gate now drops it.
+- **The model may complete an act the doctor's words already name, never swap it.** Measured: « surfaçage du
+  secteur 3 » came back as a root canal. `FicheSuggestionCheck` now re-reads the source fragment: when it names an
+  act, a suggestion naming a different act is dropped. Only a fragment that names no act at all may gain one.
+- **Two reader slips the measurement found, both fixed for every deployment.** « canaux préparés » read as
+  « réparé » (a plural of a known word was not known: `FicheLexicon.IsKnownWord` now trims one `s`/`x`, like
+  `FicheText.Like` does), and « saigne » read as « soigné » (now in `KnownNearMisses`). Corpus rows NOTE-03 and
+  NOTE-04 hold both.
+- **Context is 4 096 tokens**, not 8 192: the longest prompt measured is ~1 100, and the smaller cache leaves room
+  under the 4 Go cap (peak measured 3,55 Go).
+
+### What it costs to run
+
+| | Measured |
+|---|---|
+| Model load after `up` | ~22 s |
+| First suggestion after a start | 35–45 s |
+| A later séance, same cabinet | 4–11 s |
+| A cabinet after ANOTHER cabinet | +25–30 s — one cache slot holds one cabinet's act list |
+| Memory | ~3,5 Go resident (file 2,5 Go) |
+| CPU while writing | both cores at 100 % |
+
+- **On a loaded machine a cold prompt can pass the 120 s rewrite limit** (seen once, under <8 tokens/s): that séance
+  gets no suggestion, silently, and the next one is warm.
+- **Deploys never start it unless `.env` says so** (`COMPOSE_PROFILES=fiche-ai`), it is started apart from the other
+  services, and a failure to start only warns — the app does not depend on it. The model file is fetched by hand
+  once (`deploy/fiche-ai/fetch-model.sh`) and is never in the deploy tarball. Operator steps:
+  `deploy/README.md` § « Remplir la fiche » — suggestions.
+
+### Known limits
+
+- An act is never proven by the words; the tap is the guard.
+- A negation — « sans » included — keeps every act out of a fragment, even where the act was done.
+- A fragment re-read alone loses the context of an « Ordonnance : » header written above it.
+- `WrittenAsADrug` (« Ogmentin 1g »: an unknown word followed by a strength) leaves more text unread on every
+  deployment, so the model can spell it; without a model those words stay in the notes, as before.
+- A suggestion that only paraphrases (`replacesSource: false`) keeps its note — a paraphrase never costs the
+  doctor's words, so the note may need deleting by hand.
+- « Déjà dans la fiche » is cleared whenever this box changes the fiche. A manual delete elsewhere leaves it stale
+  until the box next changes the fiche.
+- The subscription (402) and PC de secours (423) gates treat both questions as writes: an expired or standby cabinet
+  is refused, as its save would be.

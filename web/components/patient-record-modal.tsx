@@ -72,7 +72,7 @@ import {
   type BookedActPrefill, type PlanItemPrefill, type SessionAct,
 } from "@/components/record/use-session-acts"
 import { FicheQuickEntry } from "@/components/record/fiche-quick-entry"
-import { applyFicheReading, type BookedActEntry } from "@/components/record/apply-fiche-reading"
+import { applyFicheReading, type BookedActEntry, type FicheFillOptions } from "@/components/record/apply-fiche-reading"
 import type { FicheReadingDto } from "@/lib/api/fiche-reading"
 import { useCarriedDraft } from "@/lib/hooks/use-carried-draft"
 import {
@@ -2441,7 +2441,7 @@ export function PatientRecordModal({
   }, [bookedActs, acts])
 
   /** « Remplir la fiche »: the reading onto the fiche as it is now. The booked acts are the chip row's own offer. */
-  const applyReading = (reading: FicheReadingDto) =>
+  const applyReading = (reading: FicheReadingDto, options?: FicheFillOptions) =>
     applyFicheReading(reading, {
       acts,
       focusKey,
@@ -2461,7 +2461,7 @@ export function PatientRecordModal({
       setNotesOpen,
       setPrescriptionOpen,
       setArmedPrescriptionIndex,
-    })
+    }, options)
 
   return (
     <>

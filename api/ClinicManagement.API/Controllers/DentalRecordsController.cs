@@ -83,11 +83,38 @@ public class DentalRecordsController : ApiControllerBase
     /// reasoning <c>MedicalDocumentsController.PreviewFicheOrdonnance</c> states for its aperçu.</para>
     /// </summary>
     [AllowedInDemo("« Remplir la fiche »: reads the text into the open fiche and persists nothing.")]
+    [RecordsNothing("Reads the text into the open fiche; its answer is the doctor's own words, never kept.")]
     [RequestSizeLimit(64 * 1024)]
     [HttpPost("read-text")]
     public async Task<ActionResult<FicheReadingDto>> ReadText(
         Guid patientId,
         [FromBody] ReadFicheTextQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        query.PatientId = patientId;
+        var result = await _mediator.Send(query, cancellationToken);
+
+        if (result.IsFailure)
+        {
+            return HandleFailure(result);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// « Remplir la fiche », second reading: the notes <see cref="ReadText"/> could not place, rewritten by this
+    /// installation's own model and read again. Answers suggestions the doctor taps; persists nothing.
+    /// <para>⚠️ A refusal (not available · busy · failed) is a 400 with its <c>code</c>, never a 5xx: the browser
+    /// reads 502–504 as « outcome unknown », and here the outcome is known — the fiche simply keeps what was read.</para>
+    /// </summary>
+    [AllowedInDemo("« Remplir la fiche »: suggests fields for the open fiche and persists nothing.")]
+    [RecordsNothing("Suggests fields for the open fiche; its answer quotes the doctor's words, never kept.")]
+    [RequestSizeLimit(64 * 1024)]
+    [HttpPost("suggest")]
+    public async Task<ActionResult<FicheSuggestionsDto>> Suggest(
+        Guid patientId,
+        [FromBody] SuggestFromFicheTextQuery query,
         CancellationToken cancellationToken = default)
     {
         query.PatientId = patientId;

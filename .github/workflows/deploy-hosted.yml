@@ -287,11 +287,12 @@ jobs:
           echo "Deployment domain: $domain"
 
       # tar rather than rsync (not installed everywhere) or `scp -r` (which cannot exclude). Extracting
-      # overwrites only what the archive contains, so the three excluded paths keep whatever the server has.
+      # overwrites only what the archive contains, so the excluded paths keep whatever the server has
+      # (`fiche-ai/models` holds the « Remplir la fiche » model fetched on the server by deploy/fiche-ai/fetch-model.sh).
       - name: Ship deploy/ to the server
         run: |
           tar -czf - \
-            --exclude='.env' --exclude='secrets' --exclude='rclone/rclone.conf' \
+            --exclude='.env' --exclude='secrets' --exclude='rclone/rclone.conf' --exclude='fiche-ai/models' \
             -C deploy . \
           | ssh vps "mkdir -p '${{ vars.VPS_DEPLOY_DIR }}' && tar -xzf - -C '${{ vars.VPS_DEPLOY_DIR }}'"
 
@@ -512,13 +513,20 @@ jobs:
           # overlay), so a demo that never turns healthy cannot fail a production deploy. It starts right after; the
           # « Demo cabinet » step below checks it and warns.
           #
+          # ⚠️ Nor is `fiche-ai` (« Remplir la fiche » suggestions), where COMPOSE_PROFILES=fiche-ai enables it: the
+          # api reads fiches without it, so a worker that cannot load its model must warn, never fail the deploy.
+          #
           # After the swap this recreates nothing it already swapped; it converges the rest (caddy, a changed infra
           # image, a new service, orphans) — and on a stop-first deploy it is the step that recreates the app tiers.
-          prod_services=$(docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml config --services | tr '\n' ' ')
+          prod_services=$(docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml config --services | grep -vx 'fiche-ai' | tr '\n' ' ')
           $COMPOSE up -d --no-build --remove-orphans --wait --wait-timeout 180 $prod_services
           if grep -qE '^DEMO_DOMAIN=.+' .env; then
             $COMPOSE up -d --no-build --no-deps api-demo web-demo \
               || echo "::warning title=Demo not started::api-demo / web-demo did not start. Production is unaffected."
+          fi
+          if grep -qE '^COMPOSE_PROFILES=.*fiche-ai' .env; then
+            $COMPOSE up -d --no-build --no-deps --wait --wait-timeout 120 fiche-ai \
+              || echo "::warning title=Fiche suggestions not started::fiche-ai is not healthy (is its model fetched? deploy/README.md § « Remplir la fiche — suggestions »). Production is unaffected; fiches are read without suggestions."
           fi
 
           echo "--- containers ---"

@@ -1,8 +1,12 @@
+using System.Reflection;
 using System.Text;
 using ClinicManagement.API.Middleware;
+using ClinicManagement.Application.Common.Authorization;
 using ClinicManagement.Application.Common.Services;
 using ClinicManagement.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -263,6 +267,82 @@ public class IdempotencyMiddlewareTests
         Assert.Equal(1, runs);
         Assert.Empty(store.Calls);
         Assert.Null(context.Items[HttpIdempotencyKeyAccessor.ItemsKey]);
+    }
+
+    // « Remplir la fiche » answers with the doctor's own words: never claimed, never kept 48 h, never stamped.
+    [Fact]
+    public async Task A_Question_That_Records_Nothing_Is_Left_Alone()
+    {
+        var store = new FakeStore();
+        var (context, _) = Request(path: "/api/patients/1/dental-records/read-text");
+        context.SetEndpoint(new Endpoint(null,
+            new EndpointMetadataCollection(new RecordsNothingAttribute("A probe reason long enough to be a sentence.")),
+            "question"));
+
+        var runs = await RunAsync(store, context, Answer(200, """{"notes":"douleur 36"}"""));
+
+        Assert.Equal(1, runs);
+        Assert.Empty(store.Calls);
+        Assert.Null(context.Items[HttpIdempotencyKeyAccessor.ItemsKey]);
+    }
+
+    /// <summary>The POSTs that record nothing, reviewed: a mark on a real save would let a re-press record it twice.</summary>
+    private static readonly HashSet<string> ExpectedQuestions = new()
+    {
+        "DentalRecords.ReadText",
+        "DentalRecords.Suggest",
+    };
+
+    private static List<string> Questions(IEnumerable<Type> controllers) =>
+        controllers.SelectMany(c => c.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Where(m => !m.IsSpecialName && m.GetCustomAttribute<NonActionAttribute>() is null
+                            && m.GetCustomAttribute<RecordsNothingAttribute>(inherit: true) is not null)
+                .Select(m => $"{c.Name.Replace("Controller", string.Empty)}.{m.Name}"))
+            .ToList();
+
+    [Fact]
+    public void Only_The_Reviewed_Questions_Skip_The_Replay_Store()
+    {
+        var controllers = typeof(ClinicManagement.API.Controllers.AuthController).Assembly.GetTypes()
+            .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract)
+            .ToList();
+        var marked = Questions(controllers).ToHashSet();
+
+        Assert.True(marked.SetEquals(ExpectedQuestions),
+            "Unreviewed: " + string.Join(", ", marked.Except(ExpectedQuestions))
+            + " | No longer marked: " + string.Join(", ", ExpectedQuestions.Except(marked)));
+
+        // A GET is never kept anyway: the mark only means something on a POST.
+        var notPost = controllers
+            .SelectMany(c => c.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Where(m => m.GetCustomAttribute<RecordsNothingAttribute>(inherit: true) is not null)
+                .Where(m => !m.GetCustomAttributes<HttpMethodAttribute>(inherit: true)
+                    .SelectMany(a => a.HttpMethods).SequenceEqual(new[] { "POST" }))
+                .Select(m => $"{c.Name}.{m.Name}"))
+            .ToList();
+        Assert.True(notPost.Count == 0, "Marked but not a POST: " + string.Join(", ", notPost));
+    }
+
+    [Fact]
+    public void The_Guard_Detects_A_Newly_Marked_Question()
+    {
+        Assert.Equal(new[] { "QuestionProbe.Ask" }, Questions(new[] { typeof(QuestionProbeController) }));
+    }
+
+    [Fact]
+    public void A_Question_Must_Say_Why_It_Records_Nothing()
+    {
+        Assert.Throws<ArgumentException>(() => new RecordsNothingAttribute(" "));
+    }
+
+    private class QuestionProbeController : ControllerBase
+    {
+        [HttpPost]
+        [RecordsNothing("A probe reason long enough to be a sentence.")]
+        public IActionResult Ask() => Ok();
+
+        [HttpPost]
+        public IActionResult Save() => Ok();
     }
 
     [Fact]

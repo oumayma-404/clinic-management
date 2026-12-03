@@ -1,10 +1,8 @@
-using System.Globalization;
 using ClinicManagement.Application.Common;
 using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.DTOs;
-using ClinicManagement.Application.Features.Documents;
 using ClinicManagement.Application.Features.Patients.FicheReading;
 using ClinicManagement.Domain.Repositories;
 using MediatR;
@@ -33,17 +31,20 @@ public class ReadFicheTextQueryHandler : IRequestHandler<ReadFicheTextQuery, Res
     private readonly IProcedureTypeRepository _procedureTypes;
     private readonly IMedicationCatalogRepository _medications;
     private readonly ICurrentClinicResolver _clinicResolver;
+    private readonly IFicheAiAvailability _ai;
 
     public ReadFicheTextQueryHandler(
         IPatientRepository patients,
         IProcedureTypeRepository procedureTypes,
         IMedicationCatalogRepository medications,
-        ICurrentClinicResolver clinicResolver)
+        ICurrentClinicResolver clinicResolver,
+        IFicheAiAvailability ai)
     {
         _patients = patients;
         _procedureTypes = procedureTypes;
         _medications = medications;
         _clinicResolver = clinicResolver;
+        _ai = ai;
     }
 
     public async Task<Result<FicheReadingDto>> Handle(ReadFicheTextQuery request, CancellationToken cancellationToken)
@@ -58,13 +59,7 @@ public class ReadFicheTextQueryHandler : IRequestHandler<ReadFicheTextQuery, Res
             return Result<FicheReadingDto>.Failure(FicheReadingRefusals.TooLong, FicheReadingRefusals.TooLongCode);
         }
 
-        DateOnly seanceDay;
-        if (string.IsNullOrWhiteSpace(request.Day))
-        {
-            seanceDay = DateOnly.FromDateTime(ClinicClock.ClinicToday());
-        }
-        else if (!DateOnly.TryParseExact(request.Day.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                     DateTimeStyles.None, out seanceDay))
+        if (!FicheReadingRequest.TryParseDay(request.Day, out var seanceDay))
         {
             return Result<FicheReadingDto>.Failure(FicheReadingRefusals.DayInvalid, FicheReadingRefusals.DayInvalidCode);
         }
@@ -81,27 +76,18 @@ public class ReadFicheTextQueryHandler : IRequestHandler<ReadFicheTextQuery, Res
             var patient = await _patients.GetByIdAsync(request.PatientId, cancellationToken);
             if (patient is null || patient.ClinicId != clinicId)
             {
-                return Result<FicheReadingDto>.Failure("Patient introuvable.");
+                return Result<FicheReadingDto>.Failure(FicheReadingRequest.PatientNotFound);
             }
 
-            var acts = await _procedureTypes.GetFilteredAsync(
-                clinicId, includeInactive: false, paging: null, cancellationToken: cancellationToken);
-            var drugs = await _medications.GetAllAsync(
-                includeInactive: false, paging: null, cancellationToken: cancellationToken);
+            var vocabulary = await FicheReadingRequest.LoadVocabularyAsync(
+                _procedureTypes, _medications, clinicId, cancellationToken);
+            var reading = FicheTextReader.Read(request.Text, vocabulary, seanceDay);
 
-            // Checked again here: a deactivated act or another cabinet's drug must never become a line.
-            var vocabulary = new FicheVocabulary(
-                acts.Items
-                    .Where(a => a.IsActive && a.ClinicId == clinicId)
-                    .Select(a => new VocabularyAct(a.Id, a.Name))
-                    .ToList(),
-                drugs.Items
-                    .Where(d => d.IsActive && d.ClinicId == clinicId)
-                    .Select(d => new VocabularyDrug(d.Id, d.BrandName, d.Form, d.Strength,
-                        d.ActiveIngredients.Select(i => i.Dci).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()))
-                    .ToList());
+            // Probed only when there is something to suggest from: an installation without a model pays nothing.
+            var aiAvailable = reading.Unread.Count > 0 && _ai.IsConfigured
+                              && await _ai.IsReachableAsync(cancellationToken);
 
-            return Result<FicheReadingDto>.Success(ToDto(FicheTextReader.Read(request.Text, vocabulary, seanceDay)));
+            return Result<FicheReadingDto>.Success(ToDto(reading, aiAvailable));
         }
         catch (Exception ex) when (ex is not ConflictException)
         {
@@ -109,35 +95,14 @@ public class ReadFicheTextQueryHandler : IRequestHandler<ReadFicheTextQuery, Res
         }
     }
 
-    private static FicheReadingDto ToDto(FicheTextReading reading) => new()
+    private static FicheReadingDto ToDto(FicheTextReading reading, bool aiAvailable) => new()
     {
-        Acts = reading.Acts.Select(a => new FicheReadActDto
-        {
-            ProcedureTypeId = a.ProcedureTypeId,
-            ProcedureName = a.ProcedureName,
-            Teeth = a.Teeth.ToList(),
-            PonticTeeth = a.PonticTeeth.ToList(),
-            Surfaces = a.Surfaces,
-            IsUnfinished = a.IsUnfinished,
-            Evidence = a.Evidence,
-        }).ToList(),
-        Medications = reading.Medications.Select(m => new FicheReadPrescriptionLineDto
-        {
-            Kind = PrescriptionLineKinds.Medicament,
-            Name = m.Name,
-            Dosage = m.Dosage,
-            Dose = m.Dose,
-            TimesPerDay = m.TimesPerDay ?? string.Empty,
-            Route = m.Route,
-            Duration = m.Duration ?? string.Empty,
-            DurationUnit = m.DurationUnit,
-            MedicationId = m.MedicationId,
-            Dci = m.Dci?.ToList(),
-            Evidence = m.Evidence,
-        }).ToList(),
+        Acts = reading.Acts.Select(FicheReadingRequest.ToDto).ToList(),
+        Medications = reading.Medications.Select(FicheReadingRequest.ToDto).ToList(),
         Examens = reading.Examens.ToList(),
         Notes = reading.Notes.ToList(),
         ImportantNotes = reading.ImportantNotes.ToList(),
         Unread = reading.Unread.ToList(),
+        AiAvailable = aiAvailable,
     };
 }

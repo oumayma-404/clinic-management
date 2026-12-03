@@ -294,6 +294,11 @@ services:
       # it — absent reads as absent, never as an invented address.
       Messaging__ContactEmail: ${MESSAGING_CONTACT_EMAIL:-}
       Messaging__ContactPhone: ${MESSAGING_CONTACT_PHONE:-}
+      # « Remplir la fiche » suggestions (features/fiche-from-text): the `fiche-ai` worker below. EMPTY = off, and the
+      # fiche never asks. Set it to http://fiche-ai:8080 together with COMPOSE_PROFILES=fiche-ai (deploy/README.md
+      # § « Remplir la fiche — suggestions »); one without the other is a worker nobody calls, or a fiche asking a
+      # worker that is not there (it then simply offers nothing).
+      FicheAi__WorkerUrl: ${FICHE_AI_WORKER_URL:-}
 
       # ── Rappels SMS — Tunisie SMS (sms-rappels-tunisie-sms) ─────────────────────────────────────────────────
       # YOUR account, used for every cabinet: a cabinet cannot type its own gateway here (the API refuses it) and
@@ -394,6 +399,56 @@ services:
     #   docker exec clinic-api-prod dotnet ClinicManagement.API.dll subscription-cancel --clinic <id|email> --entry <id> --reason "…"
     #   docker exec clinic-api-prod dotnet ClinicManagement.API.dll subscription-suspend --clinic <id|email> --reason "…"
     #   docker exec clinic-api-prod dotnet ClinicManagement.API.dll subscription-unsuspend --clinic <id|email>
+
+  # « Remplir la fiche » suggestions (features/fiche-from-text) — our own model: llama.cpp's server and a free Qwen3
+  # model (Apache 2.0), on this box. It reads only the words the fiche's reader could not place — never the patient —
+  # and nothing here calls out.
+  #
+  # ⚠️ Behind the `fiche-ai` PROFILE, so deploying this file starts nothing until the operator opts in: the model
+  # (~2,5 Go) is fetched by hand first (deploy/fiche-ai/fetch-model.sh), and a worker started without it restarts in
+  # a loop. The api does NOT `depends_on` it — a dependency on a profiled service breaks every deploy that has not
+  # enabled the profile — and needs none: with the worker down, the fiche simply offers no suggestion.
+  #
+  # ⚠️ llama.cpp's OFFICIAL image, pinned by DIGEST (a tag can be moved), and nothing is compiled: its CPU build
+  # picks its kernels at run time (GGML_CPU_ALL_VARIANTS), so it cannot die with « illegal instruction » here.
+  #
+  # ⚠️ Capped at FICHE_AI_CPUS (2) and FICHE_AI_MEMORY on purpose: it is CPU-bound and shares the box with every
+  # cabinet's agenda. The api sends one rewrite at a time, so one slot (`--parallel 1`) holds the whole context.
+  #
+  # ⚠️ What the flags withhold: `--no-slots` (that endpoint shows the prompt being read) and `--no-webui`; and no
+  # `-v` / `--log-prompts-dir` — at its default verbosity the server logs timings, never the text.
+  fiche-ai:
+    image: ghcr.io/ggml-org/llama.cpp:server-v1.1.0@sha256:ce3817b50dae557848c3a5b7df6264f25b08792c9fc39d35b4e67e1d19b15b20
+    container_name: clinic-fiche-ai-prod
+    profiles: [fiche-ai]
+    restart: unless-stopped
+    # The image runs as root; nothing here needs it — the model is read-only and the server writes nothing.
+    user: "1654:1654"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command:
+      - --model
+      - /models/${FICHE_AI_MODEL_FILE:-Qwen3-4B-Instruct-2507-Q4_K_M.gguf}
+      - --ctx-size
+      - "${FICHE_AI_CONTEXT:-4096}"
+      - --parallel
+      - "1"
+      - --threads
+      - "${FICHE_AI_THREADS:-2}"
+      - --no-webui
+      - --no-slots
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+    volumes:
+      # Read-only: the worker reads one file.
+      - ./fiche-ai/models:/models:ro
+    cpus: ${FICHE_AI_CPUS:-2}
+    mem_limit: ${FICHE_AI_MEMORY:-4g}
+    networks: [internal]
+    # No `ports:` — only the api reaches it, over the internal network.
 
   web:
     build:

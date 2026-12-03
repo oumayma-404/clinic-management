@@ -95,7 +95,7 @@ the server.
 
 **9 · « Remplir la fiche »: the server reads, the client places.** The reading saves nothing; which card takes
 the teeth, which price stays and what « Annuler » restores are decided in `apply-fiche-reading.ts` alone.
-`FICHE-45` `FICHE-46` `FICHE-47` `FICHE-48` `FICHE-49` `FICHE-50` `FICHE-51`
+`FICHE-45` `FICHE-46` `FICHE-47` `FICHE-48` `FICHE-49` `FICHE-50` `FICHE-51` `FICHE-52` `FICHE-53` `FICHE-54` `FICHE-55`
 
 <!-- LAYER:BROWSER:END -->
 
@@ -382,6 +382,18 @@ whatever the clinic's catalogue holds.
 | FICHE-49 | 1 | a new fiche | Fill « patient anxieux, revoir dans 2 semaines » | No act; the words are in « Notes de séance », verbatim | nothing the doctor wrote is lost, and a plan is never an act |
 | FICHE-50 | 0 | a booking on step 1 of a devis act (FICHE-20) | Fill « <the act's own name> 16 MO » → save | Still **one** card, still « Inclus dans le traitement » with no price field; the saved act carries the faces at **0** | the fill must not add a priced second card for an act the treatment prices |
 | FICHE-51 | 1 | a fill | Type a word in a note of « Notes de séance » | « Annuler » is no longer offered; the typed word stays | an undo offered after a hand edit would revert that edit too |
+
+### The deployment's own model (hosted, off by default)
+
+The API runs against `e2e/fiche-ai-stub.mjs`, which answers what each test registers; the server still re-reads
+the answer and checks it against the doctor's words. Skipped where `CLINIC_FICHE_AI_STUB` is unset.
+
+| Id | T | Pre | Do | Expect | Defends |
+|---|---|---|---|---|---|
+| FICHE-52 | 0 | the worker spells « Ogmentin » as « Augmentin » | Fill « Ogmentin 1g 2 fois par jour pendant 6 jours » → « Ajouter » on the suggestion | Before « Ajouter »: the words in the notes, **no** médicament on the fiche. After: the Augmentin line in « Prescription », the note gone, **nothing saved** | a model's guess never reaches a patient's record without the doctor's tap |
+| FICHE-53 | 1 | FICHE-52 | « Annuler l'ajout », then « Annuler le remplissage » | The suggestion goes first (line gone, note back, row offered again), then the fill (text back in the box, suggestions withdrawn) | undo is last-in, first-out: each step restores its own snapshot |
+| FICHE-54 | 1 | the worker answers 500 | Fill the misspelt line | `/suggest` is a **400** `fiche_ai_failed`; no row, no toast; the fill and its note stand | a failure says nothing, and is never a 5xx the browser reads as « outcome unknown » |
+| FICHE-55 | 1 | the worker answers after 4 s | Fill → « Annuler le remplissage » before the answer | The request is aborted; no suggestion appears, even after the worker would have answered | an answer for words that are gone would offer work for notes nobody kept |
 
 ---
 

@@ -6,8 +6,20 @@
  * a hand-picked act. Nothing here saves: the doctor reads the fiche and presses « Enregistrer » as always.
  */
 import type { AppointmentProcedureDto, ProcedureTypeDto } from "@/lib/api/types"
-import type { FicheReadActDto, FicheReadPrescriptionLineDto, FicheReadingDto } from "@/lib/api/fiche-reading"
-import { DURATION_UNITS, PRESCRIPTION_KINDS, emptyPrescriptionLine, isExamenLine, type PrescriptionLine } from "@/lib/documents"
+import type {
+  FicheReadActDto,
+  FicheReadPrescriptionLineDto,
+  FicheReadingDto,
+  FicheSuggestionDto,
+} from "@/lib/api/fiche-reading"
+import {
+  DURATION_UNITS,
+  PRESCRIPTION_KINDS,
+  emptyPrescriptionLine,
+  isExamenLine,
+  prescriptionLineParts,
+  type PrescriptionLine,
+} from "@/lib/documents"
 import { parseSurfaces } from "@/components/odontogram-conditions"
 import { canBeMarkedUnfinished, type SessionAct, type SessionAction } from "./use-session-acts"
 
@@ -40,6 +52,11 @@ export interface FicheFillTarget {
   setArmedPrescriptionIndex: (index: number | null) => void
 }
 
+export interface FicheFillOptions {
+  /** Notes the reading carries in full (an accepted suggestion's source): taken out of the fiche's notes. */
+  consumeNotes?: readonly string[]
+}
+
 export interface FicheFillOutcome {
   /** Acts added, or completed with teeth, faces or « non terminé ». */
   acts: number
@@ -47,6 +64,8 @@ export interface FicheFillOutcome {
   examens: number
   /** Notes and important notes added. */
   notes: number
+  /** Notes taken out because the reading now carries them as acts or médicaments. */
+  notesReplaced: number
   /** Puts the fiche back as it was before the fill; null when nothing moved. */
   undo: (() => void) | null
 }
@@ -136,8 +155,15 @@ function medicationLine(m: FicheReadPrescriptionLineDto): PrescriptionLine {
 const nameKey = (name: string) => `name:${name.trim().toLowerCase()}`
 const medicationKey = (line: { medicationId?: string | null; name: string }) => line.medicationId || nameKey(line.name)
 
-/** Applies a reading to the open fiche, adding to what is there and never removing anything typed. */
-export function applyFicheReading(reading: FicheReadingDto, target: FicheFillTarget): FicheFillOutcome {
+/**
+ * Applies a reading to the open fiche, adding to what is there. Nothing typed is removed, except a note named in
+ * `consumeNotes` whose exact words are still there.
+ */
+export function applyFicheReading(
+  reading: FicheReadingDto,
+  target: FicheFillTarget,
+  options: FicheFillOptions = {},
+): FicheFillOutcome {
   const before = {
     acts: [...target.acts],
     focusKey: target.focusKey,
@@ -247,13 +273,20 @@ export function applyFicheReading(reading: FicheReadingDto, target: FicheFillTar
   }
 
   // ── Notes ─────────────────────────────────────────────────────────────────────────────────────────────────────
-  const notes = appendNotes(target.notes, [...reading.notes, ...unmatchedEvidence])
+  // A consumed note goes only once its content is on the fiche: words that went back to the notes stay.
+  const stays = new Set(unmatchedEvidence.map((e) => e.trim()))
+  const consumed = new Set(
+    (options.consumeNotes ?? []).map((n) => n.trim()).filter((n) => n !== "" && !stays.has(n)),
+  )
+  const remaining = target.notes.filter((n) => !consumed.has(n.trim()))
+  const notesReplaced = target.notes.length - remaining.length
+  const notes = appendNotes(remaining, [...reading.notes, ...unmatchedEvidence])
   const important = appendNotes(target.importantNotes, reading.importantNotes)
-  if (notes.count > 0) target.setNotes(notes.next)
+  if (notes.count > 0 || notesReplaced > 0) target.setNotes(notes.next)
   if (important.count > 0) target.setImportantNotes(important.next)
   if (notes.count + important.count > 0) target.setNotesOpen(true)
 
-  const moved = actCount + newLines.length + notes.count + important.count > 0
+  const moved = actCount + newLines.length + notes.count + important.count + notesReplaced > 0
   const undo = () => {
     target.dispatch({ type: "restoreActs", acts: before.acts })
     if (before.focusKey) target.dispatch({ type: "focusAct", key: before.focusKey })
@@ -270,6 +303,7 @@ export function applyFicheReading(reading: FicheReadingDto, target: FicheFillTar
     medications: medicationCount,
     examens: examenCount,
     notes: notes.count + important.count,
+    notesReplaced,
     undo: moved ? undo : null,
   }
 }
@@ -283,7 +317,56 @@ export function fillSummary(outcome: FicheFillOutcome): string {
     outcome.medications > 0 ? plural(outcome.medications, "médicament", "médicaments") : null,
     outcome.examens > 0 ? plural(outcome.examens, "examen", "examens") : null,
     outcome.notes > 0 ? plural(outcome.notes, "note", "notes") : null,
+    outcome.notesReplaced > 0 ? plural(outcome.notesReplaced, "note remplacée", "notes remplacées") : null,
   ]
     .filter(Boolean)
     .join(" · ")
+}
+
+/** « Extraction simple · dent 46 » — an act as the suggestion names it. */
+function describeAct(act: FicheReadActDto): string {
+  const faces = act.surfaces?.trim() ?? ""
+  return [
+    act.procedureName,
+    act.teeth.length === 1 ? `dent ${act.teeth[0]}` : act.teeth.length > 1 ? `dents ${act.teeth.join(", ")}` : null,
+    faces ? `${faces.length > 1 ? "faces" : "face"} ${faces}` : null,
+    act.ponticTeeth.length === 1
+      ? `pontique ${act.ponticTeeth[0]}`
+      : act.ponticTeeth.length > 1
+        ? `pontiques ${act.ponticTeeth.join(", ")}`
+        : null,
+    act.isUnfinished ? "non terminé" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
+
+/** The ordonnance row's own at-rest sentence, so a suggestion reads as the line it becomes. */
+function describeMedication(m: FicheReadPrescriptionLineDto): string {
+  const printed = prescriptionLineParts(medicationLine(m))
+  return [printed.heading, printed.posology, printed.details].filter(Boolean).join(" · ")
+}
+
+/** What one suggestion would add — one line per act, then per médicament. */
+export function suggestionLines(suggestion: FicheSuggestionDto): string[] {
+  return [...suggestion.acts.map(describeAct), ...suggestion.medications.map(describeMedication)]
+}
+
+/** Accepted suggestions as one reading, applied like a fill; the notes they carry in full come out. */
+export function readingFromSuggestions(suggestions: readonly FicheSuggestionDto[]): {
+  reading: FicheReadingDto
+  consumeNotes: string[]
+} {
+  return {
+    reading: {
+      acts: suggestions.flatMap((s) => s.acts),
+      medications: suggestions.flatMap((s) => s.medications),
+      examens: [],
+      notes: [],
+      importantNotes: [],
+      unread: [],
+      aiAvailable: false,
+    },
+    consumeNotes: suggestions.filter((s) => s.replacesSource).map((s) => s.source),
+  }
 }

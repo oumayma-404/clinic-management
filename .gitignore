@@ -84,6 +84,8 @@ clinic-keys/
 # every time the app is driven in a browser, so without a rule here the next `git add -A` commits a credential.
 deploy/backup-identity.txt
 deploy/drill/
+# The « Remplir la fiche » model (deploy/fiche-ai/fetch-model.sh) — fetched on the server, ~2,5 Go, never committed.
+deploy/fiche-ai/models/
 **/appsettings.Production.json
 **/appsettings.Install.json
 web/.auth/

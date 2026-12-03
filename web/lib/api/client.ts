@@ -762,6 +762,7 @@ async function handleRequest<T>(
   accessToken: string | null | undefined,
   requestFn: (token: string | null) => Promise<Response>,
   readBody: (response: Response) => Promise<T> = handleResponse,
+  callerSignal?: AbortSignal,
 ): Promise<T> {
   const explicit = accessToken !== undefined;
   let token = explicit ? accessToken! : await getAccessToken();
@@ -779,6 +780,10 @@ async function handleRequest<T>(
         continue;
       }
 
+      // The caller's own cancel says nothing about the server: the same retryable error, no « unreachable » signal.
+      if (callerSignal?.aborted && !(err instanceof ApiError)) {
+        throw new ApiError(0, NETWORK_ERROR_MESSAGE, err, ApiErrorCode.Network);
+      }
       if (err instanceof TypeError && err.message.includes('fetch')) {
         throw networkError(err);
       }
@@ -1260,6 +1265,19 @@ export async function apiGetBlob(endpoint: string, params?: Record<string, any>,
   }), readBlob);
 }
 
+/** How one POST differs from the defaults. */
+export interface RequestOptions {
+  /** Replaces the 20 s deadline, for an answer the server is known to take longer to give. */
+  timeoutMs?: number;
+  /** The caller's own cancellation — combined with the deadline, never replacing it. */
+  signal?: AbortSignal;
+  /**
+   * The POST asks a question and records nothing, so a repeat is a new question with a fresh key. Reusing the key
+   * of an identical request the caller cancelled would be answered « déjà en cours » while that one winds down.
+   */
+  savesNothing?: boolean;
+}
+
 /**
  * ⚠️ `stepUpToken` exists for the same reason it does on `apiGetFile` and `apiPostFormData`: a step-up confirmation
  * travels in a **header** and never in the body or the query string, because this app's URLs are logged (FR-4.4).
@@ -1267,16 +1285,17 @@ export async function apiGetBlob(endpoint: string, params?: Record<string, any>,
  * that retry re-sends the *same* request rather than re-authenticating — a 403 is never retried.
  */
 export async function apiPost<T>(
-  endpoint: string, data: any, accessToken?: string | null, stepUpToken?: string | null
+  endpoint: string, data: any, accessToken?: string | null, stepUpToken?: string | null, options?: RequestOptions
 ): Promise<T> {
   const body = JSON.stringify(data);
-  return withWriteKey(`POST ${endpoint}\n${body}`, (key) => handleRequest<T>(accessToken, (token) => fetch(`${API_BASE_URL}${endpoint}`, {
+  const fingerprint = options?.savesNothing ? null : `POST ${endpoint}\n${body}`;
+  return withWriteKey(fingerprint, (key) => handleRequest<T>(accessToken, (token) => fetch(`${API_BASE_URL}${endpoint}`, {
     method: 'POST',
     headers: apiHeaders(token, 'json', stepUpToken, key),
     body,
     credentials: 'include',
-    signal: deadline(REQUEST_TIMEOUT_MS),
-  })));
+    signal: withDeadline(options?.signal, options?.timeoutMs ?? REQUEST_TIMEOUT_MS),
+  }), handleResponse, options?.signal));
 }
 
 export async function apiPut<T>(endpoint: string, data: any, accessToken?: string | null): Promise<T> {
@@ -1315,7 +1334,7 @@ export async function apiPutBinary<T>(
     body,
     credentials: 'include',
     signal: withDeadline(signal, TRANSFER_TIMEOUT_MS),
-  })));
+  }), handleResponse, signal));
 }
 
 /** The caller's signal and the deadline as one, degrading to the deadline where `AbortSignal.any` is missing. */

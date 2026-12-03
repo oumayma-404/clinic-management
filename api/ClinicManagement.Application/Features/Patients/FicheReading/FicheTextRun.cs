@@ -839,7 +839,26 @@ internal sealed partial class FicheTextRun
                && (FicheLexicon.DentalKeywords.Contains(token.Text)
                    || FicheLexicon.DentalKeywords.Contains(token.Text.TrimEnd('s'))
                    || ActHitCovering(i) is { Match.IsStrong: true }
-                   || DrugHitCovering(i) is not null);
+                   || DrugHitCovering(i) is not null
+                   || WrittenAsADrug(i));
+    }
+
+    /// <summary>
+    /// « Ogmentin 1g », « amoxi 500 mg »: a word nothing knows, followed by a strength — a drug the catalogue may hold
+    /// under another spelling, which is what a dictated brand name often comes back as.
+    /// </summary>
+    private bool WrittenAsADrug(int i)
+    {
+        var word = _t[i].Text;
+        if (word.Length < 4 || FicheLexicon.IsKnownWord(word)
+            || ToothTextParser.AnatomyWords.Contains(word) || PosologyParser.PosologyWords.Contains(word))
+        {
+            return false;
+        }
+
+        var k = StrengthAt(i + 1, _t.Count);
+        return k + 1 < _t.Count && _t[k].IsNumber && !_isDate[k] && _t[k + 1].IsWord
+               && DrugStrength.From(DrugStrength.ValueOf(_t[k]), _t[k + 1].Text) is not null;
     }
 
     private static bool IsFiller(string word) =>

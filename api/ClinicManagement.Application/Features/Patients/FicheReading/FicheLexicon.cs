@@ -219,7 +219,7 @@ public static class FicheLexicon
     /// </summary>
     private static readonly HashSet<string> KnownNearMisses = Set(
         "preparation preparations prepare preparee preparer inclusion incisive incisives carte bride brides contraction "
-        + "griffe extension");
+        + "griffe extension saigne saignee saignent saigner saignement saignante");
 
     private static readonly Lazy<HashSet<string>> AllKnown = new(() =>
     {
@@ -257,7 +257,9 @@ public static class FicheLexicon
 
     /// <summary>
     /// A word this lexicon knows is only ever itself: fuzzy matching is for a slip of the doctor's fingers, never
-    /// for turning one known word into another.
+    /// for turning one known word into another. Its plural too: `FicheText.Like` trims one before comparing, so
+    /// « préparés » read as a slip for « réparé ».
     /// </summary>
-    internal static bool IsKnownWord(string folded) => AllKnown.Value.Contains(folded);
+    internal static bool IsKnownWord(string folded) =>
+        AllKnown.Value.Contains(folded) || AllKnown.Value.Contains(folded.TrimEnd('s', 'x'));
 }
