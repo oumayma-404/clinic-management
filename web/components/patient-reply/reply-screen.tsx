@@ -272,7 +272,10 @@ export function ReplyScreen({ code }: { code: string }) {
                   {page.clinicPhone && (
                     <p className="text-sm text-muted-foreground">
                       Plus de 30 minutes ?{" "}
-                      <a href={telHref(page.clinicPhone)} className="font-medium text-primary underline">
+                      <a
+                        href={telHref(page.clinicPhone)}
+                        className="inline-flex min-h-11 items-center font-medium text-primary underline"
+                      >
                         Appelez le cabinet
                       </a>
                       .

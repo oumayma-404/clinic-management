@@ -306,6 +306,9 @@ how it was built, `notes.md` is what shipped.
 
 **Reaching people, and the devices they use**
 
+- [`patient-replies`](features/patient-replies/notes.md) — Le patient répond au rappel par un lien : je confirme ·
+  en retard · j'annule + raison · une annulation est une DEMANDE, le cabinet libère ou garde le créneau · le patient
+  n'écrit jamais le rendez-vous · « en retard » et « j'annule » sonnent en urgent, « je confirme » ne sonne pas
 - [`sms-rappels-tunisie-sms`](features/sms-rappels-tunisie-sms/notes.md) — Rappels SMS par Tunisie SMS : le cabinet
   active, le texte s'écrit à l'envoi, jamais plus de 157 caractères, mobiles tunisiens seulement, un SMS = un message
   du forfait · Tunisie SMS répond 200 et dit « crédit insuffisant » dans le corps

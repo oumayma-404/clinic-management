@@ -1,6 +1,6 @@
 # Blueprint — patients answer the reminder SMS (option 1)
 
-> Status: **decided 2026-12-03, not built.** Option 1 of the decision page
+> Status: **built 2026-12-03 on `feature/patient-replies`** — what shipped is [`notes.md`](notes.md). Option 1 of the decision page
 > (https://claude.ai/artifact/AizrhXb8nHPAq6nPzcrqaP). « Je confirme » does **not** ring.
 > Written against `origin/main` @ `73db679a`. The local checkout is far behind main, so build in a worktree off main.
 

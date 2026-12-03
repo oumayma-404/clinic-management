@@ -2016,6 +2016,10 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
           {/* A block under 30 px has no second line — a 30-minute visit, the default, is 24 px here — so the
               dentist's initials ride on the name row instead, at a 12 px line to fit (cabinet-de-groupe QA F1). */}
           {isVerySmall && renderDoctorChip(appointment, "leading-3")}
+          {/* A 30-min visit — the default — is 24 px here, so the answer rides on the name row too, at 12 px. */}
+          {isVerySmall && reply && (
+            <ReplyMark tone={reply.tone} lateMinutes={replyRow?.answer.lateMinutes ?? null} className="h-3" />
+          )}
           {!isVerySmall && lateArrival > 0 && (
             <span
               aria-hidden="true"
@@ -4029,11 +4033,13 @@ function ReplyMark({
   lateMinutes,
   word,
   iconOnly,
+  className,
 }: {
   tone: ReplyTone
   lateMinutes: number | null
   word?: string
   iconOnly?: boolean
+  className?: string
 }) {
   const Icon = REPLY_MARK_ICON[tone]
   return (
@@ -4042,6 +4048,7 @@ function ReplyMark({
       className={cn(
         "inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full px-1 text-2xs font-semibold leading-none tabular-nums",
         REPLY_TONE_CLASS[tone],
+        className,
       )}
     >
       <Icon className="size-2.5" />

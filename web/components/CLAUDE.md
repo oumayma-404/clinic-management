@@ -99,6 +99,17 @@ Reasoning: `features/salle-attente/notes.md`. State and lanes are the server's; 
 | `waiting-room/dentist-picker-dialog.tsx` | « Quel praticien ? » (seat an unassigned patient in a cabinet de groupe) and « Changer de praticien » (his dentist is away). Dentists on congé are never offered. |
 | ↳ round 2 | `features/salle-attente/notes.md` § Round 2: the board's « Pas là », « Passer en premier », « Changer de praticien », the dentist's « 2 fauteuils », the other-day « Le recevoir aujourd'hui » row. ⚠️ « Pas là » also lives on the staff-chat call-in notice (`staff-chat-notices.tsx`, gated on `isCallIn`) and every door says `notHereSentence`. |
 
+## Réponses des patients au rappel (`patient-replies`)
+
+Reasoning: `features/patient-replies/notes.md`. How an answer reads on every desk screen is decided once, in `lib/patient-replies.ts`.
+
+| File | What it renders / does |
+|------|------------------------|
+| `patient-reply/reply-screen.tsx` | The public page `/r/[code]`: « Bonjour {prénom}, », the visit, and the three answers; every state the server sends (open · demande envoyée · annulé par le cabinet · passé · lien coupé · lien inconnu). Phone-first, one column. |
+| `patient-reply/late-picker.tsx` · `cancel-reasons.tsx` | « De combien de minutes ? » (5–30, `role="radio"`) and « Pourquoi annulez-vous ? » (RadioGroup + « Précisez » for « Autre raison »). |
+| `visits/patient-reply-panel.tsx` | The RDV window's first block: the answer in words, and on an open cancel request « Libérer le créneau » (the existing cancel, motif prefilled) · « Garder le rendez-vous » · « Appeler ». A failed read says so, with « Réessayer ». |
+| ↳ elsewhere | `appointment-calendar.tsx` (the block's mark, its name ending with the sentence, the dashed red outline on an open request — day, week and month), `waiting-room-board.tsx` / `arrival-search.tsx` (the tag), `rappels/reminder-log-table.tsx` (« Réponse »), `rappels/reminder-message-sheet.tsx` (the « Lien pour répondre » switch + the preview's `Répondre :` line), `staff-chat/staff-chat-notices.tsx` (a patient's ring, sender « Patient »). |
+
 ## Séance au fauteuil (`seance-au-fauteuil`)
 
 The fiche is written during the séance, the ordonnance printed on the spot, and the desk takes the money. Reasoning:
