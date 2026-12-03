@@ -76,6 +76,31 @@ public class DentalRecordsController : ApiControllerBase
         return Ok(result.Value);
     }
 
+    /// <summary>
+    /// « Remplir la fiche »: reads the doctor's typed or dictated text into the fiche's fields and returns them.
+    /// Persists nothing — the fiche is saved by <see cref="CreateDentalRecord"/> / <see cref="UpdateDentalRecord"/>.
+    /// <para>⚠️ Not <c>[AllowsWithoutSubscription]</c>: it fills a fiche an expired cabinet cannot save, the
+    /// reasoning <c>MedicalDocumentsController.PreviewFicheOrdonnance</c> states for its aperçu.</para>
+    /// </summary>
+    [AllowedInDemo("« Remplir la fiche »: reads the text into the open fiche and persists nothing.")]
+    [RequestSizeLimit(64 * 1024)]
+    [HttpPost("read-text")]
+    public async Task<ActionResult<FicheReadingDto>> ReadText(
+        Guid patientId,
+        [FromBody] ReadFicheTextQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        query.PatientId = patientId;
+        var result = await _mediator.Send(query, cancellationToken);
+
+        if (result.IsFailure)
+        {
+            return HandleFailure(result);
+        }
+
+        return Ok(result.Value);
+    }
+
     [HttpPost]
     public async Task<ActionResult<DentalRecordDto>> CreateDentalRecord(
         Guid patientId,

@@ -24,6 +24,7 @@ public class DemoExemptionCoverageTests
         "CspReport.Receive",                         // the browser's own security reports
         "MedicalDocuments.PreviewFicheOrdonnance",   // the ordonnance aperçu, persists nothing
         "MedicalDocuments.GeneratePdfForDownload",   // printing, persists nothing
+        "DentalRecords.ReadText",                    // « Remplir la fiche », persists nothing
     };
 
     /// <summary>The reads a visitor may not make.</summary>

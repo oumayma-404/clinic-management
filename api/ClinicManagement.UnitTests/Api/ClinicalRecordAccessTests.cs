@@ -47,6 +47,9 @@ public class ClinicalRecordAccessTests
         // which every role may read: tightening it would refuse reception the acts they can already see on the
         // patient's own page, and the fee note is a document the desk raises.
         (typeof(DentalRecordsController), nameof(DentalRecordsController.GetBillableActLines)),
+        // « Remplir la fiche »: reads text into the open fiche and saves nothing, so it has the audience of the
+        // create and update it feeds — reception records the fiche too.
+        (typeof(DentalRecordsController), nameof(DentalRecordsController.ReadText)),
 
         // The odontogram. RemoveCondition is here rather than with the deletes: it removes a charted *diagnosis*
         // — charting's own undo, for the tooth someone just mis-clicked — and cannot touch a treatment entry,

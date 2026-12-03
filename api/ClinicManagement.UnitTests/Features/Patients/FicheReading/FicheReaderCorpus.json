@@ -1,0 +1,529 @@
+{
+  "about": "How a séance written or dictated in French fills the fiche. Vocabulary: the seeded acts (ProcedureTypeCatalogSeed.Rows) and drugs (MedicationCatalogSeed.Medications). A missing key means empty; act fields: teeth, pontics, surfaces, unfinished; médicament fields: catalogue (an entry was picked), dosage, dose, times, duration, unit, route.",
+  "seanceDay": "2026-12-03",
+  "cases": [
+    {
+      "id": "ACT-01", "text": "36 compo MOD, 46 détartrage",
+      "acts": [
+        { "act": "Soin de carie / obturation", "teeth": [36], "surfaces": "MOD" },
+        { "act": "Détartrage", "teeth": [46] }
+      ]
+    },
+    {
+      "id": "ACT-02", "text": "compo 36 MOD et 37 O",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [36, 37], "surfaces": "MOD" } ]
+    },
+    {
+      "id": "ACT-03", "text": "Détartrage complet",
+      "acts": [ { "act": "Détartrage" } ]
+    },
+    {
+      "id": "ACT-04", "text": "Extraction 38 incluse",
+      "acts": [ { "act": "Extraction chirurgicale (sagesse / dent incluse)", "teeth": [38] } ]
+    },
+    {
+      "id": "ACT-05", "text": "Extraction 46",
+      "acts": [ { "act": "Extraction simple", "teeth": [46] } ]
+    },
+    {
+      "id": "ACT-06", "text": "Couronne provisoire 36 37",
+      "acts": [ { "act": "Couronne provisoire", "teeth": [36, 37] } ]
+    },
+    {
+      "id": "ACT-07", "text": "Couronne 36 sur implant",
+      "acts": [ { "act": "Couronne sur implant", "teeth": [36] } ]
+    },
+    {
+      "id": "ACT-08", "text": "TR 26 non terminé",
+      "acts": [ { "act": "Traitement de canal (dévitalisation)", "teeth": [26], "unfinished": true } ]
+    },
+    {
+      "id": "ACT-09", "text": "Dévitalisation 36, obturation canalaire",
+      "acts": [ { "act": "Traitement de canal (dévitalisation)", "teeth": [36] } ]
+    },
+    {
+      "id": "ACT-10", "text": "Traitement de canal 46 terminé",
+      "acts": [ { "act": "Traitement de canal (dévitalisation)", "teeth": [46] } ]
+    },
+    {
+      "id": "ACT-11", "text": "Radio rétro 36",
+      "acts": [ { "act": "Radiographie rétro-alvéolaire", "teeth": [36] } ]
+    },
+    {
+      "id": "ACT-12", "text": "Pano",
+      "acts": [ { "act": "Radiographie panoramique" } ]
+    },
+    {
+      "id": "ACT-13", "text": "Contrôle",
+      "acts": [ { "act": "Contrôle / suivi" } ]
+    },
+    {
+      "id": "ACT-14", "text": "Contrôle ortho",
+      "acts": [ { "act": "Séance orthodontique (contrôle / activation)" } ]
+    },
+    {
+      "id": "ACT-15", "text": "Traitement de canal 36",
+      "acts": [ { "act": "Traitement de canal (dévitalisation)", "teeth": [36] } ]
+    },
+    {
+      "id": "ACT-16", "text": "Soin carie 16 occlusale",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [16], "surfaces": "O" } ]
+    },
+    {
+      "id": "ACT-17", "text": "Obturation 24 25 et 26",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [24, 25, 26] } ]
+    },
+    {
+      "id": "ACT-18", "text": "Extraction de 14 à 16",
+      "acts": [ { "act": "Extraction simple", "teeth": [14, 15, 16] } ]
+    },
+    {
+      "id": "ACT-19", "text": "Facettes de 13 à 23",
+      "acts": [ { "act": "Facette (par élément)", "teeth": [11, 12, 13, 21, 22, 23] } ]
+    },
+    {
+      "id": "ACT-20", "text": "Bridge 14 15 16, pontique 15",
+      "acts": [ { "act": "Couronne / bridge (par élément)", "teeth": [14, 15, 16], "pontics": [15] } ]
+    },
+    {
+      "id": "ACT-21", "text": "Pont 34 35 36 avec 35 en intermédiaire",
+      "acts": [ { "act": "Couronne / bridge (par élément)", "teeth": [34, 35, 36], "pontics": [35] } ]
+    },
+    {
+      "id": "ACT-22", "text": "36 37 couronne céramo",
+      "acts": [ { "act": "Couronne / bridge (par élément)", "teeth": [36, 37] } ]
+    },
+    {
+      "id": "ACT-23", "text": "La première molaire en bas à droite : extraction",
+      "acts": [ { "act": "Extraction simple", "teeth": [46] } ]
+    },
+    {
+      "id": "ACT-24", "text": "J'ai enlevé la dent de sagesse en bas à gauche",
+      "acts": [ { "act": "Extraction chirurgicale (sagesse / dent incluse)", "teeth": [38] } ]
+    },
+    {
+      "id": "ACT-25", "text": "Implant 46",
+      "acts": [ { "act": "Implant dentaire", "teeth": [46] } ]
+    },
+    {
+      "id": "ACT-26", "text": "Blanchiment",
+      "acts": [ { "act": "Blanchiment dentaire" } ]
+    },
+    {
+      "id": "ACT-27", "text": "Scellement de sillons 36 46",
+      "acts": [ { "act": "Scellement de sillons", "teeth": [36, 46] } ]
+    },
+    {
+      "id": "ACT-28", "text": "Fluor",
+      "acts": [ { "act": "Application de fluor (par arcade)" } ]
+    },
+    {
+      "id": "ACT-29", "text": "Gingivectomie",
+      "acts": [ { "act": "Gingivectomie" } ]
+    },
+    {
+      "id": "ACT-30", "text": "Incision abcès 36",
+      "acts": [ { "act": "Incision d'abcès et drainage", "teeth": [36] } ]
+    },
+    {
+      "id": "ACT-31", "text": "Coiffage pulpaire 36",
+      "acts": [ { "act": "Coiffage pulpaire", "teeth": [36] } ]
+    },
+    {
+      "id": "ACT-32", "text": "Inlay core 25",
+      "acts": [ { "act": "Inlay-core (reconstitution corono-radiculaire)", "teeth": [25] } ]
+    },
+    {
+      "id": "ACT-33", "text": "Retraitement 46",
+      "acts": [ { "act": "Retraitement endodontique", "teeth": [46] } ]
+    },
+    {
+      "id": "ACT-34", "text": "Surfaçage 4 quadrants",
+      "acts": [ { "act": "Traitement parodontal (surfaçage / curetage)" } ],
+      "notes": ["Surfaçage 4 quadrants"]
+    },
+    {
+      "id": "ACT-35", "text": "Prothèse adjointe",
+      "acts": [ { "act": "Prothèse amovible (partielle / complète)" } ]
+    },
+    {
+      "id": "ACT-36", "text": "Réparation prothèse",
+      "acts": [ { "act": "Réparation / rebasage de prothèse" } ]
+    },
+    {
+      "id": "ACT-37", "text": "Soin 75 (dent de lait)",
+      "acts": [ { "act": "Soin dentaire enfant (dent de lait)", "teeth": [75] } ]
+    },
+    {
+      "id": "ACT-38", "text": "Détartarge",
+      "why": "a slip of the fingers",
+      "acts": [ { "act": "Détartrage" } ]
+    },
+    {
+      "id": "ACT-39", "text": "Extration 46",
+      "acts": [ { "act": "Extraction simple", "teeth": [46] } ]
+    },
+    {
+      "id": "ACT-40", "text": "L'extraction de la 46",
+      "acts": [ { "act": "Extraction simple", "teeth": [46] } ]
+    },
+    {
+      "id": "ACT-41", "text": "compo 36 mod",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [36], "surfaces": "MOD" } ]
+    },
+    {
+      "id": "ACT-42", "text": "Composite 15 V",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [15], "surfaces": "V" } ]
+    },
+    {
+      "id": "ACT-43", "text": "Bridge de 14 à 16",
+      "acts": [ { "act": "Couronne / bridge (par élément)", "teeth": [14, 15, 16] } ]
+    },
+    {
+      "id": "ACT-44", "text": "Couronne 36",
+      "acts": [ { "act": "Couronne / bridge (par élément)", "teeth": [36] } ]
+    },
+    {
+      "id": "TEETH-01", "text": "Compo 36, 37",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [36, 37] } ]
+    },
+    {
+      "id": "TEETH-02", "text": "36, 37 : compo",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [36, 37] } ]
+    },
+    {
+      "id": "TEETH-03", "text": "Compo 36 carie 37",
+      "why": "a finding on 37 is not a filling on 37",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [36] } ],
+      "notes": ["Compo 36 carie 37"],
+      "unread": ["Compo 36 carie 37"]
+    },
+    {
+      "id": "TEETH-04", "text": "Compo sur la trente-six",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [36] } ]
+    },
+    {
+      "id": "TEETH-05", "text": "Extraction de la quarante-huit",
+      "acts": [ { "act": "Extraction simple", "teeth": [48] } ]
+    },
+    {
+      "id": "TEETH-06", "text": "Compo 19",
+      "why": "19 is no tooth",
+      "acts": [ { "act": "Soin de carie / obturation" } ],
+      "notes": ["Compo 19"]
+    },
+    {
+      "id": "TEETH-07", "text": "Patient de 45 ans, détartrage",
+      "acts": [ { "act": "Détartrage" } ],
+      "notes": ["Patient de 45 ans"]
+    },
+    {
+      "id": "TEETH-08", "text": "Traitement 36",
+      "why": "« traitement » names no act on its own",
+      "notes": ["Traitement 36"],
+      "unread": ["Traitement 36"]
+    },
+    {
+      "id": "DRUG-01", "text": "Doliprane 1g 3 fois par jour pendant 5 jours",
+      "medications": [ { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "1000 mg", "times": "3", "duration": "5", "unit": "jours" } ]
+    },
+    {
+      "id": "DRUG-02", "text": "Amoxicilline 1g matin et soir pendant 7 jours",
+      "medications": [ { "name": "Clamoxyl Comprimé", "catalogue": true, "dosage": "1 g", "times": "2", "duration": "7", "unit": "jours" } ]
+    },
+    {
+      "id": "DRUG-03", "text": "Augmentin sachet 2 fois par jour",
+      "medications": [ { "name": "Augmentin Sachet", "catalogue": true, "dosage": "500 mg/62,5 mg", "times": "2" } ]
+    },
+    {
+      "id": "DRUG-04", "text": "Augmentin 3 fois par jour",
+      "why": "two Augmentin in the catalogue: the doctor picks",
+      "medications": [ { "name": "Augmentin", "dosage": "", "times": "3" } ]
+    },
+    {
+      "id": "DRUG-05", "text": "Dalacine 300 3x/j 7j",
+      "medications": [ { "name": "Dalacine Gélule", "catalogue": true, "dosage": "300 mg", "times": "3", "duration": "7", "unit": "jours" } ]
+    },
+    {
+      "id": "DRUG-06", "text": "Eludril bain de bouche 3 fois par jour pendant 10 jours",
+      "medications": [ { "name": "Eludril Solution pour bain de bouche", "catalogue": true, "dosage": "", "times": "3", "duration": "10", "unit": "jours" } ]
+    },
+    {
+      "id": "DRUG-07", "text": "Flagyl 500 mg 1 cp 3 fois par jour",
+      "medications": [ { "name": "Flagyl Comprimé", "catalogue": true, "dosage": "500 mg", "dose": "1 comprimé", "times": "3" } ]
+    },
+    {
+      "id": "DRUG-08", "text": "Ordonnance : Doliprane 1g si douleur",
+      "medications": [ { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "1000 mg" } ],
+      "notes": ["Doliprane : si douleur"]
+    },
+    {
+      "id": "DRUG-09", "text": "Brufen 400 3 fois par jour après les repas",
+      "medications": [ { "name": "Brufen Comprimé", "catalogue": true, "dosage": "400 mg", "times": "3" } ],
+      "notes": ["Brufen : après les repas"]
+    },
+    {
+      "id": "DRUG-10", "text": "Doliprane 1g, 3 fois par jour",
+      "medications": [ { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "1000 mg", "times": "3" } ]
+    },
+    {
+      "id": "DRUG-11", "text": "Patient sous Kardégic",
+      "why": "a drug the patient takes is history, never a line",
+      "important": ["Patient sous Kardégic"]
+    },
+    {
+      "id": "DRUG-12", "text": "Allergie à la pénicilline",
+      "important": ["Allergie à la pénicilline"]
+    },
+    {
+      "id": "DRUG-13", "text": "Allergie : Augmentin",
+      "important": ["Allergie : Augmentin"]
+    },
+    {
+      "id": "DRUG-14", "text": "Patient sous AVK, INR 2,5",
+      "important": ["Patient sous AVK, INR 2,5"]
+    },
+    {
+      "id": "DRUG-15", "text": "Arrêter Brufen",
+      "notes": ["Arrêter Brufen"]
+    },
+    {
+      "id": "DRUG-16", "text": "Pas de Doliprane",
+      "notes": ["Pas de Doliprane"]
+    },
+    {
+      "id": "DRUG-17", "text": "Irrigation chlorhexidine",
+      "why": "a molecule used at the chair is not prescribed",
+      "notes": ["Irrigation chlorhexidine"]
+    },
+    {
+      "id": "DRUG-18", "text": "Rx : Augmentin 1g 2 fois par jour pendant 6 jours, Doliprane 1g si douleur",
+      "medications": [
+        { "name": "Augmentin Comprimé", "catalogue": true, "dosage": "1 g", "times": "2", "duration": "6", "unit": "jours" },
+        { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "1000 mg" }
+      ],
+      "notes": ["Doliprane : si douleur"]
+    },
+    {
+      "id": "DRUG-19", "text": "Spasfon 2 cp 3 fois par jour",
+      "medications": [ { "name": "Spasfon Comprimé", "catalogue": true, "dosage": "80 mg", "dose": "2 comprimés", "times": "3" } ]
+    },
+    {
+      "id": "DRUG-20", "text": "Paracétamol 1g",
+      "why": "Doliprane 1000 and Efferalgan 1 g both fit: the doctor picks",
+      "medications": [ { "name": "Paracétamol", "dosage": "1g" } ]
+    },
+    {
+      "id": "DRUG-21", "text": "Efferalgan 1g effervescent",
+      "medications": [ { "name": "Efferalgan Comprimé effervescent", "catalogue": true, "dosage": "1 g" } ]
+    },
+    {
+      "id": "DRUG-22", "text": "Doliprane 1000 par voie orale 3 fois par jour",
+      "medications": [ { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "1000 mg", "times": "3", "route": "par voie orale" } ]
+    },
+    {
+      "id": "DRUG-23", "text": "Doliprane 500 mg",
+      "medications": [ { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "500 mg" } ]
+    },
+    {
+      "id": "DRUG-24", "text": "Rovamycine 3 MUI 2 cp 2 fois par jour",
+      "medications": [ { "name": "Rovamycine Comprimé", "catalogue": true, "dosage": "3 MUI", "dose": "2 comprimés", "times": "2" } ]
+    },
+    {
+      "id": "DRUG-25", "text": "Birodogyl 1 cp 3 fois par jour pendant 7 jours",
+      "medications": [ { "name": "Birodogyl Comprimé", "catalogue": true, "dosage": "", "dose": "1 comprimé", "times": "3", "duration": "7", "unit": "jours" } ]
+    },
+    {
+      "id": "DRUG-26", "text": "Dolipran 1g",
+      "why": "a slip of the fingers",
+      "medications": [ { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "1000 mg" } ]
+    },
+    {
+      "id": "DRUG-27", "text": "Allergie à l'amoxicilline",
+      "important": ["Allergie à l'amoxicilline"]
+    },
+    {
+      "id": "EXAM-01", "text": "Examens : NFS, radio panoramique",
+      "examens": ["NFS", "Radio panoramique"]
+    },
+    {
+      "id": "EXAM-02", "text": "Demander une panoramique",
+      "examens": ["Panoramique"]
+    },
+    {
+      "id": "EXAM-03", "text": "Faire un bilan sanguin (NFS, VS, CRP)",
+      "examens": ["Bilan sanguin (NFS, VS, CRP)"]
+    },
+    {
+      "id": "EXAM-04", "text": "Prescrire une radio panoramique et un bilan sanguin",
+      "examens": ["Radio panoramique", "Bilan sanguin"]
+    },
+    {
+      "id": "EXAM-05", "text": "Glycémie à jeun",
+      "examens": ["Glycémie à jeun"]
+    },
+    {
+      "id": "EXAM-06", "text": "Glycémie à 1,1",
+      "why": "a result, not a request",
+      "notes": ["Glycémie à 1,1"]
+    },
+    {
+      "id": "EXAM-07", "text": "Demander une radio rétro-alvéolaire de la 36",
+      "examens": ["Radio rétro-alvéolaire de la 36"]
+    },
+    {
+      "id": "EXAM-08", "text": "Panoramique à faire",
+      "notes": ["Panoramique à faire"]
+    },
+    {
+      "id": "PLAN-01", "text": "Extraction 48, revoir dans 8 jours",
+      "acts": [ { "act": "Extraction simple", "teeth": [48] } ],
+      "notes": ["Revoir dans 8 jours"]
+    },
+    {
+      "id": "PLAN-02", "text": "Couronne 36 à prévoir",
+      "why": "work to come is not work done",
+      "notes": ["Couronne 36 à prévoir"]
+    },
+    {
+      "id": "PLAN-03", "text": "Couronne 36 : à prévoir",
+      "notes": ["Couronne 36 : à prévoir"]
+    },
+    {
+      "id": "PLAN-04", "text": "Contrôle dans 6 mois",
+      "notes": ["Contrôle dans 6 mois"]
+    },
+    {
+      "id": "PLAN-05", "text": "Détartrage. Prochain rdv le 15/12 pour contrôle",
+      "acts": [ { "act": "Détartrage" } ],
+      "notes": ["Prochain rdv le 15/12 pour contrôle"]
+    },
+    {
+      "id": "PLAN-06", "text": "TR 26 non terminé, revoir dans 1 semaine",
+      "acts": [ { "act": "Traitement de canal (dévitalisation)", "teeth": [26], "unfinished": true } ],
+      "notes": ["Revoir dans 1 semaine"]
+    },
+    {
+      "id": "PLAN-07", "text": "TR 26 à continuer revoir dans 1 semaine",
+      "acts": [ { "act": "Traitement de canal (dévitalisation)", "teeth": [26], "unfinished": true } ],
+      "notes": ["TR 26 à continuer revoir dans 1 semaine"]
+    },
+    {
+      "id": "DATE-01", "text": "Contrôle le 15/12",
+      "why": "the next appointment, not today's",
+      "notes": ["Contrôle le 15/12"]
+    },
+    {
+      "id": "DATE-02", "text": "Contrôle le 15 décembre",
+      "notes": ["Contrôle le 15 décembre"]
+    },
+    {
+      "id": "DATE-03", "text": "03/12 : compo 36",
+      "why": "the séance's own date is a heading",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [36] } ]
+    },
+    {
+      "id": "DATE-04", "text": "Le 3 décembre, extraction 46",
+      "acts": [ { "act": "Extraction simple", "teeth": [46] } ]
+    },
+    {
+      "id": "DATE-05", "text": "Extraction 48 le 10/11",
+      "why": "history, not today's work",
+      "notes": ["Extraction 48 le 10/11"]
+    },
+    {
+      "id": "DATE-06", "text": "Douleur depuis le 10/11",
+      "notes": ["Douleur depuis le 10/11"]
+    },
+    {
+      "id": "DATE-07", "text": "Compo 36 le 10/11", "day": "2026-11-10",
+      "why": "a fiche filled in late, for its own day",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [36] } ]
+    },
+    {
+      "id": "DATE-08", "text": "Contrôle en janvier",
+      "notes": ["Contrôle en janvier"]
+    },
+    {
+      "id": "MONEY-01", "text": "Détartrage, payé 50 dt",
+      "acts": [ { "act": "Détartrage" } ],
+      "notes": ["Payé 50 dt"]
+    },
+    {
+      "id": "MONEY-02", "text": "Extraction 46 réglé",
+      "acts": [ { "act": "Extraction simple", "teeth": [46] } ],
+      "notes": ["Réglé"]
+    },
+    {
+      "id": "MONEY-03", "text": "Reste à payer 100 dt",
+      "notes": ["Reste à payer 100 dt"]
+    },
+    {
+      "id": "WARN-01", "text": "Attention : patiente enceinte",
+      "important": ["Attention : patiente enceinte"]
+    },
+    {
+      "id": "WARN-02", "text": "Diabétique, compo 36",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [36] } ],
+      "important": ["Diabétique"]
+    },
+    {
+      "id": "NOTE-01", "text": "Douleur à la mastication sur 36",
+      "notes": ["Douleur à la mastication sur 36"],
+      "unread": ["Douleur à la mastication sur 36"]
+    },
+    {
+      "id": "NOTE-02", "text": "Gencive enflammée",
+      "notes": ["Gencive enflammée"],
+      "unread": ["Gencive enflammée"]
+    },
+    {
+      "id": "FULL-01",
+      "text": "Détartrage complet. 36 compo MOD. Extraction 48 incluse. Rx : Augmentin 1g 2x/j 6 jours, Doliprane 1g si douleur. Revoir dans 8 jours.",
+      "acts": [
+        { "act": "Détartrage" },
+        { "act": "Soin de carie / obturation", "teeth": [36], "surfaces": "MOD" },
+        { "act": "Extraction chirurgicale (sagesse / dent incluse)", "teeth": [48] }
+      ],
+      "medications": [
+        { "name": "Augmentin Comprimé", "catalogue": true, "dosage": "1 g", "times": "2", "duration": "6", "unit": "jours" },
+        { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "1000 mg" }
+      ],
+      "notes": ["Doliprane : si douleur", "Revoir dans 8 jours"]
+    },
+    {
+      "id": "FULL-02",
+      "text": "J'ai fait un détartrage et une obturation sur la 36 en MOD, puis j'ai prescrit Doliprane 1 gramme trois fois par jour pendant cinq jours.",
+      "why": "dictated",
+      "acts": [
+        { "act": "Détartrage" },
+        { "act": "Soin de carie / obturation", "teeth": [36], "surfaces": "MOD" }
+      ],
+      "medications": [ { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "1000 mg", "times": "3", "duration": "5", "unit": "jours" } ]
+    },
+    {
+      "id": "FULL-03",
+      "text": "Extraction de la 46. Prescription : Amoxicilline 1g 2 fois par jour 6 jours et Doliprane 1g 3 fois par jour. Contrôle dans une semaine.",
+      "acts": [ { "act": "Extraction simple", "teeth": [46] } ],
+      "medications": [
+        { "name": "Clamoxyl Comprimé", "catalogue": true, "dosage": "1 g", "times": "2", "duration": "6", "unit": "jours" },
+        { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "1000 mg", "times": "3" }
+      ],
+      "notes": ["Contrôle dans une semaine"]
+    },
+    {
+      "id": "FULL-04",
+      "text": "Actes :\n- détartrage\n- compo 36 MOD\nOrdonnance :\n- Doliprane 1g 3x/j 5j",
+      "acts": [
+        { "act": "Détartrage" },
+        { "act": "Soin de carie / obturation", "teeth": [36], "surfaces": "MOD" }
+      ],
+      "medications": [ { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "1000 mg", "times": "3", "duration": "5", "unit": "jours" } ]
+    },
+    {
+      "id": "FULL-05", "text": "Extraction 46 + Augmentin 1g 2x/j 6j",
+      "acts": [ { "act": "Extraction simple", "teeth": [46] } ],
+      "medications": [ { "name": "Augmentin Comprimé", "catalogue": true, "dosage": "1 g", "times": "2", "duration": "6", "unit": "jours" } ]
+    }
+  ]
+}
