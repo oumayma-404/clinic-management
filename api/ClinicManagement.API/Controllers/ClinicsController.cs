@@ -390,7 +390,13 @@ public class ClinicsController : ApiControllerBase
         [FromBody] PreviewReminderTextRequest request, CancellationToken cancellationToken = default)
     {
         var result = await _mediator.Send(
-            new PreviewReminderTextQuery { Template = request.Template, ClinicName = request.ClinicName }, cancellationToken);
+            new PreviewReminderTextQuery
+            {
+                Template = request.Template,
+                ClinicName = request.ClinicName,
+                ReplyLinkEnabled = request.ReplyLinkEnabled,
+            },
+            cancellationToken);
 
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }

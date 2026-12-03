@@ -68,7 +68,9 @@ public static class PlatformCounterPass
         // exclusion was written to prevent, at far greater magnitude.
         return !userId.StartsWith(AuditActor.ProcessPrefix, StringComparison.Ordinal)
                && !userId.StartsWith(AuditActor.ConsolePrefix, StringComparison.Ordinal)
-               && !userId.StartsWith(AuditActor.RestorePrefix, StringComparison.Ordinal);
+               && !userId.StartsWith(AuditActor.RestorePrefix, StringComparison.Ordinal)
+               // A patient answering the reminder link is not the cabinet at work.
+               && !userId.StartsWith(AuditActor.PatientPrefix, StringComparison.Ordinal);
     }
 
     /// <summary>

@@ -97,6 +97,13 @@ public readonly record struct AuditActor(string UserId, string? Email)
     public const string RestorePrefix = "restore|";
 
     /// <summary>
+    /// The prefix marking a row a <b>patient</b> wrote by answering the reminder SMS link
+    /// (<c>patient-replies</c>): <c>patient|{linkId}</c>. A person, but not one of the cabinet's — so it is neither a
+    /// colleague in the journal nor activity of the cabinet in the vendor's counters.
+    /// </summary>
+    public const string PatientPrefix = "patient|";
+
+    /// <summary>
     /// What a mutation with neither a token nor a declared process name is recorded as. Deliberately a value and
     /// not a null: the row exists either way, and « we do not know » is information, whereas a missing row is
     /// indistinguishable from nothing having happened.
@@ -105,6 +112,9 @@ public readonly record struct AuditActor(string UserId, string? Email)
 
     public static AuditActor Process(string processName) =>
         new($"{ProcessPrefix}{(string.IsNullOrWhiteSpace(processName) ? "unknown" : processName.Trim())}", null);
+
+    /// <summary>A patient answering through reply link <paramref name="linkId"/>. See <see cref="PatientPrefix"/>.</summary>
+    public static AuditActor Patient(Guid linkId) => new($"{PatientPrefix}{linkId}", null);
 
     /// <summary>The vendor's console acting as <paramref name="accountId"/>. See <see cref="ConsolePrefix"/>.</summary>
     public static AuditActor Console(Guid accountId, string? email = null) =>
@@ -125,4 +135,7 @@ public readonly record struct AuditActor(string UserId, string? Email)
 
     /// <summary>True when the vendor's console wrote this row, rather than anyone at the cabinet.</summary>
     public bool IsConsole => UserId.StartsWith(ConsolePrefix, StringComparison.Ordinal);
+
+    /// <summary>True when a patient wrote this row through a reminder reply link.</summary>
+    public bool IsPatient => UserId.StartsWith(PatientPrefix, StringComparison.Ordinal);
 }

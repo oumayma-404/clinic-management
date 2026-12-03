@@ -171,6 +171,13 @@ public class UpdateClinicReminderSettingsCommandHandler
                     settings.SetSmsClinicName(input.SmsClinicName);
                 }
 
+                // Tri-state: only the message editor sends it. Never refused — the editor's preview says when the
+                // wording leaves no room for the link, and the send then goes without it.
+                if (input.ReplyLinkEnabled is { } replyLinkEnabled)
+                {
+                    settings.SetReplyLinkEnabled(replyLinkEnabled);
+                }
+
                 settings.ApplySmtpSettings(
                     input.SmtpHost,
                     input.SmtpPort,

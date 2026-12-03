@@ -114,6 +114,7 @@ public class ReminderSettingsProvider : IReminderSettingsProvider
             LeadTimeHours = ResolveLeadTimeHours(clinic),
             MessageTemplateBody = clinic?.MessageTemplateBody,
             SmsClinicName = clinic?.SmsClinicName,
+            ReplyLinkEnabled = clinic?.ReplyLinkEnabled ?? true,
 
             // Outbound email (SMTP) — same atomic rule. A clinic naming its own SmtpHost must supply its own
             // credentials: offering the install's SMTP username and password to a tenant-chosen host is exactly

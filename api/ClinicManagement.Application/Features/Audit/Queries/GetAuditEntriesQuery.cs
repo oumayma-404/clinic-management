@@ -147,7 +147,8 @@ public class GetAuditEntriesQueryHandler : IRequestHandler<GetAuditEntriesQuery,
                     // People first, then the processes and the console: an admin filtering the journal is looking
                     // for a colleague, and « Tâche automatique » at the top of the list is in the way of that.
                     .OrderBy(a => a.Value.StartsWith(AuditActor.ProcessPrefix, StringComparison.Ordinal)
-                        || a.Value.StartsWith(AuditActor.ConsolePrefix, StringComparison.Ordinal))
+                        || a.Value.StartsWith(AuditActor.ConsolePrefix, StringComparison.Ordinal)
+                        || a.Value.StartsWith(AuditActor.PatientPrefix, StringComparison.Ordinal))
                     .ThenBy(a => a.Label, StringComparer.CurrentCultureIgnoreCase)
                     .ToList(),
                 Page = page.Page,

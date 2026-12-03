@@ -87,7 +87,8 @@ public sealed class DeploymentProfile
         bool runsCutJobs,
         bool protectsKeyRingWithCertificate,
         bool refusesWrites,
-        bool issuesDemoSessions)
+        bool issuesDemoSessions,
+        bool servesPatientReplyLinks)
     {
         Kind = kind;
         UsesLocalAccounts = usesLocalAccounts;
@@ -119,6 +120,7 @@ public sealed class DeploymentProfile
         ProtectsKeyRingWithCertificate = protectsKeyRingWithCertificate;
         RefusesWrites = refusesWrites;
         IssuesDemoSessions = issuesDemoSessions;
+        ServesPatientReplyLinks = servesPatientReplyLinks;
     }
 
     /// <summary>Which topology this install is.</summary>
@@ -369,6 +371,16 @@ public sealed class DeploymentProfile
     public bool IssuesDemoSessions { get; }
 
     /// <summary>
+    /// A reminder SMS carries a link to a page where the patient confirms, announces a delay or asks to cancel
+    /// (<c>patient-replies</c>), and <c>/api/public/replies/*</c> answers it.
+    ///
+    /// <para><b>True only for <see cref="DeploymentKind.HostedMultiTenant"/></b>: the link has to open from a
+    /// patient's phone on the open internet. A LAN server has no public address, a PC de secours does not send the
+    /// reminders (the cloud does), and nothing leaves the demo.</para>
+    /// </summary>
+    public bool ServesPatientReplyLinks { get; }
+
+    /// <summary>
     /// May this topology deliver OS push to <paramref name="platform"/> at all? (spec FR-10, AC-51/AC-52.)
     ///
     /// <para><b>Per-platform, not one boolean</b>, because a deployment with a Firebase project and no Apple key
@@ -500,7 +512,9 @@ public sealed class DeploymentProfile
             // Machine-scoped DPAPI protects the ring on the clinic's own Windows box.
             protectsKeyRingWithCertificate: false,
             refusesWrites: false,
-            issuesDemoSessions: false),
+            issuesDemoSessions: false,
+            // No public address for a patient's phone to reach.
+            servesPatientReplyLinks: false),
 
         DeploymentKind.HostedMultiTenant => new DeploymentProfile(
             kind,
@@ -549,7 +563,9 @@ public sealed class DeploymentProfile
             runsCutJobs: false,
             protectsKeyRingWithCertificate: true,
             refusesWrites: false,
-            issuesDemoSessions: false),
+            issuesDemoSessions: false,
+            // The one topology whose page a patient's phone can open from anywhere.
+            servesPatientReplyLinks: true),
 
         // A cabinet PC built from the LAN server bundle, holding a copy of one cloud clinic (clinic-pc-copy).
         DeploymentKind.ClinicRelay => new DeploymentProfile(
@@ -588,7 +604,9 @@ public sealed class DeploymentProfile
             // A Windows service like the LAN server: DPAPI, no certificate.
             protectsKeyRingWithCertificate: false,
             refusesWrites: false,
-            issuesDemoSessions: false),
+            issuesDemoSessions: false,
+            // The cloud sends the reminders and serves their page.
+            servesPatientReplyLinks: false),
 
         // demo.apexa.tn: the hosted images, a fictional cabinet, anonymous visitors, nothing saved (demo-cabinet).
         DeploymentKind.PublicDemo => new DeploymentProfile(
@@ -629,7 +647,8 @@ public sealed class DeploymentProfile
             runsCutJobs: false,
             protectsKeyRingWithCertificate: true,
             refusesWrites: true,
-            issuesDemoSessions: true),
+            issuesDemoSessions: true,
+            servesPatientReplyLinks: false),
 
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unhandled deployment kind.")
     };

@@ -180,6 +180,8 @@ public static class Extensions
         services.AddScoped<IStaffLeaveRequestRepository, StaffLeaveRequestRepository>();
         services.AddScoped<IStaffLeaveAllowanceRepository, StaffLeaveAllowanceRepository>();
         services.AddScoped<IAttendanceTerminalRepository, AttendanceTerminalRepository>();
+        services.AddScoped<IPatientReplyRepository, PatientReplyRepository>();
+        services.AddScoped<IPatientReplyLinkRepository, PatientReplyLinkRepository>();
         services.AddScoped<IAttendanceEntryRepository, AttendanceEntryRepository>();
         services.AddScoped<IStaffNotificationRepository, StaffNotificationRepository>();
         services.AddScoped<IStaffMessageRepository, StaffMessageRepository>();
@@ -540,6 +542,10 @@ public static class Extensions
         // Where a link in that email has to point. Reads FrontendUrl, the key the Google OAuth redirect already
         // uses, so an emailed link and a redirected browser cannot arrive at different hosts.
         services.AddSingleton<IPublicAppUrlProvider, PublicAppUrlProvider>();
+
+        // patient-replies — the link a reminder SMS carries. Scoped: it saves the link on the dispatcher's own unit of
+        // work, before the send. Its host is that same FrontendUrl, so the link and every e-mailed one agree.
+        services.AddScoped<IReminderReplyLinks, ReminderReplyLinks>();
 
         // WhatsApp Embedded-Signup onboarding (Cloud) — provisions a clinic's own WABA/phone via the Graph API.
         services.AddScoped<IWhatsAppOnboardingService, WhatsAppOnboardingService>();

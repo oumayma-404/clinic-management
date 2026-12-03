@@ -54,6 +54,7 @@ public class NotificationJob
     private readonly IAuditActorProvider _auditActor;
     private readonly ITenantScope _tenantScope;
     private readonly IClinicWriteFence _fence;
+    private readonly IReminderReplyLinks _replyLinks;
     private readonly ILogger<NotificationJob> _logger;
 
     public NotificationJob(
@@ -75,9 +76,11 @@ public class NotificationJob
         IAuditActorProvider auditActor,
         ITenantScope tenantScope,
         IClinicWriteFence fence,
+        IReminderReplyLinks replyLinks,
         ILogger<NotificationJob> logger)
     {
         _fence = fence;
+        _replyLinks = replyLinks;
         _notificationRepository = notificationRepository;
         _patientRepository = patientRepository;
         _appointmentRepository = appointmentRepository;
@@ -524,14 +527,21 @@ public class NotificationJob
         // The text is written NOW, from the live appointment, patient and the cabinet's current wording, and recorded
         // on the row so it says what the patient received. A recall (no appointment) and a legacy row keep the body
         // they were queued with.
+        //
+        // patient-replies — an SMS about a visit may carry its reply link. The row records the text with the code
+        // MASKED (the code is a credential and the log is read by every role), so what leaves is `text`, not Message.
+        var text = notification.Message;
         if (appointment is not null && notification.AppointmentMomentUtc is not null)
         {
-            notification.RecordRenderedMessage(await RenderAsync(appointment, patient, settings));
+            var rendered = await RenderWithReplyLinkAsync(
+                notification, appointment, await ReminderInputAsync(appointment, patient, settings), settings, nowUtc);
+            notification.RecordRenderedMessage(rendered.Recorded);
+            text = rendered.Text;
         }
 
         var outgoing = notification.Type == NotificationType.WhatsApp
-            ? ReminderText.ForWhatsApp(notification.Message)
-            : notification.Message;
+            ? ReminderText.ForWhatsApp(text)
+            : text;
         var result = await sender.SendAsync(phone, outgoing, settings);
         switch (result.Outcome)
         {
@@ -640,8 +650,9 @@ public class NotificationJob
         }
     }
 
-    /// <summary>Renders a reminder from the live appointment — the clinic's name is cached for the tick.</summary>
-    private async Task<string> RenderAsync(Appointment appointment, Patient patient, ResolvedReminderSettings settings)
+    /// <summary>What a reminder is rendered from: the live appointment — the clinic's name is cached for the tick.</summary>
+    private async Task<ReminderTextInput> ReminderInputAsync(
+        Appointment appointment, Patient patient, ResolvedReminderSettings settings)
     {
         if (!_clinicNames.TryGetValue(appointment.ClinicId, out var clinicName))
         {
@@ -649,13 +660,46 @@ public class NotificationJob
             _clinicNames[appointment.ClinicId] = clinicName;
         }
 
-        return ReminderText.Render(new ReminderTextInput(
+        return new ReminderTextInput(
             settings.MessageTemplateBody,
             patient.FirstName,
             patient.LastName,
             appointment.AppointmentDateTime,
             appointment.BookedActNames(),
-            settings.SmsClinicName ?? clinicName)).Text;
+            settings.SmsClinicName ?? clinicName);
+    }
+
+    /// <summary>Any well-formed code: whether the link fits depends on its length alone.</summary>
+    private const string ProbeReplyCode = "00000000";
+
+    /// <summary>
+    /// patient-replies — the reminder, with its reply link when all four hold: an SMS (WhatsApp's template carries one
+    /// variable and no link), a deployment serving the page, the cabinet's switch on, and room for it with the
+    /// cabinet's name whole. Fit is asked FIRST, so no link row is written for an SMS that will not carry it.
+    ///
+    /// <para>⚠️ The link row is saved BEFORE the send (<see cref="IReminderReplyLinks.IssueAsync"/>): a patient tapping
+    /// it the moment the SMS lands must find it. A retry renders again and mints another code — the first one never
+    /// reached anybody, and if it did (a send whose commit failed) both codes answer for the same visit.</para>
+    /// </summary>
+    private async Task<RenderedReminderWithLink> RenderWithReplyLinkAsync(
+        Notification notification,
+        Appointment appointment,
+        ReminderTextInput input,
+        ResolvedReminderSettings settings,
+        DateTime nowUtc)
+    {
+        var host = _replyLinks.LinkHost;
+        if (notification.Type == NotificationType.SMS
+            && settings.ReplyLinkEnabled
+            && host is not null
+            && ReminderText.RenderWithLink(input, host, ProbeReplyCode).LinkIncluded
+            && await _replyLinks.IssueAsync(notification, appointment, nowUtc) is { } code)
+        {
+            return ReminderText.RenderWithLink(input, host, code);
+        }
+
+        var plain = ReminderText.Render(input).Text;
+        return new RenderedReminderWithLink(plain, plain, false);
     }
 
     private readonly Dictionary<Guid, string> _clinicNames = new();

@@ -222,7 +222,7 @@ public class ReminderSmsClinicNameTests
         var settings = new Mock<IClinicReminderSettingsRepository>();
         settings.Setup(r => r.GetByClinicIdAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
 
-        var result = await new PreviewReminderTextQueryHandler(resolver.Object, clinics.Object, settings.Object)
+        var result = await new PreviewReminderTextQueryHandler(resolver.Object, clinics.Object, settings.Object, new Mock<IReminderReplyLinks>().Object)
             .Handle(new PreviewReminderTextQuery { Template = null, ClinicName = draftName }, CancellationToken.None);
         Assert.True(result.IsSuccess, result.Error);
         return result.Value!.Text;
@@ -240,5 +240,123 @@ public class ReminderSmsClinicNameTests
         Assert.EndsWith("chez Ancien nom.", await Preview(null, storedName: "Ancien nom"));
         Assert.EndsWith("chez Cabinet El Menzah.", await Preview(null, storedName: null));
         Assert.EndsWith("chez Cabinet El Menzah.", await Preview("  ", storedName: "Ancien nom"));
+    }
+
+    // ── the reply link (patient-replies) ─────────────────────────────────────────────────────────────────────────
+
+    private static async Task<ReminderPreviewDto> PreviewLink(
+        string? host, bool? draftEnabled, bool storedEnabled = true, string? template = null)
+    {
+        var stored = new ClinicReminderSettings(ClinicId);
+        stored.SetReplyLinkEnabled(storedEnabled);
+        var resolver = new Mock<ICurrentClinicResolver>();
+        resolver.Setup(r => r.GetClinicIdAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Success(ClinicId));
+        var clinics = new Mock<IClinicRepository>();
+        clinics.Setup(r => r.GetByIdAsync(ClinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Clinic(ClinicId, "Cabinet El Menzah"));
+        var settings = new Mock<IClinicReminderSettingsRepository>();
+        settings.Setup(r => r.GetByClinicIdAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        var links = new Mock<IReminderReplyLinks>();
+        links.Setup(l => l.LinkHost).Returns(host);
+
+        var result = await new PreviewReminderTextQueryHandler(resolver.Object, clinics.Object, settings.Object, links.Object)
+            .Handle(new PreviewReminderTextQuery { Template = template, ReplyLinkEnabled = draftEnabled }, CancellationToken.None);
+        Assert.True(result.IsSuccess, result.Error);
+        return result.Value!;
+    }
+
+    [Fact]
+    public async Task The_Preview_Shows_The_Link_As_The_Patient_Gets_It_With_The_Code_Masked()
+    {
+        var preview = await PreviewLink("app.apexa.tn", draftEnabled: null);
+
+        Assert.True(preview.ReplyLinkOffered);
+        Assert.True(preview.ReplyLinkEnabled);
+        Assert.True(preview.ReplyLinkFits);
+        Assert.EndsWith("chez Cabinet El Menzah.\nRépondre : app.apexa.tn/r/" + ReminderText.MaskedCode, preview.Text);
+        Assert.Equal(ReminderText.ReplyLinkSuffixLength("app.apexa.tn"), preview.ReplyLinkLength);
+    }
+
+    [Fact]
+    public async Task A_Deployment_With_No_Reply_Page_Offers_No_Switch()
+    {
+        var preview = await PreviewLink(host: null, draftEnabled: null);
+
+        Assert.False(preview.ReplyLinkOffered);
+        Assert.False(preview.ReplyLinkFits);
+        Assert.Equal(0, preview.ReplyLinkLength);
+        Assert.DoesNotContain(ReminderText.ReplyLinkLead, preview.Text);
+    }
+
+    [Fact]
+    public async Task The_Preview_Follows_The_Switch_Being_Flipped_Else_The_Saved_One()
+    {
+        var flippedOff = await PreviewLink("app.apexa.tn", draftEnabled: false, storedEnabled: true);
+        Assert.False(flippedOff.ReplyLinkEnabled);
+        Assert.True(flippedOff.ReplyLinkOffered);
+        Assert.DoesNotContain(ReminderText.ReplyLinkLead, flippedOff.Text);
+
+        var savedOff = await PreviewLink("app.apexa.tn", draftEnabled: null, storedEnabled: false);
+        Assert.False(savedOff.ReplyLinkEnabled);
+        Assert.DoesNotContain(ReminderText.ReplyLinkLead, savedOff.Text);
+
+        var flippedOn = await PreviewLink("app.apexa.tn", draftEnabled: true, storedEnabled: false);
+        Assert.True(flippedOn.ReplyLinkEnabled);
+        Assert.Contains(ReminderText.ReplyLinkLead, flippedOn.Text);
+    }
+
+    [Fact]
+    public async Task A_Wording_With_No_Room_For_The_Link_Says_So_And_Is_Not_Refused()
+    {
+        // Fits one SMS alone, not with the link: the link gives way, the wording stays allowed.
+        var wording = "{date} " + new string('a', 100) + " {clinic}.";
+
+        var preview = await PreviewLink("app.apexa.tn", draftEnabled: null, template: wording);
+
+        Assert.Null(preview.Refusal);
+        Assert.False(preview.ReplyLinkFits);
+        Assert.DoesNotContain(ReminderText.ReplyLinkLead, preview.Text);
+    }
+
+    [Fact]
+    public async Task A_Save_That_Does_Not_Send_The_Switch_Leaves_It_Alone()
+    {
+        // The channels sheet never sends it: its save must not switch the link back on.
+        var h = new SaveHarness();
+        h.Stored.SetReplyLinkEnabled(false);
+
+        var result = await h.Save(new UpdateReminderSettingsRequest { SmsEnabled = true });
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.False(h.Stored.ReplyLinkEnabled);
+    }
+
+    [Fact]
+    public async Task The_Switch_Is_Saved_Both_Ways()
+    {
+        var h = new SaveHarness();
+
+        var off = await h.Save(new UpdateReminderSettingsRequest { ReplyLinkEnabled = false });
+        Assert.True(off.IsSuccess, off.Error);
+        Assert.False(h.Stored.ReplyLinkEnabled);
+        Assert.False(off.Value!.ReplyLinkEnabled);
+
+        var on = await h.Save(new UpdateReminderSettingsRequest { ReplyLinkEnabled = true });
+        Assert.True(on.IsSuccess, on.Error);
+        Assert.True(h.Stored.ReplyLinkEnabled);
+    }
+
+    [Fact]
+    public async Task A_Wording_Too_Long_For_The_Link_Is_Still_Saved()
+    {
+        var h = new SaveHarness();
+
+        var result = await h.Save(new UpdateReminderSettingsRequest
+        {
+            MessageTemplateBody = "{date} " + new string('a', 100) + " {clinic}.",
+            ReplyLinkEnabled = true,
+        });
+
+        Assert.True(result.IsSuccess, result.Error);
     }
 }

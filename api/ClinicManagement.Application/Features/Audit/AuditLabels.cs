@@ -58,6 +58,7 @@ public static class AuditLabels
         nameof(StaffLeaveAllowanceEntry) => "Droit à congé",
         nameof(AttendanceEntry) => "Pointage",
         nameof(AttendanceTerminal) => "Borne de pointage",
+        nameof(PatientReply) => "Réponse du patient",
         nameof(Clinic) => "Cabinet",
         nameof(ClinicReminderSettings) => "Paramètres de rappel",
         nameof(CnamLetterValue) => "Valeur de la lettre clé",
@@ -119,6 +120,11 @@ public static class AuditLabels
             return string.IsNullOrWhiteSpace(userEmail)
                 ? "Assistance éditeur"
                 : $"Assistance éditeur ({userEmail})";
+        }
+
+        if (userId.StartsWith(AuditActor.PatientPrefix, StringComparison.Ordinal))
+        {
+            return "Patient (lien du rappel SMS)";
         }
 
         if (userId.StartsWith(AuditActor.ProcessPrefix, StringComparison.Ordinal))

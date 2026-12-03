@@ -55,6 +55,12 @@ public sealed record ResolvedReminderSettings
     public string? SmsClinicName { get; init; }
 
     /// <summary>
+    /// The cabinet's « lien de réponse » switch (<c>patient-replies</c>) — on unless it turned it off. Whether a link is
+    /// sent also needs the deployment to serve the page (<c>IReminderReplyLinks.LinkHost</c>).
+    /// </summary>
+    public bool ReplyLinkEnabled { get; init; } = true;
+
+    /// <summary>
     /// Whether the SMS channel has everything it needs to actually send (gateway URL + sender id + API key).
     /// This is the single source of truth for "SMS is sendable" — the SMS sender and the admin effective-status
     /// surface both read it, so they never drift. The <see cref="MemberNotNullWhenAttribute"/> lets the sender
