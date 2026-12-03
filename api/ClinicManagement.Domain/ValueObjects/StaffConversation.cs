@@ -145,7 +145,8 @@ public sealed class StaffConversation : ValueObject
             return false;
         }
 
-        if (Kind != StaffConversationKind.Desk)
+        // patient-replies: a patient's answer rings everyone who reads the thread — the dentist AND the desk.
+        if (Kind != StaffConversationKind.Desk || senderUserId == Entities.StaffMessage.PatientSender)
         {
             return true;
         }
@@ -155,10 +156,16 @@ public sealed class StaffConversation : ValueObject
 
     /// <summary>
     /// FR-6: « Je m'en occupe » is offered on a message the owner sent to their secretariat, to the active secretaries
-    /// of that thread — never to the owner, never on a secretary's own reply.
+    /// of that thread — never to the owner, never on a secretary's own reply. A patient's message: to every active member.
     /// </summary>
     public bool OffersClaim(string senderUserId, string takerUserId, IReadOnlyCollection<StaffChatMember> roster)
     {
+        // patient-replies: whoever calls the patient back takes it — dentist or secretary, any thread.
+        if (senderUserId == Entities.StaffMessage.PatientSender)
+        {
+            return Find(roster, takerUserId) is { IsActive: true } && IsMember(takerUserId, roster);
+        }
+
         if (Kind != StaffConversationKind.Desk || senderUserId != First || takerUserId == First)
         {
             return false;

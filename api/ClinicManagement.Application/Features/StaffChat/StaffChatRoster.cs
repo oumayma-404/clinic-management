@@ -46,7 +46,11 @@ public sealed class StaffChatRoster
     /// <summary>The account's place in the cabinet's order of arrival — its colour in the chat; null for an account that is gone.</summary>
     public int? ToneOf(string userId) => _ranks.TryGetValue(userId, out var rank) ? rank : null;
 
-    public string NameOf(string userId) => Find(userId)?.Name ?? "Ancien compte";
+    public string NameOf(string userId) =>
+        userId == StaffMessage.PatientSender ? PatientSenderName : Find(userId)?.Name ?? "Ancien compte";
+
+    /// <summary>How a message from <see cref="StaffMessage.PatientSender"/> is signed (<c>patient-replies</c>).</summary>
+    public const string PatientSenderName = "Patient";
 
     /// <summary>The caller's account, for reads that need no roster (the quick messages).</summary>
     public static async Task<Result<User>> ResolveCallerAsync(
@@ -77,8 +81,35 @@ public sealed class StaffChatRoster
         }
 
         var caller = resolved.Value!;
-        var accounts = await users.GetByClinicIdAsync(caller.ClinicId, null, null, cancellationToken);
-        var clinicDoctors = (await doctors.GetByClinicIdAsync(caller.ClinicId, cancellationToken)).ToList();
+        var (colleagues, dentists) = await LoadPeopleAsync(caller.ClinicId, users, doctors, cancellationToken);
+
+        var viewer = colleagues.FirstOrDefault(c => c.UserId == caller.Id);
+        if (viewer is null)
+        {
+            return Result<StaffChatRoster>.Failure(StaffChatRefusals.UserNotFound);
+        }
+
+        return Result<StaffChatRoster>.Success(new StaffChatRoster(caller.ClinicId, viewer, colleagues, dentists));
+    }
+
+    /// <summary>
+    /// The cabinet's roster for a write nobody signed in made (<c>patient-replies</c>: a patient answering the SMS link).
+    /// The viewer is the patient sender — not an account, so not a member of any thread.
+    /// </summary>
+    public static async Task<StaffChatRoster> LoadForClinicAsync(
+        Guid clinicId, IUserRepository users, IDoctorRepository doctors, CancellationToken cancellationToken)
+    {
+        var (colleagues, dentists) = await LoadPeopleAsync(clinicId, users, doctors, cancellationToken);
+        var viewer = new StaffChatColleague(
+            StaffMessage.PatientSender, PatientSenderName, IsSecretary: false, IsDentist: false, IsActive: true, DateTime.MinValue);
+        return new StaffChatRoster(clinicId, viewer, colleagues, dentists);
+    }
+
+    private static async Task<(List<StaffChatColleague> Colleagues, List<StaffChatDentist> Dentists)> LoadPeopleAsync(
+        Guid clinicId, IUserRepository users, IDoctorRepository doctors, CancellationToken cancellationToken)
+    {
+        var accounts = await users.GetByClinicIdAsync(clinicId, null, null, cancellationToken);
+        var clinicDoctors = (await doctors.GetByClinicIdAsync(clinicId, cancellationToken)).ToList();
         var dentistUserIds = clinicDoctors
             .Where(d => d.IsActive && !string.IsNullOrEmpty(d.UserId))
             .Select(d => d.UserId!)
@@ -94,17 +125,11 @@ public sealed class StaffChatRoster
                 u.CreatedAt))
             .ToList();
 
-        var viewer = colleagues.FirstOrDefault(c => c.UserId == caller.Id);
-        if (viewer is null)
-        {
-            return Result<StaffChatRoster>.Failure(StaffChatRefusals.UserNotFound);
-        }
-
         var dentists = clinicDoctors
             .Select(d => new StaffChatDentist(d.Id, DentistName(d.FullName), d.UserId, d.IsActive))
             .ToList();
 
-        return Result<StaffChatRoster>.Success(new StaffChatRoster(caller.ClinicId, viewer, colleagues, dentists));
+        return (colleagues, dentists);
     }
 
     /// <summary>« Dr Salma Ben Youssef », once — a name already starting with « Dr » is kept as it is.</summary>

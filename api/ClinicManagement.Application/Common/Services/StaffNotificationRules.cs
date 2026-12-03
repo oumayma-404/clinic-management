@@ -72,6 +72,8 @@ public static class StaffNotificationRules
         NotificationCategory.RelayAttention => false,
         // « La patiente est arrivée » is time-critical to the person it rings, and the push waits to see it unread first.
         NotificationCategory.StaffChatMessage => true,
+        // « Le patient sera en retard » / « demande d'annulation » is about a visit within hours: the whole point is the ring.
+        NotificationCategory.PatientReply => true,
         // A congé request or answer waits for the next opening of the app; the decision also goes by e-mail.
         NotificationCategory.StaffLeaveRequested => false,
         NotificationCategory.StaffLeaveApproved => false,
@@ -110,6 +112,8 @@ public static class StaffNotificationRules
         NotificationCategory.PostVisitReview => "Compte rendu de visite",
         // No feed row to match: the message's own text is free text and never leaves the app (AC-47).
         NotificationCategory.StaffChatMessage => "Nouveau message",
+        // A fixed phrase: no name and no reason reach a lock screen.
+        NotificationCategory.PatientReply => "Réponse d'un patient",
         NotificationCategory.AttendanceDepartureMissing => Features.Team.AttendanceLockRules.ReminderTitle,
         NotificationCategory.AttendanceSchemaToCreate => Features.Team.AttendanceNotices.SchemaToCreateTitle,
         _ => throw new ArgumentOutOfRangeException(

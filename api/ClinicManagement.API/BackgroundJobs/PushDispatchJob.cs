@@ -179,7 +179,7 @@ public class PushDispatchJob
 
         // staff-chat Part 7: the push waited its grace period so a message read on another screen is not pushed too.
         string? conversation = null;
-        if (delivery.Category == NotificationCategory.StaffChatMessage)
+        if (StaffChatPushQueue.IsChatCategory(delivery.Category))
         {
             var chat = delivery.StaffMessageId is Guid messageId ? await _staffMessages.GetByIdAsync(messageId) : null;
             if (chat == null)

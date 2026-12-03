@@ -50,6 +50,9 @@ export const RealtimeResource = {
   // Features/Cameras/Commands (features/camera-photo-import): a camera paired, renamed or moved to another doctor
   // on one PC reaches the « Appareils photo » card and the import screen open on another.
   Cameras: "cameras",
+  // Features/PatientReplies/Commands (features/patient-replies): a patient answered the reminder link, or the desk
+  // pressed « Garder le rendez-vous » — the agenda's badges and the « Rappels » column refetch.
+  PatientReplies: "patientreplies",
 } as const
 
 export type RealtimeResourceKey = (typeof RealtimeResource)[keyof typeof RealtimeResource]

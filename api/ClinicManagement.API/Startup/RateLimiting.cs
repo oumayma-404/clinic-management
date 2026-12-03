@@ -119,6 +119,12 @@ public static class RateLimiting
     /// </summary>
     public const string PointagePolicy = "pointage-punch";
 
+    /// <summary>
+    /// The patient's reply page (<c>patient-replies</c>): anonymous, so bounded per address. Generous on purpose —
+    /// mobile carriers put many phones behind one address — and the code's 47 bits make guessing pointless anyway.
+    /// </summary>
+    public const string PatientReplyPolicy = "patient-reply";
+
     // The tight window, now per submitted ACCOUNT (US-6). 30 attempts in five minutes is far more than a person
     // mistyping their own password and far less than a guessing run.
     private const int DefaultAuthPermitLimit = 30;
@@ -158,6 +164,8 @@ public static class RateLimiting
     private const int DefaultCspReportWindowSeconds = 60;
     private const int DefaultPointagePermitLimit = 30;
     private const int DefaultPointageWindowSeconds = 60;
+    private const int DefaultPatientReplyPermitLimit = 60;
+    private const int DefaultPatientReplyWindowSeconds = 60;
 
     /// <summary>The demo's PDFs, per visit (<c>demo-cabinet</c> AC-5.6); no limiter on any other deployment.</summary>
     public const string DemoPdfPolicy = "demo-pdf";
@@ -242,6 +250,11 @@ public static class RateLimiting
             configuration, "RateLimiting:Pointage:PermitLimit", DefaultPointagePermitLimit);
         var pointageWindow = TimeSpan.FromSeconds(
             Read(configuration, "RateLimiting:Pointage:WindowSeconds", DefaultPointageWindowSeconds));
+
+        var patientReplyPermitLimit = Read(
+            configuration, "RateLimiting:PatientReply:PermitLimit", DefaultPatientReplyPermitLimit);
+        var patientReplyWindow = TimeSpan.FromSeconds(
+            Read(configuration, "RateLimiting:PatientReply:WindowSeconds", DefaultPatientReplyWindowSeconds));
 
         var outboundEmailPermitLimit = Read(
             configuration, "RateLimiting:OutboundEmail:PermitLimit", DefaultOutboundEmailPermitLimit);
@@ -412,6 +425,17 @@ public static class RateLimiting
                     {
                         PermitLimit = pointagePermitLimit,
                         Window = pointageWindow,
+                        SegmentsPerWindow = SegmentsPerWindow,
+                        QueueLimit = 0
+                    }));
+
+            options.AddPolicy(PatientReplyPolicy, httpContext =>
+                RateLimitPartition.GetSlidingWindowLimiter(
+                    $"patient-reply:{ClientIp.Resolve(httpContext, trustedProxies)}",
+                    _ => new SlidingWindowRateLimiterOptions
+                    {
+                        PermitLimit = patientReplyPermitLimit,
+                        Window = patientReplyWindow,
                         SegmentsPerWindow = SegmentsPerWindow,
                         QueueLimit = 0
                     }));

@@ -482,7 +482,9 @@ public class PushFanOutTests
                 // pointage-obligatoire AC-6: read after she has left the desk, so the phone is the point.
                 NotificationCategory.AttendanceDepartureMissing,
                 // A borne went live and she has no schéma: she may not open the app before she needs it.
-                NotificationCategory.AttendanceSchemaToCreate
+                NotificationCategory.AttendanceSchemaToCreate,
+                // patient-replies: a late or cancel answer is about a visit within hours — the ring is the feature.
+                NotificationCategory.PatientReply
             },
             pushing);
     }

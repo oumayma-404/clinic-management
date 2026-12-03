@@ -238,5 +238,12 @@ public enum NotificationCategory
     /// One row per cabinet; crossing 95 % replaces the 80 % row with a NEW one so it badges the bell again, and the row
     /// goes once usage falls back under 75 % — which is what re-arms the alert.
     /// </summary>
-    StorageNearlyFull = 30
+    StorageNearlyFull = 30,
+
+    /// <summary>
+    /// A patient answered the reminder SMS « en retard » or « J'annule » (<c>patient-replies</c>). Never a bell row: it is
+    /// a staff-chat message from <see cref="Entities.StaffMessage.PatientSender"/>, pushed under this category so the
+    /// lock screen reads « Réponse d'un patient » instead of « Nouveau message ».
+    /// </summary>
+    PatientReply = 31
 }
