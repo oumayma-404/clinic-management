@@ -93,6 +93,10 @@ states are decided in the browser from what the server sends.
 the server.
 `CARRY-01` `CARRY-02`
 
+**9 · « Remplir la fiche »: the server reads, the client places.** The reading saves nothing; which card takes
+the teeth, which price stays and what « Annuler » restores are decided in `apply-fiche-reading.ts` alone.
+`FICHE-45` `FICHE-46` `FICHE-47` `FICHE-48` `FICHE-49` `FICHE-50` `FICHE-51`
+
 <!-- LAYER:BROWSER:END -->
 
 ⚠️ **The markers are load-bearing** — `check-coverage.mjs` reads the block between them, so a row moved outside
@@ -362,6 +366,22 @@ Route `/patients/<id>?addRecord=1&appointmentId=<id>`.
 | FICHE-42 | 0 | the same act with **no** pontique marked | Save | Charts **exactly as before** the feature | what makes it safe against every existing row |
 | FICHE-43 | 0 | a **cantilever** (pontique past the last abutment) and a **pier** (crowned mid-span) | Mark them | Correct in both — roles are **never** inferred from position | 12·11·21 sorts to 11·12·21, so « the middle one » is the wrong tooth |
 | FICHE-44 | 1 | FICHE-40 | Reopen the fiche | The pontique marks are restored | `ponticToothNumbers` round-trips |
+
+## 5d — « Remplir la fiche » (la séance écrite ou dictée)
+
+The server reads the text (`POST …/dental-records/read-text`); `apply-fiche-reading.ts` puts it on the open
+fiche. ⚠️ A test takes the server's reading as its oracle and never names a catalogue act: the reader matches
+whatever the clinic's catalogue holds.
+
+| Id | T | Pre | Do | Expect | Defends |
+|---|---|---|---|---|---|
+| FICHE-45 | 0 | a new fiche, no RDV | Type « Détartrage, compo 36 MOD, Augmentin 1g 2 fois par jour pendant 6 jours » → « Remplir la fiche » | One card per act the server read, the obturation on **36** with faces **M · O · D**; « Prescription » opens on the Augmentin line; **nothing is saved yet** | the reading goes through the fiche's own reducer, so every fiche rule applies |
+| FICHE-46 | 0 | FICHE-45 | « Enregistrer la séance » → re-read | The saved fiche holds both acts, 36 + MOD on the obturation, and its ordonnance names Augmentin | the filled fiche is sent like a hand-made one |
+| FICHE-47 | 0 | a booking with the obturation at an **agreed** price | Open its fiche → fill « compo 36 » → save | **One** obturation — the booked card took 36 — at the **agreed** price | a second card bills twice; the fill never re-prices a booked act |
+| FICHE-48 | 1 | FICHE-45 | « Annuler » in the box | The fiche is back as it was: no act named, no note, no prescription line; the text is back in the box | `undo` restores every part the fill moved — and it is pressable over the open fiche, which a toast is not |
+| FICHE-49 | 1 | a new fiche | Fill « patient anxieux, revoir dans 2 semaines » | No act; the words are in « Notes de séance », verbatim | nothing the doctor wrote is lost, and a plan is never an act |
+| FICHE-50 | 0 | a booking on step 1 of a devis act (FICHE-20) | Fill « <the act's own name> 16 MO » → save | Still **one** card, still « Inclus dans le traitement » with no price field; the saved act carries the faces at **0** | the fill must not add a priced second card for an act the treatment prices |
+| FICHE-51 | 1 | a fill | Type a word in a note of « Notes de séance » | « Annuler » is no longer offered; the typed word stays | an undo offered after a hand edit would revert that edit too |
 
 ---
 

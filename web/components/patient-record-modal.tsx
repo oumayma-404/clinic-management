@@ -71,6 +71,9 @@ import {
   actTotal, actsFromCarried, carriedActs, hasInvalidPrice, isActNamed, isActTouched, useSessionActs,
   type BookedActPrefill, type PlanItemPrefill, type SessionAct,
 } from "@/components/record/use-session-acts"
+import { FicheQuickEntry } from "@/components/record/fiche-quick-entry"
+import { applyFicheReading, type BookedActEntry } from "@/components/record/apply-fiche-reading"
+import type { FicheReadingDto } from "@/lib/api/fiche-reading"
 import { useCarriedDraft } from "@/lib/hooks/use-carried-draft"
 import {
   CHEQUE_METHOD,
@@ -1555,6 +1558,20 @@ export function PatientRecordModal({
     planItems.some((p) => p.itemId === row.treatmentPlanItemId && p.planId === billedPlanItem.planId)
 
   /**
+   * A booked act put back on the pile — the « Aussi prévu » chip and « Remplir la fiche » both go through here.
+   * A row of the LINKED devis goes back as the open prefill builds it — carried, at the devis' 0 — never as a new
+   * act, which would be marked « Ajouté au traitement » and quoted twice. Unlinked, it is an ordinary act.
+   */
+  const putBookedActBack = ({ row, procedure }: BookedActEntry) =>
+    rowOfLinkedDevis(row)
+      ? restoreBookedAct({ row, procedure })
+      : dispatch({
+          type: "addFromProcedure",
+          procedure,
+          agreedCost: row.agreedCost ?? null,
+        })
+
+  /**
    * « Remettre « Couronne » » — on a reopened fiche the act as it was SAVED (a reopen has no appointment, so
    * rebuilding it from the devis line lost its état, faces, note, bridge roles and teeth); else the booked row when
    * it IS the devis act (another act there would leave the notice standing); else the devis act itself.
@@ -2423,6 +2440,29 @@ export function PatientRecordModal({
     return bookedActs.filter((entry) => !used.has(entry.procedure.id))
   }, [bookedActs, acts])
 
+  /** « Remplir la fiche »: the reading onto the fiche as it is now. The booked acts are the chip row's own offer. */
+  const applyReading = (reading: FicheReadingDto) =>
+    applyFicheReading(reading, {
+      acts,
+      focusKey,
+      procedureTypes,
+      bookedActs: record ? [] : otherBookedActs,
+      dispatch,
+      putBookedActBack,
+      notes,
+      importantNotes,
+      prescriptionLines,
+      notesOpen,
+      prescriptionOpen,
+      armedPrescriptionIndex,
+      setNotes,
+      setImportantNotes,
+      setPrescriptionLines,
+      setNotesOpen,
+      setPrescriptionOpen,
+      setArmedPrescriptionIndex,
+    })
+
   return (
     <>
     {/* Only the ROOT and « Annuler » route through the guard — the save path calls the raw prop, so a saved
@@ -2516,6 +2556,17 @@ export function PatientRecordModal({
             `patientFlagLabel`, and the allergy line used `red-700` + a hand-maintained `dark:` twin rather than the
             `text-destructive` token. */}
         {patient && <PatientAlertPanel patient={patient} />}
+
+        {/* « Remplir la fiche » — above the acts it fills. */}
+        {patientId && (
+          <FicheQuickEntry
+            patientId={patientId}
+            day={interventionDate}
+            disabled={loading}
+            loadedFrom={stored ?? null}
+            onApply={applyReading}
+          />
+        )}
 
         {/*
           THE TREATMENT BAND — which treatment this fiche carries out, and which of its séances it records. It
@@ -2669,18 +2720,7 @@ export function PatientRecordModal({
                   size="sm"
                   className="h-7 gap-1 text-xs"
                   disabled={loading}
-                  onClick={() =>
-                    // A row of the LINKED devis goes back as the open prefill builds it — carried, at the devis'
-                    // 0 — never as a new act, which would be marked « Ajouté au traitement » and quoted twice.
-                    // Unlinked (« Sans traitement »), it is an ordinary act of the séance, as before.
-                    rowOfLinkedDevis(row)
-                      ? restoreBookedAct({ row, procedure })
-                      : dispatch({
-                          type: "addFromProcedure",
-                          procedure,
-                          agreedCost: row.agreedCost ?? null,
-                        })
-                  }
+                  onClick={() => putBookedActBack({ row, procedure })}
                 >
                   <Plus className="h-3 w-3" />
                   {procedure.name}

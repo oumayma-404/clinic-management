@@ -1,7 +1,8 @@
 # Blueprint: « Remplir la fiche » from typed or dictated text (option C: reader + AI)
 
-Status: **Part 1 server half built** (2026-12-03, local branch, not pushed): reader, corpus of 114 sentences,
-endpoint, tests. Web half next. Options page: https://claude.ai/artifact/5DjyjwvRpV8td5aBF1ZHYh
+Status: **Part 1 built** (2026-12-03, local branch, not pushed): reader, corpus of 114 sentences, endpoint,
+tests, and the « Remplir la fiche » box in the fiche. Parts 2–3 next. Options page:
+https://claude.ai/artifact/5DjyjwvRpV8td5aBF1ZHYh
 
 ## Summary
 
@@ -134,21 +135,34 @@ key that `clinic-hub.ts` must declare (`RealtimeResourceResolverTests`), and que
 | `web/components/record/apply-fiche-reading.ts` (new) | **The one owner** of how a reading enters the fiche (rules below). Returns the snapshot used by « Annuler ». |
 | `web/components/patient-record-modal.tsx` | Mount `<FicheQuickEntry>` at the top of the body, above the acts. Pass the booked acts, `dispatch` and the note / prescription setters. |
 
-**Rules in `applyFicheReading`**, all through the reducer so every fiche rule keeps applying:
+**Rules in `applyFicheReading`** (as built), all through the reducer so every fiche rule keeps applying:
 
-- **An act already on the fiche** (same `procedureTypeId`, no teeth yet, typically booked on the RDV) gets the
-  teeth: `focusAct` then `selectMany`. It is **not** added twice, which would bill twice.
-- **Otherwise** `addFromProcedure` with `agreedCost`: the booked act's agreed price if this procedure is booked
-  and not yet on a card, else `null`. N14 requires the key on every dispatch. Then `selectMany` on the focused
-  card, then `patchAct` for faces, `isUnfinished`, `ponticTeeth` + `bridgeRolesAnswered`.
+- **Read acts are grouped first**: two mentions of one act that share a tooth, or where either names none, are
+  one act. Merged until stable, so each group either fills a card that existed before the fill or creates
+  exactly one (the reducer assigns the keys, so a card made earlier in the same fill cannot be found again).
+- **An act already on the fiche** (same `procedureTypeId`: a card sharing a tooth, else one with no teeth yet,
+  typically booked on the RDV) gets the details: `focusAct`, then **`addReadDetails`**, a new additive action
+  (teeth through `withTeeth`, faces, « non terminé », pontiques on a bridge only). It is **not** added twice,
+  which would bill twice.
+- **Else a booked act the doctor removed** comes back through the « Aussi prévu » chip's own path
+  (`putBookedActBack`: its agreed price, or the devis act); **else** `addFromProcedure` with `agreedCost: null`
+  (N14). Both focus the card they fill, so `addReadDetails` lands on it.
+- An act the catalogue no longer offers: its words go to the notes.
 - ⚠️ Never `patchAct` with `toothNumbers`: it skips `withTeeth` (per-tooth pricing, pontic trimming).
 - **Médicaments**: append as `PrescriptionLine` (`kind: "medicament"`, `medicationId`, `dci`, `name = brand + form`,
   `dosage = strength`), skipping a `medicationId` already present. **Examens**: append as `kind: "examen"`.
   Open the section.
 - **Notes / important notes**: append, dropping empty entries (the dictation branch's `setNotes` shape). Open
   the section.
-- **« Annuler »**: snapshot acts, notes, important notes and prescription lines before applying. A sonner toast
-  « Fiche remplie » with « Annuler » restores them through `restoreActs` + the setters.
+- **« Annuler »**: snapshot acts, focus, notes, important notes, prescription lines and which sections were open
+  before applying; « Annuler » restores them through `restoreActs` + the setters. Only the last fill can be undone
+  (an older snapshot predates the fills after it).
+  ⚠️ **A line in the box, not a toast** (changed while building): over the open fiche a toast cannot be pressed —
+  Radix sets `pointer-events: none` on the body, the press lands on the overlay, and the overlay is outside the
+  fiche. Making toasts pressable over every dialog was the alternative and was refused: on a coarse pointer the
+  toasts sit bottom-centre, over the sheets' sticky « Enregistrer », which they then block for their lifetime.
+  The line is withdrawn at the first press, key or typing outside the box, and when the fiche's server copy
+  changes, because its snapshot would otherwise revert that work too.
 - A devis-carried act (`billedOnPlan`) keeps its 0, and `markAddToPlan` applies as it does to a hand-picked act,
   because both go through the same actions.
 

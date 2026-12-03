@@ -13,6 +13,7 @@ import { ActCatalogPicker } from "@/components/record/act-catalog-picker"
 import { ActDetailFields } from "@/components/record/act-detail-fields"
 import {
   actTotal,
+  canBeMarkedUnfinished,
   hasInvalidPrice,
   isActNamed,
   BRIDGE_ROLE_LABEL,
@@ -573,7 +574,7 @@ export function ActCard({
                   tick would be INERT. « Suites à planifier » excludes an act on a live devis through
                   `ContinuationTracking`, and this act is about to be on one — so the box would record a
                   statement nothing reads, on a card that also says the devis now owns the work. */}
-              {!act.billedOnPlan && !act.addToPlan && (
+              {canBeMarkedUnfinished(act) && (
               <label
                 htmlFor={`${act.key}-unfinished`}
                 className={cn(
