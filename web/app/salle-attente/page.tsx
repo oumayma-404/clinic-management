@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Stat, StatStrip } from "@/components/ui/stat-strip"
 import type { WaitingRoomVisitDto } from "@/lib/api/types"
 import { waitingRoomApi } from "@/lib/api/waiting-room"
+import { usePatientReplies } from "@/lib/hooks/use-patient-replies"
 import { runBoardAction, useWaitingRoom } from "@/lib/hooks/use-waiting-room"
 import { availableDentists, formatWait, needsDentistToSeat, notHereSentence, type BoardLane } from "@/lib/waiting-room"
 
@@ -35,6 +36,13 @@ export default function SalleAttentePage() {
   // « Quel praticien ? » (C7) and « Changer de praticien » (C10): the visit waiting for an answer.
   const [pick, setPick] = useState<(DentistPick & { visit: WaitingRoomVisitDto }) | null>(null)
   const dentistChoices = useMemo(() => (board ? availableDentists(board) : []), [board])
+  // Today's answers to the reminder (`patient-replies`). Keyed on the day, so the ticking clock re-reads nothing.
+  const dayStartMs = new Date(nowMs).setHours(0, 0, 0, 0)
+  const replyDay = useMemo(() => {
+    const from = new Date(dayStartMs)
+    return { from, to: new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1) }
+  }, [dayStartMs])
+  const { replies } = usePatientReplies(replyDay.from, replyDay.to, board !== null)
 
   const lanes = useMemo(
     () =>
@@ -188,7 +196,7 @@ export default function SalleAttentePage() {
               />
             )}
 
-            <ArrivalSearch board={board} reload={reload} />
+            <ArrivalSearch board={board} reload={reload} replies={replies} />
 
             <WaitingRoomBoard
               visits={lanes}
@@ -198,6 +206,7 @@ export default function SalleAttentePage() {
               availableDentists={dentistChoices}
               onMove={onMove}
               onExtra={(visit, action) => void onExtra(visit, action)}
+              replies={replies}
             />
           </div>
         )}

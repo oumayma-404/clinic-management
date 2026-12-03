@@ -27,6 +27,7 @@ import {
   savedClinicName,
   savedLeadTimes,
   savedMessage,
+  savedReplyLink,
   savedSmsEnabled,
 } from "./reminder-message"
 
@@ -58,6 +59,7 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
   const [leadTimes, setLeadTimes] = useState<number[]>([])
   const [message, setMessage] = useState("")
   const [clinicName, setClinicName] = useState("")
+  const [replyLink, setReplyLink] = useState(true)
   const [preview, setPreview] = useState<ReminderPreviewDto | null>(null)
   const [previewFailed, setPreviewFailed] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -71,6 +73,7 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
     setLeadTimes(savedLeadTimes(dto))
     setMessage(savedMessage(dto))
     setClinicName(savedClinicName(dto))
+    setReplyLink(savedReplyLink(dto))
   }
 
   // A fresh read per opening — never the page's copy, which is as old as its last refetch — and the version the
@@ -102,6 +105,7 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
     (enabled !== savedSmsEnabled(base) ||
       message !== savedMessage(base) ||
       clinicName.trim() !== savedClinicName(base) ||
+      replyLink !== savedReplyLink(base) ||
       leadTimes.join(",") !== savedLeadTimes(base).join(","))
   const guard = useDirtyGuard(open, onOpenChange, changed)
 
@@ -112,7 +116,7 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
     const handle = window.setTimeout(async () => {
       try {
         // `""` asks for the cabinet's own name — what an emptied field saves as.
-        const result = await reminderSettingsApi.preview(message, clinicName.trim())
+        const result = await reminderSettingsApi.preview(message, clinicName.trim(), replyLink)
         if (!cancelled) {
           setPreview(result)
           setPreviewFailed(false)
@@ -125,7 +129,7 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [message, clinicName, open, base])
+  }, [message, clinicName, replyLink, open, base])
 
   const toggleLeadTime = (hours: number) =>
     setLeadTimes((current) =>
@@ -166,6 +170,8 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
         messageTemplateBody: wording === base.defaultMessageTemplate ? null : wording || null,
         // The cabinet's own name is saved as « nothing » ("" clears), so a later rename of the cabinet reaches it.
         smsClinicName: name === "" || name === (base.clinicName ?? "") ? "" : name,
+        // Sent only where the deployment offers the link, so a save elsewhere cannot flip a switch it never showed.
+        ...(preview?.replyLinkOffered ? { replyLinkEnabled: replyLink } : {}),
       })
       onSaved(updated)
       toast.success(enabled ? "Message de rappel enregistré" : "Rappels SMS désactivés")
@@ -355,6 +361,30 @@ export function ReminderMessageSheet({ open, onOpenChange, onSaved }: ReminderMe
                     </p>
                   </div>
                 </div>
+
+                {/* `patient-replies`: the link to confirm, announce a retard or ask to cancel. The phone below shows
+                    its line, so the switch needs no sentence of its own. */}
+                {preview?.replyLinkOffered && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-4">
+                      <Label htmlFor="sms-reminder-reply-link" className="text-sm font-medium leading-snug">
+                        Lien pour répondre : confirmer, retard, annuler
+                      </Label>
+                      <Switch
+                        id="sms-reminder-reply-link"
+                        checked={replyLink}
+                        onCheckedChange={setReplyLink}
+                        disabled={saving}
+                        className="coarse:scale-125"
+                      />
+                    </div>
+                    {replyLink && !preview.replyLinkFits && (
+                      <p className="text-xs text-warning-ink">
+                        Avec un nom ou un acte long, le SMS partira sans le lien.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Drawn as a phone screen: the one thing checked here is « does it read right on a phone ». */}
                 <div className="space-y-2.5">

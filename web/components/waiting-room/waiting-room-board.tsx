@@ -26,7 +26,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import type { PatientReplySummaryDto } from "@/lib/api/patient-replies"
 import type { WaitingRoomDentistDto, WaitingRoomVisitDto } from "@/lib/api/types"
+import { replyBadge, replyBadgeWords, type ReplyTone } from "@/lib/patient-replies"
 import { cn } from "@/lib/utils"
 import {
   BOARD_LANES,
@@ -72,6 +74,16 @@ interface WaitingRoomBoardProps {
   availableDentists: WaitingRoomDentistDto[]
   onMove: (visit: WaitingRoomVisitDto, target: MoveTarget) => void
   onExtra: (visit: WaitingRoomVisitDto, action: BoardExtra) => void
+  /** What patients answered from the reminder's link (`patient-replies`); null until read or on a failed read. */
+  replies?: Map<string, PatientReplySummaryDto> | null
+}
+
+/** The board's own tag tones, one per answer. */
+const REPLY_TAG_TONE: Record<ReplyTone, "ok" | "warn" | "bad" | "info"> = {
+  confirmed: "ok",
+  late: "warn",
+  cancel: "bad",
+  kept: "info",
 }
 
 const LANE_DOT: Record<BoardLane, string> = {
@@ -96,6 +108,7 @@ export function WaitingRoomBoard({
   availableDentists,
   onMove,
   onExtra,
+  replies,
 }: WaitingRoomBoardProps) {
   const drag = useBoardDrag(onMove)
 
@@ -140,6 +153,7 @@ export function WaitingRoomBoard({
                     onPointerDown={(event) => drag.onPointerDown(event, visit)}
                     onMove={onMove}
                     onExtra={onExtra}
+                    replies={replies}
                   />
                 ))
               )}
@@ -175,6 +189,7 @@ interface VisitCardProps {
   onPointerDown: (event: React.PointerEvent<HTMLElement>) => void
   onMove: (visit: WaitingRoomVisitDto, target: MoveTarget) => void
   onExtra: (visit: WaitingRoomVisitDto, action: BoardExtra) => void
+  replies?: Map<string, PatientReplySummaryDto> | null
 }
 
 function VisitCard({
@@ -188,6 +203,7 @@ function VisitCard({
   onPointerDown,
   onMove,
   onExtra,
+  replies,
 }: VisitCardProps) {
   const lane = boardLaneOf(visit)
   const left = visit.lane === "Left"
@@ -204,6 +220,8 @@ function VisitCard({
 
   if (lane === "Upcoming") {
     const lateBy = minutesBetween(visit.appointmentDateTime, nowMs)
+    // Only while he has not arrived: once here, an announced retard or a « Confirmé » changes nothing at the desk.
+    const reply = replyBadge(replies?.get(visit.appointmentId), visit.status)
     lead = <Initials name={name} />
     meta = (
       <>
@@ -212,6 +230,7 @@ function VisitCard({
           {boardTime(visit.appointmentDateTime)}
         </span>
         {lateBy >= 5 && <Tag tone="warn">en retard de {formatWait(lateBy)}</Tag>}
+        {reply && <Tag tone={REPLY_TAG_TONE[reply.tone]}>{replyBadgeWords(reply)}</Tag>}
         {visit.acts && <span className="truncate">{visit.acts}</span>}
       </>
     )

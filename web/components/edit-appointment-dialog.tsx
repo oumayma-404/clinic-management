@@ -98,6 +98,7 @@ import Link from "next/link"
 import { MANUALLY_SETTABLE_STATUSES, admitsLateArrival, appointmentStatusLabel } from "@/components/appointment-labels"
 import { LateArrivalChips } from "@/components/appointment-late-arrival-chips"
 import { ArrivalButton, useArrivalAction } from "@/components/staff-chat/arrival-action"
+import { PatientReplyPanel } from "@/components/visits/patient-reply-panel"
 
 /**
  * Sentinel for "no practitioner" in the Radix Select, which cannot hold an empty-string value. Mapped to `""`
@@ -261,6 +262,8 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
   const conflict = useConflict()
   const { error, setError, clearMessage: clearBanner, reset: resetConflict } = conflict
   const [showCancelDialog, setShowCancelDialog] = useState(false)
+  // « Libérer le créneau » (`patient-replies`): the motif the patient gave, sent with the ordinary cancel.
+  const [releaseMotif, setReleaseMotif] = useState<string | null>(null)
   const arrival = useArrivalAction(appointment, open, () => {})
   /**
    * « Supprimer (créé par erreur) » — deliberately NOT a second door to « Annulé ». A séance nobody ever booked
@@ -1109,6 +1112,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
       await appointmentsApi.update(appointment.id, {
         status: "cancelled",
         version: versionToSend(appointment),
+        ...(releaseMotif ? { cancellationReason: releaseMotif } : {}),
       })
 
       setShowCancelDialog(false)
@@ -1121,6 +1125,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
       setShowCancelDialog(false)
     } finally {
       setLoading(false)
+      setReleaseMotif(null)
     }
   }
 
@@ -1258,6 +1263,21 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
                 only the `data-slot` makes the scroller VISIBLE to the primitive, which otherwise keeps its own
                 `md:overflow-y-auto` armed on top of it. `check:responsive`'s `dialog-owns-one-scroller` holds it. */}
             <DialogBody className="space-y-4 px-6 pb-4">
+
+            {source?.patientId && (
+              <PatientReplyPanel
+                appointmentId={source.id}
+                appointmentStart={source.appointmentDateTime}
+                appointmentStatus={source.status}
+                patientId={source.patientId}
+                open={open}
+                disabled={loading}
+                onRelease={(motif) => {
+                  setReleaseMotif(motif)
+                  setShowCancelDialog(true)
+                }}
+              />
+            )}
 
             {/*
               Statut — FIRST, and one tap per option rather than a Select buried below the acts picker.
@@ -1691,7 +1711,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" side="top" className="w-56">
-                  <DropdownMenuItem disabled={status === "cancelled"} onSelect={() => setShowCancelDialog(true)}>
+                  <DropdownMenuItem disabled={status === "cancelled"} onSelect={() => { setReleaseMotif(null); setShowCancelDialog(true) }}>
                     <CircleX className="h-4 w-4" />
                     Annuler le rendez-vous
                   </DropdownMenuItem>
@@ -1731,12 +1751,24 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
 
       {arrival.dialog}
 
-      <AlertDialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
+      <AlertDialog
+        open={showCancelDialog}
+        onOpenChange={(next) => {
+          setShowCancelDialog(next)
+          if (!next) setReleaseMotif(null)
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Annuler le rendez-vous ?</AlertDialogTitle>
             <AlertDialogDescription>
               {deletionTarget} sera annulé. Réversible : statut {quoteFr("Planifié")}.
+              {releaseMotif && (
+                <>
+                  <br />
+                  Motif : {releaseMotif}
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

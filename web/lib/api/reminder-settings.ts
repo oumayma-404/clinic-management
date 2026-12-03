@@ -1,5 +1,6 @@
 import { apiGet, apiPut, apiPost, apiDelete } from './client';
 import type { PagedResponse } from './paging';
+import type { PatientReplySummaryDto } from './patient-replies';
 
 /** WhatsApp Embedded-Signup connection state (mirrors the backend enum name). */
 export type WhatsAppConnectionStatus = 'NotConnected' | 'Connected' | 'Error';
@@ -85,6 +86,8 @@ export interface ReminderSettingsDto {
   clinicName: string | null;
   /** Longest `smsClinicName` the save accepts. */
   smsClinicNameMaxLength: number;
+  /** « Lien de réponse dans le SMS » (`patient-replies`) — on unless the cabinet turned it off. */
+  replyLinkEnabled: boolean;
 }
 
 /** What the reminder editor shows while the doctor types — rendered by the same code that sends. */
@@ -97,6 +100,12 @@ export interface ReminderPreviewDto {
   /** The save's own refusal for this wording, or null when it may be saved. */
   refusal: string | null;
   refusalCode: string | null;
+  /** Whether this deployment sends a reply link at all (`patient-replies`) — the switch shows only then. */
+  replyLinkOffered: boolean;
+  /** The switch as the editor has it now, else as saved. */
+  replyLinkEnabled: boolean;
+  /** False ⇒ with a long name or act the SMS goes WITHOUT its link — never a refusal. */
+  replyLinkFits: boolean;
 }
 
 /**
@@ -140,6 +149,11 @@ export interface ReminderStatusDto {
   appointmentAt: string | null;
   /** True when the row is a recall rather than a booking reminder. */
   isRecall: boolean;
+  /**
+   * What the patient answered through the reminder's link (`patient-replies`) — the visit's LATEST answer. Null when
+   * nobody answered and on a recall.
+   */
+  reply?: PatientReplySummaryDto | null;
 }
 
 /**
@@ -246,6 +260,8 @@ export interface UpdateReminderSettingsRequest {
    * `updateRequestFrom` leaves it out), `""` ⇒ the cabinet's own name, a value ⇒ set.
    */
   smsClinicName?: string | null;
+  /** « Lien de réponse dans le SMS ». Tri-state like `smsClinicName`: omitted ⇒ unchanged, a value ⇒ set. */
+  replyLinkEnabled?: boolean | null;
   // Outbound email (SMTP). `smtpPassword` is write-only like the other two secrets.
   smtpHost?: string | null;
   smtpPort?: number | null;
@@ -313,8 +329,9 @@ export const reminderSettingsApi = {
 
   /** Renders a draft wording for the editor: the sample text and the count the save checks. Writes nothing. */
   /** `clinicName` omitted ⇒ the saved name; `""` ⇒ the cabinet's own; a value ⇒ the name being typed. */
-  preview: async (template: string | null, clinicName?: string): Promise<ReminderPreviewDto> =>
-    apiPost<ReminderPreviewDto>('/clinics/reminder-settings/preview', { template, clinicName }),
+  /** `replyLinkEnabled` omitted ⇒ as saved. */
+  preview: async (template: string | null, clinicName?: string, replyLinkEnabled?: boolean): Promise<ReminderPreviewDto> =>
+    apiPost<ReminderPreviewDto>('/clinics/reminder-settings/preview', { template, clinicName, replyLinkEnabled }),
 
   // Cloud-only WhatsApp Embedded Signup. connect posts the SDK result; disconnect clears the connection.
   // A backend failure surfaces as an ApiError (thrown by the client) carrying the French message.

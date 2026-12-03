@@ -52,6 +52,11 @@ export function savedClinicName(dto: ReminderSettingsDto): string {
   return dto.smsClinicName ?? dto.clinicName ?? ""
 }
 
+/** « Lien de réponse dans le SMS » as saved — on unless the cabinet turned it off. */
+export function savedReplyLink(dto: ReminderSettingsDto): boolean {
+  return dto.replyLinkEnabled ?? true
+}
+
 /** « la veille (24 h avant) » · « 2 jours avant et la veille (24 h avant) ». */
 export function leadTimesPhrase(hours: number[]): string {
   return hours.map((h) => LEAD_TIME_PHRASES[h] ?? `${h} h avant`).join(" et ")

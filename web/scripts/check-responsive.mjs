@@ -2777,6 +2777,25 @@ check(
 );
 
 check(
+  "patient-reply-words-have-one-owner",
+  "N63",
+  "A patient's answer to the reminder is read through `lib/patient-replies.ts`, never by testing its `kind` in place",
+  "The agenda's badge, the RDV window, the salle d'attente and the « Rappels » log all show what a patient answered " +
+    "from the reminder's link. Which answers are worth a badge, in which tone and with which words is one decision " +
+    "(`replyView` · `replyBadge` · `replyLogView`), and a screen testing `answer.kind === \"Late\"` itself is how « " +
+    "Confirmé » ends up green on one screen and absent on the next. The patient's own page (`components/" +
+    "patient-reply/`) is outside the rule: it speaks to the patient, from its own wire type.",
+  () => {
+    const OWNERS = new Set(["lib/patient-replies.ts", "lib/api/patient-replies.ts"]);
+    const files = tsx().filter((f) => {
+      const r = rel(f);
+      return !OWNERS.has(r) && !r.startsWith("components/patient-reply/") && !r.startsWith("lib/public/");
+    });
+    return scanLines(files, /\.kind\s*[!=]==?\s*["'](?:Confirmed|Late|CancelRequested)["']/);
+  },
+);
+
+check(
   "password-has-a-reveal",
   "P2",
   'Every password field is `<PasswordInput>` — no raw `type="password"` outside the primitive',

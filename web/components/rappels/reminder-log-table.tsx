@@ -14,6 +14,7 @@ import { ZONES, zoneChipClass } from "@/lib/zones"
 import type { ReminderDeliveryStatus, ReminderStatusDto } from "@/lib/api/reminder-settings"
 import { DELIVERY_LABEL, DELIVERY_TONE } from "./delivery-tone"
 import { PatientNameLink } from "@/components/patient-name-link"
+import { REPLY_TONE_CLASS, cancelReasonOf, replyLogView } from "@/lib/patient-replies"
 
 /**
  * The delivery log — who was sent what, when, and why it failed.
@@ -166,9 +167,9 @@ export function ReminderLogTable({
 
   return (
     /*
-      ⚠️ `@container`, and both trees hinge on IT, not on the viewport (§ 10.2). Five columns — patient · rendez-vous
-      · envoi prévu · envoyé · statut — need a 672 px box: three dates that never wrap plus a name and a status.
-      Under that, cards. The page gives the log its whole width since the 2026-12-01 redesign (option A).
+      ⚠️ `@container`, and both trees hinge on IT, not on the viewport (§ 10.2). Six columns — patient · rendez-vous
+      · réponse · envoi prévu · envoyé · statut — need a 768 px box: three dates that never wrap plus a name, the
+      patient's answer and a status (it was 672 px before « Réponse »). Under that, cards. The page gives the log its whole width since the 2026-12-01 redesign (option A).
     */
     <div
       className={cn(
@@ -180,7 +181,7 @@ export function ReminderLogTable({
       {/* ⚠️ `failureReason` stays IN the card, exactly as it stays in the row: it is the only thing that makes
           a failure actionable, and a tooltip is unreachable on the tablet a dentist actually holds. */}
       <CardList
-        className="@2xl:hidden"
+        className="@3xl:hidden"
         ariaLabel="Journal des rappels"
         items={rows}
         getKey={(r) => r.id}
@@ -208,17 +209,18 @@ export function ReminderLogTable({
         }
         fields={(r) => [
           { label: "Rendez-vous", value: r.appointmentAt ? formatDateTime(r.appointmentAt) : null },
+          { label: "Réponse", value: replyLogView(r.reply) ? <ReplyPill row={r} /> : null },
           { label: "Envoi prévu", value: formatDateTime(r.scheduledAt) },
           { label: "Envoyé", value: r.sentAt ? formatDateTime(r.sentAt) : null },
           { label: "Destinataire", value: <span className="font-mono text-xs">{r.recipientMasked}</span> },
           ...(showChannel ? [{ label: "Canal", value: <span className="font-mono text-2xs">{r.channel}</span> }] : []),
         ]}
       />
-      <Table containerClassName="hidden @2xl:block">
+      <Table containerClassName="hidden @3xl:block">
         <TableHeader>
           {/* Headers a step quieter than the data: mono, uppercase, muted. */}
           <TableRow>
-            {["Patient", "Rendez-vous", "Envoi prévu", "Envoyé", "Statut"].map((h) => (
+            {["Patient", "Rendez-vous", "Réponse", "Envoi prévu", "Envoyé", "Statut"].map((h) => (
               <TableHead
                 key={h}
                 className="whitespace-nowrap font-mono text-2xs font-medium uppercase tracking-[0.07em] text-muted-foreground"
@@ -260,6 +262,7 @@ export function ReminderLogTable({
                 {/* A faded dash, not a black one: an absent value is not a value to read. */}
                 {row.appointmentAt ? formatDateTime(row.appointmentAt) : <Absent />}
               </TableCell>
+              <TableCell>{replyLogView(row.reply) ? <ReplyPill row={row} /> : <Absent />}</TableCell>
               <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
                 {formatDateTime(row.scheduledAt)}
               </TableCell>
@@ -292,6 +295,27 @@ export function ReminderLogTable({
         </TableBody>
       </Table>
     </div>
+  )
+}
+
+/**
+ * What the patient answered from the reminder's link (`patient-replies`). The pill names the answer; the reason of a
+ * cancel request follows it in words, since it is what the desk calls the patient back about.
+ */
+function ReplyPill({ row }: { row: ReminderStatusDto }) {
+  const view = replyLogView(row.reply)
+  if (!view) return null
+  const reason = cancelReasonOf(row.reply)
+  return (
+    <span className="flex flex-col items-start gap-0.5">
+      <span
+        title={view.sentence}
+        className={cn("rounded-full px-2 py-0.5 text-xs font-medium", REPLY_TONE_CLASS[view.tone])}
+      >
+        {view.short}
+      </span>
+      {reason && <span className="text-xs text-muted-foreground">{reason}</span>}
+    </span>
   )
 }
 
