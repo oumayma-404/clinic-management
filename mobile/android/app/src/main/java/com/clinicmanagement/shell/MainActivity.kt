@@ -1,11 +1,13 @@
 package com.clinicmanagement.shell
 
+import android.Manifest
 import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
@@ -17,6 +19,7 @@ import android.util.Log
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -144,6 +147,11 @@ class MainActivity : ComponentActivity() {
     /** Android 13's prompt; registered as a property because registering once the activity is STARTED throws. */
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { notifyPageOfNotificationState() }
+    // ── « Dicter » (features/seance-dictation) ──
+    /** The page's microphone request, held while Android's own prompt is up. */
+    private var pendingMicRequest: PermissionRequest? = null
+    private val microphonePermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> settleMicrophoneRequest(granted) }
     /** What a tapped notification asked to open, until the page is ready to open it. */
     private var pendingTap: PushTap? = null
     private var pendingTapTries = 0
@@ -640,7 +648,45 @@ class MainActivity : ComponentActivity() {
                 filePathCallback: ValueCallback<Array<Uri>>,
                 params: FileChooserParams,
             ): Boolean = fileChooser.show(filePathCallback, params)
+
+            override fun onPermissionRequest(request: PermissionRequest) {
+                runOnUiThread { answerMicrophoneRequest(request) }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                runOnUiThread { if (pendingMicRequest === request) pendingMicRequest = null }
+            }
         }
+    }
+
+    /**
+     * « Dicter » in the fiche de soins (features/seance-dictation): the microphone, for the clinic's own pages only.
+     *
+     * ⚠️ Audio alone is granted — a request naming the camera or anything else is refused whole, since this shell
+     * declares no CAMERA permission. Android's own prompt is asked once; a refusal reaches the page as a refused
+     * `getUserMedia`, which the page words.
+     */
+    private fun answerMicrophoneRequest(request: PermissionRequest) {
+        val audioOnly = request.resources.isNotEmpty() &&
+            request.resources.all { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
+        val ours = config.isSameOrigin(request.origin) || RelaySwitch.isPcOrigin(request.origin, relayTarget)
+        if (!audioOnly || !ours) {
+            request.deny()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            return
+        }
+        pendingMicRequest?.deny()
+        pendingMicRequest = request
+        microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun settleMicrophoneRequest(granted: Boolean) {
+        val request = pendingMicRequest ?: return
+        pendingMicRequest = null
+        if (granted) request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else request.deny()
     }
 
     /**

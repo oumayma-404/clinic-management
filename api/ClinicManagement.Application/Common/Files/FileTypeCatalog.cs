@@ -145,6 +145,29 @@ public static class FileTypeCatalog
         new[] { "jpg", "jpeg" }, "image/jpeg", FileType.Scan, ImageBytes,
         SignatureRule.Required(0, new byte[] { 0xFF, 0xD8, 0xFF }), true, "JPEG");
 
+    /// <summary>
+    /// A « Dictée de séance »: three minutes of speech. Opus is ~1 Mo for that; Safari's AAC up to ~3 Mo.
+    /// </summary>
+    public const long DictationBytes = 8L * 1024 * 1024;
+
+    // ⚠️ The three audio entries below are deliberately NOT in `Entries`, so `All` — the patient's file drawer —
+    // does not start accepting audio. Only the dictation door names them (FileUploadProfile.Dictation).
+    // Chrome, Edge, WebView2 and Android record WebM/Opus; Firefox can record Ogg; Safari and iOS record MP4/AAC.
+    public static readonly FileTypeEntry WebmAudio = new(
+        new[] { "webm" }, "audio/webm", FileType.Other, DictationBytes,
+        SignatureRule.Required(0, new byte[] { 0x1A, 0x45, 0xDF, 0xA3 }), false, "WebM (audio)");
+
+    public static readonly FileTypeEntry OggAudio = new(
+        new[] { "ogg", "opus" }, "audio/ogg", FileType.Other, DictationBytes,
+        SignatureRule.Required(0, "OggS"), false, "Ogg (audio)");
+
+    public static readonly FileTypeEntry Mp4Audio = new(
+        new[] { "m4a", "mp4" }, "audio/mp4", FileType.Other, DictationBytes,
+        SignatureRule.Required(4, "ftyp"), false, "MP4 (audio)");
+
+    /// <summary>What a dictation may be recorded as, whichever browser recorded it.</summary>
+    public static IReadOnlyList<FileTypeEntry> DictationAudio { get; } = new[] { WebmAudio, OggAudio, Mp4Audio };
+
     private static readonly FileTypeEntry[] Entries =
     {
         Pdf,

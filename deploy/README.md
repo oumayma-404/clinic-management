@@ -815,6 +815,56 @@ docker exec clinic-api-prod curl -s http://fiche-ai:8080/health   # {"status":"o
 The API logs one line per rewrite — counts and milliseconds, never a word of the text:
 `Fiche AI: 2 fragments rewritten in 6412 ms`.
 
+## Dictée de séance (this profile only)
+
+« Dicter » in the fiche de soins: the dentist speaks, our own `speech` worker writes it out, and the text comes back as
+a draft the dentist adds to « Notes de séance » or ignores. **No audio and no text leaves the deployment** — the
+worker is whisper.cpp with OpenAI's free Whisper model (MIT), running in a container on this box. See
+`features/seance-dictation/`.
+
+**Off by default.** Deploying this file starts nothing: the worker sits behind the `dictation` compose profile and the
+api reads an empty `DICTATION_WORKER_URL` as « no dictation », so the button is not drawn.
+
+### Turning it on
+
+```bash
+cd "$DEPLOY_DIR"
+bash speech/fetch-model.sh          # ~190 Mo into speech/models/, refused unless its SHA-256 matches
+```
+
+Then in `.env`:
+
+```
+COMPOSE_PROFILES=dictation
+DICTATION_WORKER_URL=http://speech:8080
+```
+
+and build the worker once, then restart the api so it reads the URL:
+
+```bash
+COMPOSE="docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml"
+$COMPOSE build speech               # whisper.cpp from source, a few minutes, once
+$COMPOSE up -d --no-build speech api
+```
+
+The deploy workflow rebuilds `speech` only when its source changed, on every deploy where `.env` names the profile,
+and starts it **after** production is healthy: a worker that does not start (a missing model, say) only warns.
+
+### What to expect
+
+| | |
+|---|---|
+| Speed | `small` on 2 cores: ~3 min for 90 s of speech (measured). A 3-minute dictation is ready in ~6 min. |
+| One at a time | The api's « dictation » queue has one worker; others wait in their row and are sent in order. |
+| CPU | Capped at `SPEECH_CPUS` (2). It is CPU-bound and shares the box with every cabinet's agenda. |
+| Bigger models | `medium` and `large-v3-turbo` took over 15 min on 2 cores. Only with more cores: `fetch-model.sh medium`, then `SPEECH_MODEL_FILE=ggml-medium-q5_0.bin`. |
+| Audio | Deleted as soon as the text is written. Drafts are purged after 7 days and never enter a cabinet archive. |
+
+### Turning it off
+
+Remove the two lines from `.env`, then `$COMPOSE up -d --no-build api` and `docker rm -f clinic-speech-prod`. Waiting
+dictations are no longer shown and are purged after 7 days; nothing else is affected.
+
 ---
 
 ## Watching a running install

@@ -122,3 +122,24 @@ Measured 2026-12-03 on this PC, Qwen3-4B-Instruct-2507 Q4_K_M (2,5 Go) in the of
   until the box next changes the fiche.
 - The subscription (402) and PC de secours (423) gates treat both questions as writes: an expired or standby cabinet
   is refused, as its save would be.
+
+## Part 3 — voice (hosted, off by default)
+
+- **« Dicter » lives in the « Remplir la fiche » box**, under its text field, and its draft's « Remplir la fiche »
+  reads the dictated text through the box's own `fill`: one reader, one set of suggestions, one « Annuler ». It used
+  to sit above « Notes de séance » and put the lines there as notes, so a dictated « détartrage » never became an act.
+- **The draft's text never enters the text field.** It is read straight from the draft, so whatever the doctor had
+  typed in the box stays there untouched. « Annuler » then gives the dictated words to the box — after any typed
+  text, never over it (the same rule now holds for a typed fill).
+- **A dictation is « used » only while its fill stands** — see `features/seance-dictation/notes.md`. The box reports
+  `onDictationUsed` / `onDictationUndone`; the fiche marks used, on save, the dictations still on it.
+- **A fill counts as a change for « Abandonner les modifications ? ».** The guard learns of changes from `input`
+  events, and a dictation fill is a press, so a fiche filled only by a dictation closed on Escape without asking.
+  The modal passes `filledFromBox` as the guard's `alsoDirty`. ⚠️ Still true, and older than this feature: a fiche
+  changed only by presses (an act picked, a tooth tapped) also closes without asking.
+- **The speech worker is primed with the cabinet's own act and drug names** (`DictationVocabulary`, ≤ 560
+  characters), so it writes « Augmentin » and « inlay-core » the way the reader will look for them. Catalogue names
+  only — the patient is never in the prompt.
+- **Two models, two containers, two profiles** (`dictation`, `fiche-ai`): each is built only when its source changed,
+  started after production is healthy, and only warns when it does not start.
+- Owed: the comparison with Parakeet v3 on the owner's recordings (~30 sentences) — not started, waiting on them.

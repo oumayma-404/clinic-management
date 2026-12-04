@@ -100,6 +100,11 @@ mobile/
   add a dependency, force `MainActivity` to be a `FragmentActivity`, and below 28 render its own dialog against
   AppCompat theme attributes `Theme.ClinicShell` does not carry. An API 26–27 device answers `unavailable`, which
   the web side already treats as « fall back to the password screen » — a first-class outcome, not a failure.
+- **The microphone (« Dicter », `features/seance-dictation`)** — Android declares `RECORD_AUDIO` (runtime, asked the
+  first time the page wants it) + `MODIFY_AUDIO_SETTINGS`, and `onPermissionRequest` grants **audio only, to the
+  clinic's own origin or the PC de secours**; any request naming the camera is refused whole (there is no CAMERA
+  permission). iOS grants it in `requestMediaCapturePermissionFor` beside `NSMicrophoneUsageDescription`, without
+  which the first `getUserMedia` crashes the app.
 
 ## Gotchas
 

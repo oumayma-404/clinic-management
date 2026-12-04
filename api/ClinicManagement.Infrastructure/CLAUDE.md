@@ -541,6 +541,9 @@ server itself is (see `features/fiche-from-text/blueprint.md` § Docs).
 - **`FicheAiConfig`** — parsed by hand: a typo costs the suggestions, never the API's startup. `WorkerUrl` gets a
   trailing « / », so a worker mounted under a path is reached under it.
 
+### Speech — our own worker (`Services/Speech/`, `features/seance-dictation`)
+`WhisperServerTranscriber` (`ISpeechTranscriber`) posts one recording to whisper.cpp's `whisper-server` (`POST /inference`, multipart, `language` + a `prompt`, temperature 0) and throws `SpeechWorkerException` on anything but a `{text}` answer. The prompt is `DictationConfig.Prompt`: an operator's `Dictation:Prompt` wins (empty sends none), else the cabinet's own act and drug names the job passes in, else `DefaultPrompt`. `DictationAvailability` answers « configured? » from `DictationConfig` and « reachable? » with a 3 s `GET /` cached 15 s. ⚠️ **This is not the AI that was removed above**: the worker is a container on the same deployment (`deploy/docker-compose.hosted.yml` `speech`, behind the `dictation` profile), so the audio goes nowhere the patient record is not already. Do not point `Dictation:WorkerUrl` at a hosted endpoint — the paragraph above applies to it in full.
+
 ### OS push notifications (`mobile-native-shells` P6)
 - **`OsPushAvailability`** (`IOsPushAvailability`, **Singleton**) — the one « can this install push to this
   platform? »: `DeploymentProfile.PermitsOsPush(platform)` (kind only) **AND** `PushConfig`'s credentials. It also

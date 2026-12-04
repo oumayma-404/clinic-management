@@ -126,6 +126,10 @@ public static class ClinicArchiveScope
         nameof(RelayNumberPromise),
         // D18: what the return listed for the cloud's admins to look at — the deployment's bookkeeping of a cut.
         nameof(RelayReviewItem),
+        // seance-dictation: a draft on its way to the fiche, purged after a week. What the dentist accepted is in
+        // DentalRecord.Notes, which travels; the audio key would name a blob deleted the moment it was written out.
+        // Through this set it also stays off the PC de secours, which runs no speech worker.
+        nameof(SeanceDictation),
         // The cloud's rows as they were before a return touched them: the deployment's safety net, not a record.
         nameof(RelayReturnBeforeImage),
         // The Data Protection key ring, where DataProtection:PersistToDatabase puts it. Deployment-wide key

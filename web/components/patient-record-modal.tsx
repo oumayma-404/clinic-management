@@ -56,6 +56,7 @@ import { ApiError } from "@/lib/api/client"
 import { CorrectInvoiceDialog, DEFAULT_CORRECTION_REASON, type CorrectionPreview } from "@/components/factures/correct-invoice-dialog"
 import { ActCard } from "@/components/record/act-card"
 import { RecordSection } from "@/components/record/record-section"
+import { dictationsApi } from "@/lib/api/dictations"
 import { PrescriptionSection } from "@/components/record/prescription-section"
 import {
   DocumentPreviewDialog,
@@ -467,6 +468,9 @@ export function PatientRecordModal({
   // Only « Notes de séance » folds now. The acts are the point of this dialog and are always open — the old
   // « Actes de la séance » fold, shut by default, is where an act appeared to vanish when a second one was added.
   const [notesOpen, setNotesOpen] = useState(false)
+  // « Dictée de séance »: the dictations whose text filled this form. Marked used only once the fiche
+  // saves, so a fiche closed without saving offers the draft again (features/seance-dictation).
+  const addedDictationIdsRef = useRef<Set<string>>(new Set())
   // The chart's condition legend. Folded by default — the colours stay visible collapsed, so what folds is the
   // labelling, and a dentist who knows the palette does not pay a permanent nine-entry row for it.
   const [legendOpen, setLegendOpen] = useState(false)
@@ -529,7 +533,10 @@ export function PatientRecordModal({
    */
   const [prescriptionReadFailed, setPrescriptionReadFailed] = useState(false)
   const [loading, setLoading] = useState(false)
-  const guard = useDirtyGuard(open, onOpenChange)
+  // « Remplir la fiche » changes the fiche with a press, which fires no `input`: without this a fiche filled only by
+  // a dictation closed on Escape with no « Abandonner ? ».
+  const [filledFromBox, setFilledFromBox] = useState(false)
+  const guard = useDirtyGuard(open, onOpenChange, filledFromBox)
   // A save conflict stays in the form; everything else keeps the existing toast.
   const conflict = useConflict()
   /*
@@ -926,6 +933,9 @@ export function PatientRecordModal({
     setBaseRecord(null)
     setTakenOver([])
     setNotesOpen(false)
+    setFilledFromBox(false)
+    // Dictations added to the LAST opening but never saved stay on offer; they must not be marked used by this one.
+    addedDictationIdsRef.current = new Set()
 
     if (recordProp) {
       // Every reconciled section goes through its one loader — the same one that takes a colleague's version.
@@ -1966,6 +1976,7 @@ export function PatientRecordModal({
     adoptedDocumentsRef.current =
       `${saved.prescriptionDocumentId ?? ""}|${saved.examensDocumentId ?? ""}|${prescriptionReload}`
     guard.markClean()
+    setFilledFromBox(false)
     setSavedAt(new Date())
   }
 
@@ -2188,6 +2199,12 @@ export function PatientRecordModal({
             version: (stored ?? record).version,
           })
         : await dentalRecordsApi.create(patientId, recordData)
+
+      // The dictations whose lines this save just recorded. Best-effort on purpose: a failed call leaves the
+      // dictation « prête », so the next opening offers a draft already in the fiche — redundant, never lost.
+      const usedDictations = [...addedDictationIdsRef.current]
+      addedDictationIdsRef.current = new Set()
+      for (const id of usedDictations) void dictationsApi.markUsed(id).catch(() => undefined)
 
       // « Montant payé » now becomes real money — the note d'honoraires is issued and the payment recorded on
       // save. Say which, and say it plainly: the whole reason that field was a trap is that it looked like a
@@ -2441,8 +2458,8 @@ export function PatientRecordModal({
   }, [bookedActs, acts])
 
   /** « Remplir la fiche »: the reading onto the fiche as it is now. The booked acts are the chip row's own offer. */
-  const applyReading = (reading: FicheReadingDto, options?: FicheFillOptions) =>
-    applyFicheReading(reading, {
+  const applyReading = (reading: FicheReadingDto, options?: FicheFillOptions) => {
+    const outcome = applyFicheReading(reading, {
       acts,
       focusKey,
       procedureTypes,
@@ -2462,6 +2479,9 @@ export function PatientRecordModal({
       setPrescriptionOpen,
       setArmedPrescriptionIndex,
     }, options)
+    if (outcome.undo) setFilledFromBox(true)
+    return outcome
+  }
 
   return (
     <>
@@ -2565,6 +2585,8 @@ export function PatientRecordModal({
             disabled={loading}
             loadedFrom={stored ?? null}
             onApply={applyReading}
+            onDictationUsed={(id) => addedDictationIdsRef.current.add(id)}
+            onDictationUndone={(id) => addedDictationIdsRef.current.delete(id)}
           />
         )}
 

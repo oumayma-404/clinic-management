@@ -86,6 +86,8 @@ deploy/backup-identity.txt
 deploy/drill/
 # The « Remplir la fiche » model (deploy/fiche-ai/fetch-model.sh) — fetched on the server, ~2,5 Go, never committed.
 deploy/fiche-ai/models/
+# The dictation model (deploy/speech/fetch-model.sh) — fetched on the server, ~190 Mo, never committed.
+deploy/speech/models/
 **/appsettings.Production.json
 **/appsettings.Install.json
 web/.auth/

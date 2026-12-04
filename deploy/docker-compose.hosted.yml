@@ -308,6 +308,12 @@ services:
       Reminders__Sms__ApiUrl: ${REMINDERS_SMS_API_URL:-}
       Reminders__Sms__SenderId: ${REMINDERS_SMS_SENDER_ID:-}
       Reminders__Sms__ApiKey: ${REMINDERS_SMS_API_KEY:-}
+
+      # « Dictée de séance » (features/seance-dictation): the `speech` worker below. EMPTY = the feature is off and
+      # the « Dicter » button is not drawn. Set it to http://speech:8080 together with COMPOSE_PROFILES=dictation
+      # (deploy/README.md § « Dictée de séance »); one without the other is a worker nobody calls, or a button whose
+      # dictations wait for a worker that is not there.
+      Dictation__WorkerUrl: ${DICTATION_WORKER_URL:-}
     volumes:
       - dataprotection_keys:/keys
       # The internal root the connection string and the Minio client above both name. Read-only: this
@@ -447,6 +453,46 @@ services:
       - ./fiche-ai/models:/models:ro
     cpus: ${FICHE_AI_CPUS:-2}
     mem_limit: ${FICHE_AI_MEMORY:-4g}
+    networks: [internal]
+    # No `ports:` — only the api reaches it, over the internal network.
+
+  # « Dictée de séance » (features/seance-dictation) — our own speech-to-text worker: whisper.cpp's server and a
+  # free Whisper model, on this box. No audio leaves the deployment and nothing here calls out.
+  #
+  # ⚠️ Behind the `dictation` PROFILE, so a deploy of this file starts nothing until the operator opts in: the model
+  # (~190 Mo) is fetched by hand first (deploy/speech/fetch-model.sh), and a worker started without it restarts in
+  # a loop. The api does NOT `depends_on` it — a dependency on a profiled service breaks every deploy that has not
+  # enabled the profile — and needs none: a dictation waits in its row until the worker answers.
+  #
+  # ⚠️ Capped at SPEECH_CPUS (2) on purpose: it is CPU-bound and shares the box with every cabinet's agenda. One
+  # dictation at a time (the api's « dictation » queue has one worker); `small` writes 90 s of speech in about 3 min
+  # on 2 cores, measured. `medium` and `large-v3-turbo` took over 15 min — do not switch without more cores.
+  speech:
+    build:
+      context: ./speech
+    image: clinic-speech:1.9.5
+    container_name: clinic-speech-prod
+    profiles: [dictation]
+    restart: unless-stopped
+    command:
+      - --model
+      - /models/${SPEECH_MODEL_FILE:-ggml-small-q5_1.bin}
+      - --threads
+      - "${SPEECH_THREADS:-2}"
+      - --language
+      - fr
+      - --convert
+      - --tmp-dir
+      - /tmp/speech
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+    volumes:
+      # Read-only: the worker reads one file and writes only its own temporary conversions.
+      - ./speech/models:/models:ro
+    cpus: ${SPEECH_CPUS:-2}
+    mem_limit: ${SPEECH_MEMORY:-1536m}
     networks: [internal]
     # No `ports:` — only the api reaches it, over the internal network.
 

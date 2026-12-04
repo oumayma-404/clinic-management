@@ -95,7 +95,7 @@ the server.
 
 **9 · « Remplir la fiche »: the server reads, the client places.** The reading saves nothing; which card takes
 the teeth, which price stays and what « Annuler » restores are decided in `apply-fiche-reading.ts` alone.
-`FICHE-45` `FICHE-46` `FICHE-47` `FICHE-48` `FICHE-49` `FICHE-50` `FICHE-51` `FICHE-52` `FICHE-53` `FICHE-54` `FICHE-55`
+`FICHE-45` `FICHE-46` `FICHE-47` `FICHE-48` `FICHE-49` `FICHE-50` `FICHE-51` `FICHE-52` `FICHE-53` `FICHE-54` `FICHE-55` `FICHE-56` `FICHE-57` `FICHE-58`
 
 <!-- LAYER:BROWSER:END -->
 
@@ -394,6 +394,18 @@ the answer and checks it against the doctor's words. Skipped where `CLINIC_FICHE
 | FICHE-53 | 1 | FICHE-52 | « Annuler l'ajout », then « Annuler le remplissage » | The suggestion goes first (line gone, note back, row offered again), then the fill (text back in the box, suggestions withdrawn) | undo is last-in, first-out: each step restores its own snapshot |
 | FICHE-54 | 1 | the worker answers 500 | Fill the misspelt line | `/suggest` is a **400** `fiche_ai_failed`; no row, no toast; the fill and its note stand | a failure says nothing, and is never a 5xx the browser reads as « outcome unknown » |
 | FICHE-55 | 1 | the worker answers after 4 s | Fill → « Annuler le remplissage » before the answer | The request is aborted; no suggestion appears, even after the worker would have answered | an answer for words that are gone would offer work for notes nobody kept |
+
+### The deployment's own speech worker (hosted, off by default)
+
+The API runs against `e2e/speech-stub.mjs`, which writes out whatever each test registers. The recording is
+uploaded over the API (a driven Chrome has no microphone); everything after the draft is the browser's.
+Skipped where `CLINIC_SPEECH_STUB` is unset.
+
+| Id | T | Pre | Do | Expect | Defends |
+|---|---|---|---|---|---|
+| FICHE-56 | 0 | a ready dictation of « Détartrage, compo 36 MOD. Augmentin … »; « patient anxieux » typed in the box | « Remplir la fiche avec la dictée » → save | One card per act the server reads from the draft; the draft leaves; the box still holds what was typed; the worker was primed with « Séance dentaire. » + this cabinet's act names (≤ 560 characters, never the patient); nothing marked until the save, used after it | a dictation fills the fiche through the same reader as typed text, and its draft is never lost before a save |
+| FICHE-57 | 1 | FICHE-56's dictation, filled | Type in the box → « Annuler le remplissage » → fill the box with the dictated text → save | The acts go; the dictated words come back **after** the typed ones; no second draft; the box's fill uses the dictation, so the save marks it | an undone dictation is the box's to fill, and is never marked used while its words are off the fiche |
+| FICHE-58 | 1 | a dictation filled into a new fiche | Escape → « Abandonner » → reopen the fiche | « Abandonner les modifications ? » asks first; nothing is marked; the draft is offered again | a fiche dropped without saving loses no dictation |
 
 ---
 

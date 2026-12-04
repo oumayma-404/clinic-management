@@ -167,6 +167,19 @@ public static class Extensions
         services.AddScoped<IPatientFolderRepository, PatientFolderRepository>();
         services.AddScoped<IPatientFileAnnotationRepository, PatientFileAnnotationRepository>();
         services.AddScoped<IPatientFileRepository, PatientFileRepository>();
+        services.AddScoped<ISeanceDictationRepository, SeanceDictationRepository>();
+        // seance-dictation: our own speech worker (deploy/speech), reached on the internal network only.
+        // ⚠️ Deliberately NOT behind `PublicEgressGuard` (put on every client's default handler below): the guard
+        // exists for URLs a clinic admin can type, and `Dictation:WorkerUrl` is the OPERATOR's configuration, where
+        // `http://speech:8080` on the compose network is the intended address. Guarded, every dictation was refused
+        // at connect time on the very deployment it was built for. `SmtpTransactionalEmailSender` is the precedent.
+        // `SpeechWorkerEgressTests` holds both halves: this client unguarded, every other client still guarded.
+        services.AddHttpClient(ClinicManagement.Infrastructure.Services.Speech.WhisperServerTranscriber.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler());
+        services.AddScoped<ClinicManagement.Application.Common.Interfaces.ISpeechTranscriber,
+            ClinicManagement.Infrastructure.Services.Speech.WhisperServerTranscriber>();
+        services.AddSingleton<ClinicManagement.Application.Common.Interfaces.IDictationAvailability,
+            ClinicManagement.Infrastructure.Services.Speech.DictationAvailability>();
         services.AddScoped<IFileUploadSessionRepository, FileUploadSessionRepository>();
         services.AddScoped<IClinicCameraRepository, ClinicCameraRepository>();
         services.AddScoped<IPhotoOriginalsCopyRepository, PhotoOriginalsCopyRepository>();

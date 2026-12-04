@@ -46,6 +46,9 @@
     <string>Prenez une photo à joindre au dossier d'un patient.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Choisissez une image à joindre au dossier d'un patient.</string>
+    <!-- « Dicter » in the fiche de soins (features/seance-dictation). Without it the first getUserMedia crashes the app. -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Dictez les notes d'une séance au lieu de les taper.</string>
 
     <!-- ⚠️ **ATS ignores user-installed root certificates, and that made the whole `SelfHostedLan` topology
          unreachable.** Measured on an iPhone: with the clinic's CA installed AND fully trusted, Safari loaded

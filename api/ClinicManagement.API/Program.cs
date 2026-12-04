@@ -674,6 +674,19 @@ try
         config.UsePostgreSqlStorage(hangfireConnectionString));
     builder.Services.AddHangfireServer();
 
+    // seance-dictation: transcriptions run ONE at a time on their own queue, so a backlog of dictations at closing
+    // time waits for the speech worker (capped at 2 cores) and never holds a worker the reminders or the PDFs need.
+    // Only where a worker is configured — elsewhere nothing is ever enqueued on it.
+    if (ClinicManagement.Infrastructure.Services.Speech.DictationConfig.WorkerUrl(builder.Configuration) is not null)
+    {
+        builder.Services.AddHangfireServer(options =>
+        {
+            options.ServerName = $"{Environment.MachineName}:dictation";
+            options.Queues = new[] { ClinicManagement.API.BackgroundJobs.DictationTranscriptionJob.QueueName };
+            options.WorkerCount = 1;
+        });
+    }
+
     // staff-chat: a chat message's phone notification leaves when its grace ends, not at the next minutely tick.
     builder.Services.AddSingleton<ClinicManagement.API.BackgroundJobs.PushDispatchWake>();
     builder.Services.AddSingleton<IPushDispatchWake>(sp => sp.GetRequiredService<ClinicManagement.API.BackgroundJobs.PushDispatchWake>());
@@ -1288,6 +1301,22 @@ try
     else
     {
         RecurringJob.RemoveIfExists("start-running-appointments");
+    }
+
+    // seance-dictation: resend a dictation whose enqueue was lost or whose worker died, give one up after three
+    // attempts, purge a week-old dictation's text. Only where a speech worker is configured, and never on a PC de
+    // secours (it runs no clinic jobs, and SeanceDictation is not carried to it).
+    if (profile.RunsClinicJobs
+        && app.Services.GetRequiredService<IDictationAvailability>().IsConfigured)
+    {
+        RecurringJob.AddOrUpdate<ClinicManagement.API.BackgroundJobs.DictationSweepJob>(
+            "sweep-dictations",
+            job => job.Sweep(),
+            "*/5 * * * *");
+    }
+    else
+    {
+        RecurringJob.RemoveIfExists("sweep-dictations");
     }
 
     // pointage-obligatoire AC-6: « Départ non pointé » 15 min after closing — every 5 minutes, so it lands within five

@@ -1,0 +1,3 @@
+# The model is mounted at run time, never baked into the image (and it would be ~190 Mo of build context).
+models
+fetch-model.sh

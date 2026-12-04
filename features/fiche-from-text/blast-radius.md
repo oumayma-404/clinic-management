@@ -39,3 +39,18 @@ Completed from the diff at the end of Part 2's code — the rows the regression 
 | 26 | `FicheLexicon.KnownNearMisses` (+ « saigne » family, « préparés » family) | word list | every reading, every deployment | must re-test: the corpus — NOTE-03 / NOTE-04 added |
 | 27 | `FicheSuggestionCheck.Check`: never swap a named act | the gate on every suggestion | the suggest handler only | must re-test: `FicheSuggestionCheckTests` (new case) + FICHE-52 … 55 |
 | 28 | `docker-compose.hosted.yml` fiche-ai context 8192 → 4096, `.env.hosted.example` block | hosted config | fiche-ai only | unaffected: commented-out example; context measured ≥ 3× the longest prompt |
+
+## Part 3 — voice (written before the edits)
+
+| # | Touching | What it is | Other consumers | Verdict |
+|---|----------|------------|-----------------|---------|
+| 29 | `feature/seance-dictation` (7954b96b + 5f4d7240) brought onto this branch | 63 files: entity, jobs, worker, controller, shells, web | everything that branch touched; 8 files also touched here (root `CLAUDE.md`, `.gitignore`, three `CLAUDE.md`, `deploy/README.md`, `docker-compose.hosted.yml`, `deploy-hosted.yml`) | must change: the 8 conflicts merged by hand, both sides kept. Must re-test: the unfiltered suite |
+| 30 | `AddSeanceDictations` migration | new table | the model snapshot, every later migration | must change: re-scaffolded on this branch (`20261203215545`), `xmin` removed by hand — `Up()` byte-identical to the first. Must re-test: `verify-schema` before / after on a private database |
+| 31 | `ISpeechTranscriber.TranscribeAsync(+ vocabulary)` | outbound port | `WhisperServerTranscriber`, `DictationTranscriptionJob`, the job's tests | must change: all three, same commit |
+| 32 | `DictationConfig.Prompt(configuration, cabinetVocabulary)` | the prompt sent with the audio | the transcriber only | unaffected for an operator who set `Dictation:Prompt` (it still wins). Must re-test: `DictationVocabularyTests` (precedence) |
+| 33 | `DictationTranscriptionJob` constructor (+ act and drug repositories) | Hangfire job, built by DI | `DictationJobsTests` | must change: the tests build it with both mocks, incl. another cabinet's rows that must not be sent |
+| 34 | `SeanceDictation` props: `onAddLines` → `onFill` | the dictation component | the fiche modal (its only host) | must change: the modal no longer mounts it; `FicheQuickEntry` does |
+| 35 | `FicheQuickEntry` « Annuler » gives the text back AFTER what was typed (was: only to an empty box) | the fill box's undo | FICHE-47 (empty box), every fill | must re-test: FICHE-45 … 55 — an empty box gets exactly the text back, as before |
+| 36 | `deploy-hosted.yml`: `speech` built on change, started after production, warn-only; excluded from the waited services | the deploy workflow | every hosted deploy | must re-test: `docker compose config` with no profile, `dictation`, `fiche-ai`, both |
+| 37 | `Caddyfile` app site `microphone=(self)` + `SecurityHeadersMiddleware` | Permissions-Policy | every page of the app; the console keeps `microphone=()` | unaffected: grants the clinic's own origin only (from the dictation branch, unchanged here) |
+| 38 | the fiche modal's `useDirtyGuard(…, filledFromBox)` — found by FICHE-58 | the « Abandonner ? » on close | every way out of the fiche: Escape, outside tap, « Annuler », back | must change: a fill changes the fiche with a press (no `input` event), so a fiche filled only by a dictation closed silently. Reset on open and on a successful save. Must re-test: FICHE-46 / 56 / 57 save and close with no question |

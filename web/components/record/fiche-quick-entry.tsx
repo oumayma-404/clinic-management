@@ -9,6 +9,8 @@
  * (Radix blocks pointer events outside the dialog, and a press there counts as one outside it).
  * ⚠️ « Annuler » is last-in, first-out: each one puts the fiche back as it was before its step, so undoing an older
  * step would also wipe every step after it.
+ * ⚠️ A dictation fills through the same read as typed text (`fiche-from-text` Part 3). It counts as used only while
+ * its fill stands: « Annuler » gives its words to the box, and a later fill of the box uses it again.
  */
 import { useEffect, useId, useRef, useState } from "react"
 import { ClipboardPen, Loader2, Undo2 } from "lucide-react"
@@ -24,6 +26,7 @@ import {
   type FicheFillOutcome,
 } from "./apply-fiche-reading"
 import { FicheAiSuggestions } from "./fiche-ai-suggestions"
+import { SeanceDictation } from "./seance-dictation"
 
 interface FicheQuickEntryProps {
   patientId: string
@@ -33,6 +36,10 @@ interface FicheQuickEntryProps {
   /** The server copy the fiche holds: a new one (a colleague's version taken, a save) ends the last fill's undo. */
   loadedFrom?: object | null
   onApply: (reading: FicheReadingDto, options?: FicheFillOptions) => FicheFillOutcome
+  /** A dictation's words are on the fiche: the save marks it used. */
+  onDictationUsed?: (dictationId: string) => void
+  /** Its fill was undone: the save must not mark it used. */
+  onDictationUndone?: (dictationId: string) => void
 }
 
 /** What the model made of one fill's unread words; `items` is null while it is still answering. */
@@ -55,6 +62,8 @@ interface FillResult {
   loadedFrom: object | null
   /** A fill's suggestions, withdrawn by « Annuler ». */
   batchId: number | null
+  /** The dictations a fill used, released by « Annuler ». */
+  dictationIds: string[]
   /** The suggestions added, offered again by « Annuler ». */
   accepted: string[]
   /** The step « Annuler » leads back to. */
@@ -63,7 +72,15 @@ interface FillResult {
 
 const rowKey = (batchId: number, index: number) => `${batchId}:${index}`
 
-export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom = null, onApply }: FicheQuickEntryProps) {
+export function FicheQuickEntry({
+  patientId,
+  day,
+  disabled = false,
+  loadedFrom = null,
+  onApply,
+  onDictationUsed,
+  onDictationUndone,
+}: FicheQuickEntryProps) {
   const fieldId = useId()
   const [text, setText] = useState("")
   const [busy, setBusy] = useState(false)
@@ -83,6 +100,8 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
   const controllers = useRef(new Map<number, AbortController>())
   // The words each batch asked about, answered or not — never asked twice.
   const asked = useRef(new Map<number, string[]>())
+  // Dictations whose words an « Annuler » put back in the box: the box's next fill uses them.
+  const boxDictations = useRef(new Set<string>())
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -169,17 +188,22 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
     setBatches((current) => current.filter((batch) => batch.id !== id))
   }
 
-  const fill = async () => {
-    const value = text.trim()
-    if (!value || inFlight.current || disabled) return
+  /** Reads the box, or a dictation's text when one is given. True once the text is read into the fiche. */
+  const fill = async (dictation?: { text: string; id: string }): Promise<boolean> => {
+    const value = (dictation?.text ?? text).trim()
+    if (!value || inFlight.current || disabled) return false
     inFlight.current = true
     setBusy(true)
     try {
       const reading = await ficheReadingApi.read(patientId, value, day)
-      if (!mounted.current) return
+      if (!mounted.current) return false
       const outcome = applyRef.current(reading)
       if (outcome.undo) clearAlready()
       const batchId = reading.aiAvailable ? askSuggestions(reading.unread, day) : null
+      // A dictation the fiche already held is used all the same; the box's own text is used only once it moved.
+      const used = dictation ? [dictation.id] : outcome.undo ? [...boxDictations.current] : []
+      if (!dictation && outcome.undo) boxDictations.current.clear()
+      for (const id of used) onDictationUsed?.(id)
       // Only the latest fill can be undone: an older « Annuler » would also wipe the fills after it.
       setResult({
         kind: "fill",
@@ -188,14 +212,17 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
         text: value,
         loadedFrom: loadedFromRef.current,
         batchId,
+        dictationIds: outcome.undo ? used : [],
         accepted: [],
         previous: null,
       })
       // Cleared, so a second press cannot add the same acts twice.
-      if (outcome.undo) setText("")
+      if (outcome.undo && !dictation) setText("")
+      return true
     } catch (err) {
-      // The text stays, so nothing typed is lost.
+      // The text stays (in the box, or in the dictation's draft), so nothing typed or dictated is lost.
       if (mounted.current) showErrorToast(err)
+      return false
     } finally {
       inFlight.current = false
       if (mounted.current) setBusy(false)
@@ -230,6 +257,7 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
       text: null,
       loadedFrom: loadedFromRef.current,
       batchId: null,
+      dictationIds: [],
       accepted: picked.map((row) => row.key),
       previous: shown?.undo ? shown : null,
     })
@@ -249,9 +277,14 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
       return
     }
     if (shown.batchId !== null) dropBatch(shown.batchId)
+    for (const id of shown.dictationIds) {
+      boxDictations.current.add(id)
+      onDictationUndone?.(id)
+    }
     setResult(null)
+    // The words go back to the box — after whatever was typed since, never over it.
     const given = shown.text ?? ""
-    setText((current) => (current.trim() === "" ? given : current))
+    setText((current) => (current.trim() === "" ? given : `${current.trimEnd()}\n${given}`))
     fieldRef.current?.focus()
   }
 
@@ -272,6 +305,11 @@ export function FicheQuickEntry({ patientId, day, disabled = false, loadedFrom =
         placeholder="Détartrage, compo 36 MOD, Augmentin 1g 2 fois par jour pendant 6 jours"
         className="min-h-[90px] resize-y md:min-h-[64px]"
         disabled={disabled || busy}
+      />
+      <SeanceDictation
+        patientId={patientId}
+        disabled={disabled || busy}
+        onFill={(value, id) => fill({ text: value, id })}
       />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
         <Button

@@ -1,0 +1,217 @@
+using ClinicManagement.API.BackgroundJobs;
+using ClinicManagement.Application.Common.Interfaces;
+using ClinicManagement.Application.Features.Dictations;
+using ClinicManagement.Domain.Entities;
+using ClinicManagement.Domain.Common;
+using ClinicManagement.Domain.Enums;
+using ClinicManagement.Domain.Repositories;
+using ClinicManagement.Domain.ValueObjects;
+using Hangfire;
+using Hangfire.Common;
+using Hangfire.States;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+
+namespace ClinicManagement.UnitTests.Api;
+
+/// <summary>
+/// The two jobs behind « Dictée de séance ». The transcription job: declares its actor and ONE clinic before reading,
+/// writes the dictation and never the fiche, deletes the audio only after the save, retries through the row's own
+/// attempt count, and tells open fiches through the realtime key. The sweep: resends, gives up, purges.
+/// </summary>
+public class DictationJobsTests
+{
+    private static readonly Guid ClinicId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static readonly Guid PatientId = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
+    private static readonly DateTime Now = new(2026, 11, 18, 10, 0, 0, DateTimeKind.Utc);
+    private const string AudioKey = "clinics/a/audio";
+
+    private readonly Mock<ISeanceDictationRepository> _dictations = new();
+    private readonly Mock<IFileStorage> _storage = new();
+    private readonly Mock<ISpeechTranscriber> _transcriber = new();
+    private readonly Mock<IUnitOfWork> _uow = new();
+    private readonly Mock<IRealtimeNotifier> _realtime = new();
+    private readonly Mock<IAuditActorProvider> _actor = new();
+    private readonly Mock<ITenantScope> _scope = new();
+    private readonly Mock<IBackgroundJobClient> _jobs = new();
+    private readonly Mock<IProcedureTypeRepository> _acts = new();
+    private readonly Mock<IMedicationCatalogRepository> _drugs = new();
+    private static readonly Guid OtherClinicId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+
+    private readonly List<ProcedureType> _actRows = new()
+    {
+        new(Guid.NewGuid(), ClinicId, "Détartrage", 30, ColorHex.FromString("#2A9D8F")),
+        new(Guid.NewGuid(), ClinicId, "Inlay-core", 30, ColorHex.FromString("#2A9D8F")),
+        new(Guid.NewGuid(), OtherClinicId, "Blanchiment au laser", 30, ColorHex.FromString("#2A9D8F")),
+    };
+
+    private readonly List<Medication> _drugRows = new()
+    {
+        new(Guid.NewGuid(), ClinicId, "Augmentin", "Comprimé", "1 g", new[] { "Amoxicilline" }),
+        new(Guid.NewGuid(), OtherClinicId, "Brufen", "Comprimé", "400 mg", new[] { "Ibuprofène" }),
+    };
+
+    public DictationJobsTests()
+    {
+        _acts.Setup(a => a.GetFilteredAsync(ClinicId, It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<PageRequest?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => PagedResult<ProcedureType>.Unpaged(_actRows));
+        _drugs.Setup(d => d.GetAllAsync(It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<PageRequest?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => PagedResult<Medication>.Unpaged(_drugRows));
+    }
+
+    private SeanceDictation Stored(SeanceDictation dictation)
+    {
+        _dictations.Setup(d => d.GetOwningClinicIdAsync(dictation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(ClinicId);
+        _dictations.Setup(d => d.GetByIdAsync(dictation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(dictation);
+        _storage.Setup(s => s.DownloadAsync(AudioKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new MemoryStream(new byte[] { 0x1A, 0x45, 0xDF, 0xA3 }));
+        return dictation;
+    }
+
+    private static SeanceDictation AQueued() =>
+        SeanceDictation.Create(ClinicId, PatientId, AudioKey, "audio/webm", 60, Now);
+
+    private DictationTranscriptionJob Job() => new(
+        _dictations.Object, _storage.Object, _transcriber.Object, _uow.Object, _realtime.Object,
+        _actor.Object, _scope.Object, _acts.Object, _drugs.Object, NullLogger<DictationTranscriptionJob>.Instance);
+
+    [Fact]
+    public async Task A_Dictation_Is_Written_Out_And_The_Audio_Deleted_After_The_Save()
+    {
+        var dictation = Stored(AQueued());
+        _transcriber.Setup(t => t.TranscribeAsync(It.IsAny<Stream>(), "dictee.webm", "audio/webm", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(" Dent 36, carie distale. Coiffage MTA. ");
+        var order = new List<string>();
+        _uow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).Callback(() => order.Add("save")).ReturnsAsync(1);
+        _storage.Setup(s => s.DeleteAsync(AudioKey, It.IsAny<CancellationToken>())).Callback(() => order.Add("delete")).Returns(Task.CompletedTask);
+
+        await Job().TranscribeAsync(dictation.Id, CancellationToken.None);
+
+        Assert.Equal(DictationStatus.Ready, dictation.Status);
+        Assert.Equal("Dent 36, carie distale.\nCoiffage MTA.", dictation.Text);
+        Assert.Equal("delete", order.Last());
+        Assert.True(order.IndexOf("delete") > order.LastIndexOf("save"));
+        _actor.Verify(a => a.RunAs(nameof(DictationTranscriptionJob)), Times.Once);
+        _scope.Verify(s => s.UseClinic(ClinicId), Times.Once);
+        _realtime.Verify(r => r.NotifyEntityChangedAsync(ClinicId, "dictations", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // fiche-from-text Part 3: the model is primed with the cabinet's own words, never another cabinet's.
+    [Fact]
+    public async Task The_Speech_Worker_Is_Primed_With_This_Cabinets_Acts_And_Drugs()
+    {
+        var dictation = Stored(AQueued());
+        string? sent = null;
+        _transcriber.Setup(t => t.TranscribeAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Callback<Stream, string, string, string?, CancellationToken>((_, _, _, vocabulary, _) => sent = vocabulary)
+            .ReturnsAsync("Détartrage.");
+
+        await Job().TranscribeAsync(dictation.Id, CancellationToken.None);
+
+        Assert.Equal("Séance dentaire. Détartrage, Inlay-core, Augmentin.", sent);
+        Assert.Equal(DictationStatus.Ready, dictation.Status);
+    }
+
+    [Fact]
+    public async Task A_Catalogue_That_Cannot_Be_Read_Costs_The_Priming_Never_The_Dictation()
+    {
+        var dictation = Stored(AQueued());
+        _acts.Setup(a => a.GetFilteredAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<PageRequest?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database down"));
+        string? sent = "unset";
+        _transcriber.Setup(t => t.TranscribeAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Callback<Stream, string, string, string?, CancellationToken>((_, _, _, vocabulary, _) => sent = vocabulary)
+            .ReturnsAsync("Détartrage.");
+
+        await Job().TranscribeAsync(dictation.Id, CancellationToken.None);
+
+        Assert.Null(sent);
+        Assert.Equal(DictationStatus.Ready, dictation.Status);
+    }
+
+    [Fact]
+    public async Task Silence_Is_A_Failure_Named_For_What_Happened()
+    {
+        var dictation = Stored(AQueued());
+        _transcriber.Setup(t => t.TranscribeAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("[BLANK_AUDIO]");
+
+        await Job().TranscribeAsync(dictation.Id, CancellationToken.None);
+
+        Assert.Equal(DictationStatus.Failed, dictation.Status);
+        Assert.Equal(DictationRefusals.NothingHeardCode, dictation.FailureCode);
+    }
+
+    [Fact]
+    public async Task A_Worker_That_Fails_Puts_It_Back_In_The_Queue_Until_The_Last_Attempt()
+    {
+        var dictation = Stored(AQueued());
+        _transcriber.Setup(t => t.TranscribeAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SpeechWorkerException("down"));
+
+        for (var attempt = 1; attempt < SeanceDictation.MaxAttempts; attempt++)
+        {
+            await Job().TranscribeAsync(dictation.Id, CancellationToken.None);
+            Assert.Equal(DictationStatus.Queued, dictation.Status);
+            Assert.NotNull(dictation.AudioStorageKey);
+        }
+
+        await Job().TranscribeAsync(dictation.Id, CancellationToken.None);
+
+        Assert.Equal(DictationStatus.Failed, dictation.Status);
+        Assert.Equal(DictationRefusals.WorkerFailedCode, dictation.FailureCode);
+        _storage.Verify(s => s.DeleteAsync(AudioKey, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_Dictation_Already_Written_Out_Is_Left_Alone()
+    {
+        var dictation = Stored(AQueued());
+        dictation.StartAttempt(Now);
+        dictation.Complete("Détartrage.");
+
+        await Job().TranscribeAsync(dictation.Id, CancellationToken.None);
+
+        _transcriber.VerifyNoOtherCalls();
+        _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task The_Sweep_Resends_What_Stalled_Gives_Up_After_The_Last_Attempt_And_Purges_The_Old()
+    {
+        var stalled = AQueued();
+        var exhausted = AQueued();
+        for (var i = 0; i < SeanceDictation.MaxAttempts; i++)
+        {
+            exhausted.StartAttempt(Now);
+            if (i < SeanceDictation.MaxAttempts - 1) exhausted.Requeue();
+        }
+
+        var old = AQueued();
+        old.StartAttempt(Now);
+        old.Complete("Couronne céramique.");
+
+        _dictations.Setup(d => d.GetStalledAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { stalled, exhausted });
+        _dictations.Setup(d => d.GetPurgeableAsync(It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { old });
+
+        var sweep = new DictationSweepJob(
+            _dictations.Object, _storage.Object, _uow.Object, _jobs.Object, _actor.Object, _scope.Object,
+            NullLogger<DictationSweepJob>.Instance);
+        await sweep.SweepAsync(Now.AddDays(8), CancellationToken.None);
+
+        _scope.Verify(s => s.UseSystemWide(It.IsAny<string>()), Times.Once);
+        _jobs.Verify(j => j.Create(
+            It.Is<Job>(job => job.Method.Name == nameof(DictationTranscriptionJob.TranscribeAsync) && (Guid)job.Args[0] == stalled.Id),
+            It.IsAny<IState>()), Times.Once);
+        Assert.Equal(DictationStatus.Failed, exhausted.Status);
+        Assert.Null(old.Text);
+        _storage.Verify(s => s.DeleteAsync(AudioKey, It.IsAny<CancellationToken>()), Times.Once); // the given-up one's audio
+    }
+}

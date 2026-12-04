@@ -84,6 +84,9 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<Notification> Notifications { get; set; }
     public DbSet<PatientFile> PatientFiles { get; set; }
 
+    /// <summary>« Dictée de séance »: the dentist's spoken notes until the fiche takes them (<c>seance-dictation</c>).</summary>
+    public DbSet<SeanceDictation> SeanceDictations { get; set; }
+
     /// <summary>Markers dropped on the surface of a 3D model (<c>mesh-interactive-viewer</c>).</summary>
     public DbSet<PatientFileAnnotation> PatientFileAnnotations { get; set; }
 
@@ -331,6 +334,7 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
         // put a correlated subquery on the hottest reads in the product, and every other filtered entity here
         // states its clinic as a column. Same shape, same rule, one join fewer.
         modelBuilder.Entity<PatientFile>().HasQueryFilter(f => IsSystemWide || f.ClinicId == ScopedClinicId);
+        modelBuilder.Entity<SeanceDictation>().HasQueryFilter(d => IsSystemWide || d.ClinicId == ScopedClinicId);
         modelBuilder.Entity<PatientFileAnnotation>().HasQueryFilter(a => IsSystemWide || a.ClinicId == ScopedClinicId);
         modelBuilder.Entity<FileUploadSession>().HasQueryFilter(u => IsSystemWide || u.ClinicId == ScopedClinicId);
         modelBuilder.Entity<ClinicCamera>().HasQueryFilter(c => IsSystemWide || c.ClinicId == ScopedClinicId);

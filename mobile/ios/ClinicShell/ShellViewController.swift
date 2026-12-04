@@ -393,6 +393,20 @@ extension ShellViewController: WKUIDelegate {
         }
         return nil
     }
+
+    /// « Dicter » in the fiche de soins (features/seance-dictation): the microphone, for the clinic's own pages only.
+    /// iOS still asks once through `NSMicrophoneUsageDescription`; this only spares the per-site WebKit prompt.
+    func webView(
+        _ webView: WKWebView,
+        requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo,
+        type: WKMediaCaptureType,
+        decisionHandler: @escaping (WKPermissionDecision) -> Void
+    ) {
+        let port = origin.port == 0 ? "" : ":\(origin.port)"
+        let ours = URL(string: "\(origin.protocol)://\(origin.host)\(port)").map { config.isSameOrigin($0) } ?? false
+        decisionHandler(type == .microphone && ours ? .grant : .deny)
+    }
 }
 
 // MARK: - UITextFieldDelegate

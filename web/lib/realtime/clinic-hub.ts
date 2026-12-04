@@ -50,6 +50,9 @@ export const RealtimeResource = {
   // Features/Cameras/Commands (features/camera-photo-import): a camera paired, renamed or moved to another doctor
   // on one PC reaches the « Appareils photo » card and the import screen open on another.
   Cameras: "cameras",
+  // Features/Dictations (features/seance-dictation): a dictation written out by the speech worker reaches the fiche
+  // that is waiting for it, and « Ignorer » on one tab withdraws the draft from another.
+  Dictations: "dictations",
 } as const
 
 export type RealtimeResourceKey = (typeof RealtimeResource)[keyof typeof RealtimeResource]
