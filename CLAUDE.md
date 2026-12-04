@@ -269,6 +269,7 @@ how it was built, `notes.md` is what shipped.
 
 **Reads, lists and catalogues**
 
+- [`patient-number`](features/patient-number/notes.md) — Each patient has a number, 1, 2, 3… per cabinet, given by a database trigger, never reused
 - [`list-pagination`](features/list-pagination/notes.md) — Every list read is a page, and search is a database question
 - [`dashboard-insights`](features/dashboard-insights/notes.md) — The dashboard is a composed read, not a KPI bag
 - [`stock-fournisseurs`](features/stock-fournisseurs/notes.md) — A fournisseur is a record with a number, not a name on a row

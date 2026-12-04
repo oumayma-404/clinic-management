@@ -412,6 +412,21 @@ documents, nullable-patient appointments, and the multi-tenant clinic/user/docto
   rows start the chain at 0. `Down()` cancels its entries, never deletes. (`LowerDefaultMessagingAllowance`, 200 → 100,
   was deleted before shipping — see `features/sms-rappels-tunisie-sms/notes.md`.)
 
+- **`20261204194522_AddPatientNumber`** (`patient-number`) — `Patients.Number`, backfilled per cabinet oldest first
+  (`CreatedAt`, `Id`), then given on every insert by the trigger `trg_patients_assign_number` from an **unmapped**
+  `PatientNumberCounters` row per cabinet (so the archive, the relay and the purge never see it; a lost or stale row
+  heals from `MAX(Number)`; FK cascade with `Clinics`). ⚠️ The counter is **not** on `Clinics`: that row's `xmin` is
+  round-tripped by the settings forms, so a new patient would 409 an admin's save. ⚠️ The uniqueness is a
+  **`DEFERRABLE INITIALLY IMMEDIATE`** constraint named like the model's index (`IX_Patients_ClinicId_Number`), for
+  the relay's `SET CONSTRAINTS ALL DEFERRED`. ⚠️ **Two writers outside the trigger, both through
+  `fn_patients_reserve_numbers`** (one block of numbers, above `GREATEST(counter, MAX(Number), floor)`): the return
+  (`ClinicRelayRowStore.Handback` keeps the cloud's `Number` through `ClinicRelayScope.ReturnKept`, then renumbers a
+  PC-made patient whose number the cloud gave meanwhile, in creation order) and the archive restore
+  (`ClinicArchiveStore` renumbers a restored patient whose N° is held, and names each move in the restore's warnings).
+  Every SQL name comes from `Persistence/PatientNumbering`, and `PatientNumberPersistenceTests` holds it to the
+  migration — plus « no later migration turns the constraint back into a plain index ». EF maps it `ValueGeneratedOnAdd` with
+  `NpgsqlValueGenerationStrategy.None` (else Npgsql scaffolds IDENTITY). The backfill moves every patient's `xmin`
+  once — a patient form open at deploy gets one 409. Verified on a DB copy: `verify-schema` diff = that index only.
 - **`20261202173953_AddPlatformNewsAudience`** — `PlatformNewsBroadcasts.AudienceClinicId` (nullable, no FK, not a
   tenant column) + `Topic` (int, default 0 = product news) + one index. No backfill: every existing news stays
   « every cabinet ». Verified on a DB copy: `verify-schema` diff = that index only. See `features/rappels-announcement/`.

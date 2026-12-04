@@ -160,13 +160,14 @@ public class ClinicRelayScopeTests
         Assert.True(violations.Count == 0, "FK(s) applied before their principal with no deferral: " + string.Join(", ", violations));
     }
 
-    // The secret-handling maps name real properties: a renamed column would travel in clear or be compared as drift.
+    // The column maps name real properties: a renamed column would travel in clear, be compared as drift or be overwritten.
     [Fact]
-    public void Wrapped_Secrets_And_Per_Side_Columns_Name_Real_Properties()
+    public void Wrapped_Secrets_Per_Side_And_Return_Kept_Columns_Name_Real_Properties()
     {
         using var db = Context();
 
-        foreach (var (table, columns) in ClinicRelayScope.WrappedSecrets.Concat(ClinicRelayScope.PerSideColumns))
+        foreach (var (table, columns) in ClinicRelayScope.WrappedSecrets.Concat(ClinicRelayScope.PerSideColumns)
+                     .Concat(ClinicRelayScope.ReturnKept))
         {
             var entity = Candidates(db).Single(e => e.ClrType.Name == table);
             foreach (var column in columns)

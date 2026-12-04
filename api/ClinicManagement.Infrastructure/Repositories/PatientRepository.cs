@@ -126,21 +126,34 @@ public class PatientRepository : IPatientRepository
         // shared with the « Fichiers » directory so « rechercher un patient » means one thing in both places.
         query = ApplySearch(query, searchTerm);
 
-        // Id is the tiebreaker, and it is not cosmetic: OFFSET paging over a non-unique sort can show a row
-        // twice or skip it entirely when two patients share a surname and PostgreSQL picks a different order
-        // for the two queries. Every paginated read here ends its ordering on a unique column for that reason.
-        return await (sort switch
+        return await OrderForList(query, sort, searchTerm).ToPagedResultAsync(paging, cancellationToken);
+    }
+
+    /// <summary>
+    /// The list's order: a patient whose « N° » the term names exactly comes first — « 12 » would otherwise put N° 12
+    /// behind every 0612… telephone — then the chosen sort.
+    /// </summary>
+    /// <remarks>Id is the tiebreaker, and it is not cosmetic: OFFSET paging over a non-unique sort can show a row twice or
+    /// skip it when two patients share a surname. Every paginated read here ends its ordering on a unique column.</remarks>
+    private static IOrderedQueryable<Patient> OrderForList(
+        IQueryable<Patient> query, PatientListSort sort, string? searchTerm)
+    {
+        var number = SearchTerm.ToPatientNumber(searchTerm);
+        var ranked = number is { } exact
+            ? query.OrderBy(p => p.Number == exact ? 0 : 1)
+            : null;
+
+        return sort switch
         {
             // ⚠️ `CreatedAt` and not the id: the ids are v4 GUIDs and carry no timestamp, so ordering by one
             // would be arbitrary under a name that promises otherwise.
-            PatientListSort.RecentlyAdded => query
-                .OrderByDescending(p => p.CreatedAt)
+            PatientListSort.RecentlyAdded => (ranked?.ThenByDescending(p => p.CreatedAt)
+                                              ?? query.OrderByDescending(p => p.CreatedAt))
                 .ThenBy(p => p.Id),
-            _ => query
-                .OrderBy(p => p.LastName)
+            _ => (ranked?.ThenBy(p => p.LastName) ?? query.OrderBy(p => p.LastName))
                 .ThenBy(p => p.FirstName)
                 .ThenBy(p => p.Id),
-        }).ToPagedResultAsync(paging, cancellationToken);
+        };
     }
 
     /// <summary>
@@ -165,6 +178,9 @@ public class PatientRepository : IPatientRepository
             return query;
         }
 
+        // « 247 », « N° 247 » → that patient number, exactly (never « 24 » for N° 247).
+        var number = SearchTerm.ToPatientNumber(searchTerm);
+
         /*
          * ⚠️ BOTH orders, and that is the fix rather than an indulgence.
          *
@@ -177,6 +193,7 @@ public class PatientRepository : IPatientRepository
          * cut — the same property every other search on this repository has.
          */
         return query.Where(p =>
+            (number != null && p.Number == number) ||
             EF.Functions.ILike(SqlSearch.Unaccent(p.FirstName)!, pattern, SqlSearch.EscapeString) ||
             EF.Functions.ILike(SqlSearch.Unaccent(p.LastName)!, pattern, SqlSearch.EscapeString) ||
             EF.Functions.ILike(SqlSearch.Unaccent(p.FirstName + " " + p.LastName)!, pattern, SqlSearch.EscapeString) ||

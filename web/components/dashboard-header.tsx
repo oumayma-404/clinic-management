@@ -38,6 +38,7 @@ import { patientsApi } from "@/lib/api/patients"
 import type { NotificationDto, PatientDto } from "@/lib/api/types"
 import { RELAY_CARD_ID } from "@/lib/api/relay"
 import { USERS_LEAVE_TAB, USERS_LEAVE_TAB_EVENT } from "@/lib/staff-leave"
+import { formatPatientNumber } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { Bell, Search, LogOut, KeyRound, Loader2, UserCircle, Monitor, Sun, Moon, ArrowLeft } from "lucide-react"
 import { useTheme } from "next-themes"
@@ -47,6 +48,9 @@ import { ficheHref } from "@/lib/visits/fiche-door"
 
 /** Paramètres → « Équipe », where the bornes and the schémas are set up. */
 const TEAM_SETTINGS_HREF = "/settings#equipe"
+
+/** A term worth asking for: two characters, or one digit — « 7 » is patient N° 7. */
+const isSearchable = (term: string) => term.length >= 2 || /^\d$/.test(term)
 
 export function DashboardHeader() {
   const { user, isLoading, mode, logout } = useSession()
@@ -99,7 +103,7 @@ export function DashboardHeader() {
 
   useEffect(() => {
     const term = searchQuery.trim()
-    if (term.length < 2) {
+    if (!isSearchable(term)) {
       setSearchResults([])
       setSearchFailed(false)
       setSearching(false)
@@ -425,7 +429,7 @@ export function DashboardHeader() {
             </kbd>
           )}
 
-          {searchOpen && searchQuery.trim().length >= 2 && (
+          {searchOpen && isSearchable(searchQuery.trim()) && (
             <div
               id="patient-search-results"
               ref={resultsRef}
@@ -447,30 +451,31 @@ export function DashboardHeader() {
               ) : searchResults.length === 0 ? (
                 <p className="px-3 py-2 text-sm text-muted-foreground">Aucun patient ne correspond.</p>
               ) : (
-                searchResults.map((patient, index) => (
-                  <button
-                    key={patient.id}
-                    id={`patient-search-option-${index}`}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    type="button"
-                    // The keyboard highlight and the mouse hover are the same visual state on purpose —
-                    // two competing highlights in one list is how a user loses track of what Enter will do.
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => goToPatient(patient.id)}
-                    className={cn(
-                      "flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm transition-colors",
-                      index === activeIndex ? "bg-accent text-accent-foreground" : "hover:bg-accent",
-                    )}
-                  >
-                    <span className="font-medium">
-                      {patient.firstName} {patient.lastName}
-                    </span>
-                    {patient.phoneNumber && (
-                      <span className="text-xs text-muted-foreground">{patient.phoneNumber}</span>
-                    )}
-                  </button>
-                ))
+                searchResults.map((patient, index) => {
+                  const detail = [formatPatientNumber(patient.number), patient.phoneNumber].filter(Boolean).join(" · ")
+                  return (
+                    <button
+                      key={patient.id}
+                      id={`patient-search-option-${index}`}
+                      role="option"
+                      aria-selected={index === activeIndex}
+                      type="button"
+                      // The keyboard highlight and the mouse hover are the same visual state on purpose —
+                      // two competing highlights in one list is how a user loses track of what Enter will do.
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onClick={() => goToPatient(patient.id)}
+                      className={cn(
+                        "flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm transition-colors",
+                        index === activeIndex ? "bg-accent text-accent-foreground" : "hover:bg-accent",
+                      )}
+                    >
+                      <span className="font-medium">
+                        {patient.firstName} {patient.lastName}
+                      </span>
+                      {detail && <span className="text-xs tabular-nums text-muted-foreground">{detail}</span>}
+                    </button>
+                  )
+                })
               )}
             </div>
           )}

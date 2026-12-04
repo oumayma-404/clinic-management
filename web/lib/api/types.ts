@@ -900,6 +900,8 @@ export interface PatientDto {
    */
   version: number;
   id: string;
+  /** « N° patient » — 1, 2, 3… per cabinet, given by the server, read-only. Print it with `formatPatientNumber`. */
+  number: number;
   firstName: string;
   lastName: string;
   /**

@@ -19,7 +19,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { formatCalendarDay, formatDT, formatDate, formatDateFr, formatDateTime, formatFileSize, quoteFr, todayLocalIso } from "@/lib/format"
+import { formatCalendarDay, formatDT, formatDate, formatDateFr, formatDateTime, formatFileSize, formatPatientNumber, quoteFr, todayLocalIso } from "@/lib/format"
 import { canRecordFiche, ficheHref } from "@/lib/visits/fiche-door"
 import { CREATABLE_DOCUMENT_TEMPLATES, documentTypeLabel } from "@/lib/documents"
 import {
@@ -1742,6 +1742,7 @@ export default function PatientDetailsPage() {
   const teethInTreatment = teethUnderTreatment(treatmentPlans)
 
   const patientName = getPatientName(patient)
+  const patientNumber = formatPatientNumber(patient.number)
   const age = calculateAge(patient.dateOfBirth)
 
   // Open (not-yet-done) steps of the patient's active plans — offered in the record modal to close the
@@ -2025,6 +2026,13 @@ procedureTypeId: it.procedureTypeId ?? null,
               <h1 className="min-w-0 text-2xl font-semibold leading-tight text-foreground [overflow-wrap:anywhere] sm:text-title">
                 {patientName}
               </h1>
+              {/* « N° 247 » beside the name; `nowrap` so a long name pushes it to its own line, never splits it. */}
+              {patientNumber && (
+                <span className="whitespace-nowrap rounded-md border bg-card px-2 py-0.5 text-sm font-medium tabular-nums text-muted-foreground">
+                  <span aria-hidden="true">{patientNumber}</span>
+                  <span className="sr-only">Numéro de patient {patient.number}</span>
+                </span>
+              )}
             </div>
 
             {/*

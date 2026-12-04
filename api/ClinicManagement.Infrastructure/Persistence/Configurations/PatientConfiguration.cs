@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.ValueObjects;
@@ -10,12 +12,27 @@ public class PatientConfiguration : IEntityTypeConfiguration<Patient>
 {
     public void Configure(EntityTypeBuilder<Patient> builder)
     {
-        builder.ToTable("Patients");
+        builder.ToTable("Patients", t =>
+            t.HasCheckConstraint("CK_Patients_Number_Positive", "\"Number\" > 0"));
 
         builder.HasKey(p => p.Id);
 
         builder.Property(p => p.Id)
             .ValueGeneratedNever();
+
+        // Given by the trigger `trg_patients_assign_number` (migration AddPatientNumber): 0 is sent as « not set ».
+        // An explicit number (archive restore) is kept; an update never sends it.
+        var number = builder.Property(p => p.Number)
+            .IsRequired()
+            .ValueGeneratedOnAdd()
+            .Metadata;
+        // ⚠️ Not an identity column: that is one sequence for every cabinet, never 1, 2, 3 per cabinet.
+        number.SetValueGenerationStrategy(NpgsqlValueGenerationStrategy.None);
+        number.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
+
+        // ⚠️ In the database this is a DEFERRABLE unique constraint of the same name (the relay defers it) — never DropIndex it.
+        builder.HasIndex(p => new { p.ClinicId, p.Number })
+            .IsUnique();
 
         builder.Property(p => p.FirstName)
             .IsRequired()
