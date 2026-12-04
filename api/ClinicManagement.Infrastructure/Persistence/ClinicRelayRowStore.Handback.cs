@@ -404,15 +404,18 @@ public sealed partial class ClinicRelayRowStore : IRelayHandbackStore
             await EnsureNoneOutsideClinicAsync(scope, table, keys, clinicId, cancellationToken);
         }
 
+        var patientsBefore = await ReadPatientNumberingAsync(scope, clinicId, byTable, cancellationToken);
+
         var upserted = new List<(ClinicRelayTable Table, List<JsonElement> Rows)>();
         foreach (var table in tables.Tables.Where(byTable.ContainsKey))
         {
             var live = byTable[table].Where(r => r.Row is not null).Select(r => r.Row!.Value).ToList();
-            await UpsertAsync(scope, table, live, cancellationToken, CloudKeptColumns(table));
+            await UpsertAsync(scope, table, live, cancellationToken, ReturnKeptColumns(table));
             upserted.Add((table, live));
         }
 
         await WriteDeferredAsync(scope, upserted, cancellationToken);
+        await RenumberTakenPatientNumbersAsync(scope, clinicId, byTable, patientsBefore, cancellationToken);
 
         // ...and every row written must sit in this cabinet once written (its ClinicId, or its parent's).
         foreach (var (table, _) in upserted)
@@ -537,6 +540,115 @@ public sealed partial class ClinicRelayRowStore : IRelayHandbackStore
         }
 
         return names.Select(n => ColumnOf(table, n)).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>What a return never overwrites: <see cref="CloudKeptColumns"/> and <see cref="ClinicRelayScope.ReturnKept"/>.</summary>
+    private static IReadOnlySet<string> ReturnKeptColumns(ClinicRelayTable table)
+    {
+        var kept = CloudKeptColumns(table);
+        return ClinicRelayScope.ReturnKept.TryGetValue(table.Name, out var returnKept)
+            ? kept.Concat(returnKept.Select(n => ColumnOf(table, n))).ToHashSet(StringComparer.Ordinal)
+            : kept;
+    }
+
+    /// <summary>The returned patients the cloud does not hold yet, and the highest « N° » the cloud had given before the return.</summary>
+    private sealed record PatientsBeforeReturn(IReadOnlyList<string> NewKeys, int GivenBefore);
+
+    private async Task<PatientsBeforeReturn?> ReadPatientNumberingAsync(
+        RelayScope scope, Guid clinicId, IReadOnlyDictionary<ClinicRelayTable, List<RelayRow>> byTable,
+        CancellationToken cancellationToken)
+    {
+        var table = Plan.Find(nameof(Patient));
+        if (table is null || !byTable.TryGetValue(table, out var rows))
+        {
+            return null;
+        }
+
+        var keys = rows.Where(r => r.Row is not null).Select(r => r.Key).ToList();
+        if (keys.Count == 0)
+        {
+            return null;
+        }
+
+        var held = new HashSet<string>(StringComparer.Ordinal);
+        await using (var command = scope.Command(
+                         $"SELECT {KeyExpression(table, "a")} FROM {table.QualifiedName} a "
+                         + $"WHERE {KeyMatch(table, "a")} AND {Scope(table, "a", 0)}",
+                         ("keys", KeysJson(table, keys)), ("clinic", clinicId)))
+        {
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                held.Add(reader.GetString(0));
+            }
+        }
+
+        var number = Q(ColumnOf(table, nameof(Patient.Number)));
+        var clinic = Q(ColumnOf(table, nameof(Patient.ClinicId)));
+        await using var given = scope.Command(
+            $"SELECT GREATEST(COALESCE((SELECT c.\"LastNumber\" FROM {Q(PatientNumbering.CounterTable)} c "
+            + $"WHERE c.\"ClinicId\" = @clinic), 0), COALESCE((SELECT MAX(a.{number}) FROM {table.QualifiedName} a "
+            + $"WHERE a.{clinic} = @clinic), 0))",
+            ("clinic", clinicId));
+        var givenBefore = Convert.ToInt32(await given.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
+
+        return new PatientsBeforeReturn(keys.Where(k => !held.Contains(k)).ToList(), givenBefore);
+    }
+
+    /// <summary>
+    /// A patient the PC created during a cut keeps its « N° » only if the cloud never gave that number — not to a patient
+    /// still here, not to one deleted since. The others take one block of the cloud's next numbers, oldest first; the
+    /// PC's copy follows, since the return logs every row it wrote.
+    /// </summary>
+    private async Task RenumberTakenPatientNumbersAsync(
+        RelayScope scope, Guid clinicId, IReadOnlyDictionary<ClinicRelayTable, List<RelayRow>> byTable,
+        PatientsBeforeReturn? before, CancellationToken cancellationToken)
+    {
+        var table = Plan.Find(nameof(Patient));
+        if (table is null || before is null || !byTable.TryGetValue(table, out var rows))
+        {
+            return;
+        }
+
+        var keys = rows.Where(r => r.Row is not null).Select(r => r.Key).ToList();
+        var number = Q(ColumnOf(table, nameof(Patient.Number)));
+        var clinic = Q(ColumnOf(table, nameof(Patient.ClinicId)));
+        var created = Q(ColumnOf(table, nameof(Patient.CreatedAt)));
+        var id = Q(table.KeyColumns[0]);
+        var key = KeyExpression(table, "a");
+
+        var taken = new List<string>();
+        await using (var command = scope.Command(
+                         $"SELECT {key} FROM {table.QualifiedName} a WHERE {KeyMatch(table, "a")} AND {Scope(table, "a", 0)} "
+                         + $"AND (({key} IN (SELECT jsonb_array_elements_text(@fresh::jsonb)) AND a.{number} <= @given) "
+                         + $"OR EXISTS (SELECT 1 FROM {table.QualifiedName} o WHERE o.{clinic} = a.{clinic} "
+                         + $"AND o.{number} = a.{number} AND o.{id} <> a.{id})) ORDER BY a.{created}, a.{id}",
+                         ("keys", KeysJson(table, keys)), ("clinic", clinicId),
+                         ("fresh", JsonSerializer.Serialize(before.NewKeys)), ("given", before.GivenBefore)))
+        {
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                taken.Add(reader.GetString(0));
+            }
+        }
+
+        if (taken.Count == 0)
+        {
+            return;
+        }
+
+        await using var reserve = scope.Command(
+            $"SELECT {Q(PatientNumbering.ReserveFunction)}(@clinic, @count, 0)",
+            ("clinic", clinicId), ("count", taken.Count));
+        var first = Convert.ToInt32(await reserve.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture)
+                    - taken.Count + 1;
+
+        var numbers = JsonArrayOf(taken.Select((k, i) => new JsonObject { ["k"] = k, ["n"] = first + i }.ToJsonString()));
+        await scope.ExecuteAsync(
+            $"UPDATE {table.QualifiedName} a SET {number} = m.n FROM json_to_recordset(@numbers::json) AS m(k text, n int) "
+            + $"WHERE {key} = m.k AND {Scope(table, "a", 0)}",
+            cancellationToken, ("numbers", numbers), ("clinic", clinicId));
     }
 
     /// <summary>FR-11: the latest sign-in, the higher failure count, the later lockout — and nothing else of the account.</summary>

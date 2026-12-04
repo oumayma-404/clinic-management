@@ -67,6 +67,13 @@ public static class ClinicRelayScope
             [nameof(Clinic)] = ClinicArchiveScope.Redacted[nameof(Clinic)].ToArray(),
         };
 
+    /// <summary>Columns a PC de secours return never overwrites on a row the cloud holds: a patient's « N° », once given.</summary>
+    public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> ReturnKept =
+        new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+        {
+            [nameof(Patient)] = new[] { nameof(Patient.Number) },
+        };
+
     private static readonly object Gate = new();
     private static IModel? _cachedModel;
     private static ClinicRelayPlan? _cachedPlan;

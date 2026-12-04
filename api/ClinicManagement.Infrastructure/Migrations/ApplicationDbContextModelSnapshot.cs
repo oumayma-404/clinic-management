@@ -3219,6 +3219,11 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("text");
 
+                    b.Property<int>("Number")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
+
                     b.Property<string>("Occupation")
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
@@ -3268,7 +3273,13 @@ namespace ClinicManagement.Infrastructure.Migrations
 
                     b.HasIndex("ClinicId", "IsArchived");
 
-                    b.ToTable("Patients", (string)null);
+                    b.HasIndex("ClinicId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("Patients", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Patients_Number_Positive", "\"Number\" > 0");
+                        });
                 });
 
             modelBuilder.Entity("ClinicManagement.Domain.Entities.PatientFamilyHistory", b =>

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Features.Backup.Archive;
+using ClinicManagement.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -224,6 +225,8 @@ public class ClinicArchiveStore : IClinicArchiveStore
         var refusedForeignParent = 0;
         var refusedConflictingParent = 0;
         var refusedTakenId = 0;
+        var toNumber = new List<(EntityEntry Entry, int? Archived)>();
+        var highestKept = 0;
 
         foreach (var (id, row) in byId)
         {
@@ -286,7 +289,23 @@ public class ClinicArchiveStore : IClinicArchiveStore
                 continue;
             }
 
+            var archivedNumber = ArchivedPatientNumber(plan, row);
             var collision = CollidingIndex(uniqueKeys, row, clinicId);
+            if (archivedNumber is not null && (archivedNumber <= 0 || (collision is not null && IsPatientNumber(collision))))
+            {
+                // A number is not a legal sequence: a patient whose N° was given again since the archive, or who predates
+                // the N°, comes back with the cabinet's next one rather than being refused with every row hanging off it.
+                var renumber = StageInsert(plan.EntityType, row, clinicId);
+                renumber.Property(nameof(Patient.Number)).CurrentValue = 0;
+                _staged.Add(renumber);
+                toNumber.Add((renumber, archivedNumber > 0 ? archivedNumber : null));
+
+                cabinetIds.Add(id);
+                storageKeys.AddRange(StorageKeysOf(plan.Name, row));
+                restored++;
+                continue;
+            }
+
             if (collision is not null)
             {
                 // AC-3's « sans gap ni collision ». The scenario is the feature's own: rows are lost, the practice
@@ -295,8 +314,8 @@ public class ClinicArchiveStore : IClinicArchiveStore
                 // DbUpdateException taking the whole restore down with no report at all.
                 conflicts++;
                 warnings.Add(
-                    $"« {table} » : un enregistrement existe déjà sous un autre identifiant ({collision}). "
-                    + "Il n'a pas été remis en place.");
+                    $"« {table} » : un enregistrement existe déjà sous un autre identifiant "
+                    + $"({string.Join(", ", collision.Properties.Select(p => p.Name))}). Il n'a pas été remis en place.");
                 continue;
             }
 
@@ -307,6 +326,12 @@ public class ClinicArchiveStore : IClinicArchiveStore
             RegisterUniqueKeys(uniqueKeys, row, clinicId);
             storageKeys.AddRange(StorageKeysOf(plan.Name, row));
             restored++;
+            highestKept = Math.Max(highestKept, archivedNumber ?? 0);
+        }
+
+        if (toNumber.Count > 0)
+        {
+            await NumberPatientsAsync(table, clinicId, toNumber, highestKept, warnings, cancellationToken);
         }
 
         _cabinetIds[table] = cabinetIds;
@@ -615,7 +640,7 @@ public class ClinicArchiveStore : IClinicArchiveStore
         return keys;
     }
 
-    private static string? CollidingIndex(
+    private static IIndex? CollidingIndex(
         Dictionary<IIndex, HashSet<string>> keys, JsonObject row, Guid clinicId)
     {
         foreach (var (index, seen) in keys)
@@ -624,11 +649,65 @@ public class ClinicArchiveStore : IClinicArchiveStore
 
             if (composed is not null && seen.Contains(composed))
             {
-                return string.Join(", ", index.Properties.Select(p => p.Name));
+                return index;
             }
         }
 
         return null;
+    }
+
+    private static bool IsPatientNumber(IIndex index) =>
+        index.DeclaringEntityType.ClrType == typeof(Patient)
+        && index.Properties.Any(p => p.Name == nameof(Patient.Number));
+
+    /// <summary>A patient row's archived « N° »: null off the Patients table, 0 when the archive predates the N°.</summary>
+    private static int? ArchivedPatientNumber(ClinicArchiveTablePlan plan, JsonObject row)
+    {
+        if (plan.EntityType.ClrType != typeof(Patient))
+        {
+            return null;
+        }
+
+        return row.TryGetPropertyValue(nameof(Patient.Number), out var value) && Convert(value, typeof(int)) is int number
+            ? number
+            : 0;
+    }
+
+    /// <summary>
+    /// Gives the staged patients one block of the cabinet's next numbers, oldest first (<c>CreatedAt</c>, then
+    /// <c>Id</c>), above every number this restore keeps — and names each patient whose archived N° was taken.
+    /// </summary>
+    private async Task NumberPatientsAsync(
+        string table, Guid clinicId, List<(EntityEntry Entry, int? Archived)> pending, int floor,
+        List<string> warnings, CancellationToken cancellationToken)
+    {
+        var last = (await _context.Database
+            .SqlQueryRaw<int>(
+                $"SELECT \"{PatientNumbering.ReserveFunction}\"({{0}}, {{1}}, {{2}}) AS \"Value\"",
+                clinicId, pending.Count, floor)
+            .ToListAsync(cancellationToken)).Single();
+
+        var next = last - pending.Count + 1;
+        var renumbered = new List<string>();
+        foreach (var (entry, archived) in pending
+                     .OrderBy(p => (DateTime)p.Entry.Property(nameof(Patient.CreatedAt)).CurrentValue!)
+                     .ThenBy(p => (Guid)p.Entry.Property(nameof(Patient.Id)).CurrentValue!))
+        {
+            entry.Property(nameof(Patient.Number)).CurrentValue = next;
+            if (archived is not null)
+            {
+                renumbered.Add($"N° {archived} → N° {next}");
+            }
+
+            next++;
+        }
+
+        if (renumbered.Count > 0)
+        {
+            warnings.Add(
+                $"« {table} » : {renumbered.Count} patient(s) ont reçu un nouveau numéro, l'ancien ayant été donné "
+                + $"à un autre patient depuis l'archive ({string.Join(", ", renumbered)}).");
+        }
     }
 
     private static void RegisterUniqueKeys(

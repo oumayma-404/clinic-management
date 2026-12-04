@@ -99,6 +99,17 @@ export function ordinalFr(n: number): string {
   return n === 1 ? "1er" : `${n}e`;
 }
 
+/** A patient's number, or null when there is none (the server sends 0 only for a row it has not numbered). */
+export function patientNumberOf(n: number | null | undefined): number | null {
+  return n && n > 0 ? n : null;
+}
+
+/** « N° 247 » — a patient's number, with a no-break space so « N° » never ends a line alone; null when none. */
+export function formatPatientNumber(n: number | null | undefined): string | null {
+  const number = patientNumberOf(n);
+  return number === null ? null : `N° ${number}`;
+}
+
 /**
  * Format a byte count with French units — « o / Ko / Mo », not « B / KB / MB » (AC-P3.51). Decimal separator
  * is a comma, matching every other number the app prints.

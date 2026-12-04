@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ClinicManagement.Domain.Common;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.ValueObjects;
@@ -7,6 +8,12 @@ namespace ClinicManagement.Domain.Entities;
 public class Patient : AggregateRoot<Guid>
 {
     public Guid ClinicId { get; private set; }
+
+    /// <summary>« N° patient » — 1, 2, 3… per cabinet, never changed, never given twice.</summary>
+    /// <remarks>⚠️ No C# writes it: the database trigger <c>trg_patients_assign_number</c> gives it at insert, so every
+    /// insert path (form, import, archive restore, PC de secours) gets one. 0 until the first save.</remarks>
+    public int Number { get; private set; }
+
     public string FirstName { get; private set; }
     public string LastName { get; private set; }
     /// <summary>

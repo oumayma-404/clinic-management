@@ -35,7 +35,7 @@ import { getErrorMessage, showErrorToast } from "@/lib/errors"
 import { EditPatientDialog } from "@/components/edit-patient-dialog"
 import { PatientSummaryModal } from "@/components/patient-summary-modal"
 import { useSession } from "@/lib/auth/session"
-import { formatDate } from "@/lib/format"
+import { formatDate, formatPatientNumber, patientNumberOf } from "@/lib/format"
 import { DataTablePagination } from "@/components/ui/data-table-pagination"
 import { usePagedList } from "@/lib/hooks/use-paged-list"
 import { quoteFr } from "@/lib/format"
@@ -84,10 +84,16 @@ interface PatientsTableProps {
 }
 
 /**
- * Column widths the loading skeleton mirrors, in the table's own order — Nom, Date de naissance, Téléphone,
- * Email, Statut, Actions. Kept beside the table so the two cannot drift into different shapes.
+ * Column widths the loading skeleton mirrors, in the table's own order — N°, Nom, Date de naissance, Téléphone,
+ * Email, Statut, Actions. Kept beside the table so the two cannot drift into different shapes; the N° bar follows
+ * its column's `xl` breakpoint.
  */
-const PATIENT_COLUMN_WIDTHS = ["w-[22%]", "w-[16%]", "w-[16%]", "w-[22%]", "w-[14%]", "w-[10%]"] as const
+const PATIENT_COLUMN_WIDTHS = [
+  "hidden w-[5%] xl:block", "w-[21%]", "w-[15%]", "w-[15%]", "w-[21%]", "w-[13%]", "w-[10%]",
+] as const
+
+/** The « N° » column shows from `xl`; below it the number rides on the Nom cell's second line. */
+const NUMBER_COLUMN = "hidden xl:table-cell"
 
 export function PatientsTable({
   searchQuery,
@@ -454,7 +460,9 @@ export function PatientsTable({
               const age = calculateAge(p.dateOfBirth)
               // « âge inconnu » rather than nothing: an absent line reads as a rendering gap, while the patient
               // genuinely has no date of birth on file (AC-18).
-              return age !== null ? `${age} ans` : "âge inconnu"
+              return [formatPatientNumber(p.number), age !== null ? `${age} ans` : "âge inconnu"]
+                .filter(Boolean)
+                .join(" · ")
             }}
             status={(p) => (p.isArchived ? archivedBadge(p) : null)}
             /*
@@ -524,6 +532,10 @@ export function PatientsTable({
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className={`${NUMBER_COLUMN} w-0 whitespace-nowrap`}>
+                  <span aria-hidden="true">N°</span>
+                  <span className="sr-only">Numéro de patient</span>
+                </TableHead>
                 <TableHead>Nom</TableHead>
                 <TableHead>Date de naissance</TableHead>
                 <TableHead>Téléphone</TableHead>
@@ -537,19 +549,23 @@ export function PatientsTable({
                 <TableRow>
                   {/* `p-0` so the shared `EmptyState` owns its own vertical rhythm instead of being centred
                       inside a fixed `h-24` cell — the two paddings fought and the icon chip was clipped. */}
-                  <TableCell colSpan={6} className="p-0">
+                  <TableCell colSpan={7} className="p-0">
                     {emptyState}
                   </TableCell>
                 </TableRow>
               ) : (
                 patients.map((patient) => {
                   const age = calculateAge(patient.dateOfBirth)
+                  const number = formatPatientNumber(patient.number)
                   return (
                     <TableRow 
                       key={patient.id} 
                       onClick={(e) => handleRowClick(patient, e)} 
                       className="cursor-pointer hover:bg-muted/50"
                     >
+                      <TableCell className={`${NUMBER_COLUMN} whitespace-nowrap tabular-nums text-muted-foreground`}>
+                        {patientNumberOf(patient.number) ?? "—"}
+                      </TableCell>
                       {/*
                         The initials disc is the row's anchor.
 
@@ -571,6 +587,7 @@ export function PatientsTable({
                           <div className="min-w-0">
                             <p className="text-foreground">{getPatientName(patient)}</p>
                             <p className="text-xs text-muted-foreground">
+                              {number && <span className="tabular-nums xl:hidden">{number} · </span>}
                               {age !== null ? `${age} ans` : "âge inconnu"}
                             </p>
                           </div>
