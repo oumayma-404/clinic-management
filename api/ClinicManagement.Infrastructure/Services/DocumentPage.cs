@@ -24,6 +24,9 @@ internal static class DocumentPage
     // The gap between the header band and the first line of content; the band carries its own white space too.
     private const float GapBelowHeaderCm = 0.6f;
 
+    // The same gap above the footer band: without it the signature sat on the paper's own rule above its pied de page.
+    private const float GapAboveFooterCm = 0.6f;
+
     public static void Compose(
         PageDescriptor page, LetterheadImages? letterhead, Action<IContainer> content, Action<IContainer> footer)
     {
@@ -64,6 +67,7 @@ internal static class DocumentPage
             column.Item().PaddingHorizontal(SideMarginCm, Unit.Centimetre).Element(footer);
             if (letterhead.Footer != null)
             {
+                column.Item().Height(GapAboveFooterCm, Unit.Centimetre);
                 column.Item().Element(band => Band(band, letterhead.Footer));
             }
             else
