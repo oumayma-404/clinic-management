@@ -26,8 +26,12 @@ test.describe("HP-22 · « Remplir la fiche » — browser @mutating @t0", () =>
   const textValues = (d: any): Promise<string[]> =>
     d.locator("textarea").evaluateAll((els: HTMLTextAreaElement[]) => els.map((e) => e.value))
   const letters = (s: string | null | undefined) => new Set((s ?? "").toUpperCase().replace(/[^A-Z]/g, "").split(""))
-  /** Text painted on the fiche, the box excluded: a controlled textarea's value is also its text content. */
-  const shown = (d: any, text: RegExp) => d.getByText(text).and(d.locator(":not(textarea)"))
+  /** Text painted on the fiche, the box excluded: a controlled textarea's value is also its text content, and the
+   *  words read stay under the box (« Votre texte »). */
+  const shown = (d: any, text: RegExp) =>
+    d.getByText(text).and(d.locator(":not(textarea)")).and(d.locator(":not([data-read-texts] *)"))
+  /** The words a fill read, kept under the box. */
+  const readTexts = (d: any) => d.getByRole("list", { name: "Votre texte" })
 
   async function fill(d: any, text: string) {
     await box(d).fill(text)
@@ -290,5 +294,38 @@ test.describe("HP-22 · « Remplir la fiche » — browser @mutating @t0", () =>
 
     await expect(undoButton(d), "an undo now would revert the typed word too").toHaveCount(0)
     await expect(note).toHaveValue(`${read.notes[0]} ok`)
+  })
+
+  test("FICHE-61 · the words read stay under the box after the fill, and « Annuler » moves them back into it", async ({
+    api,
+    page,
+    patient,
+    sharedContext,
+  }) => {
+    const p = await patient("RemplirTexte")
+    await gotoApp(page, `/patients/${p.id}?addRecord=1`, sharedContext)
+    const d = fiche(page)
+    await fill(d, SEANCE)
+    await expect(undoButton(d)).toBeVisible()
+    await expect(box(d), "the field empties").toHaveValue("")
+    await expect(readTexts(d).getByRole("listitem"), "the words stay on screen").toHaveCount(1)
+    await expect(readTexts(d)).toContainText(SEANCE)
+
+    // Work elsewhere on the fiche ends « Annuler », never the words.
+    await d.getByText("Actes de la séance").first().click()
+    await expect(undoButton(d)).toHaveCount(0)
+    await expect(readTexts(d)).toContainText(SEANCE)
+
+    await fill(d, NOTE_ONLY)
+    const items = readTexts(d).getByRole("listitem")
+    await expect(items, "each fill keeps its own words, oldest first").toHaveCount(2)
+    await expect(items.nth(0)).toContainText(SEANCE)
+    await expect(items.nth(1)).toContainText(NOTE_ONLY)
+
+    await undoButton(d).click()
+    await expect(items, "the undone fill's words leave the list…").toHaveCount(1)
+    await expect(items.nth(0)).toContainText(SEANCE)
+    await expect(box(d), "…for the field").toHaveValue(NOTE_ONLY)
+    expect(await savedRecords(api, p.id), "nothing is saved").toHaveLength(0)
   })
 })

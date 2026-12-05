@@ -31,6 +31,7 @@ test.describe("HP-22 · « Remplir la fiche » — dictée @mutating @t0", () =>
   const fillFromBox = (d: any) => d.getByRole("button", { name: "Remplir la fiche", exact: true })
   const undoButton = (d: any) => d.getByRole("button", { name: "Annuler le remplissage" })
   const card = (d: any, name: string) => d.getByRole("button", { name: `Supprimer ${name}`, exact: true })
+  const readTexts = (d: any) => d.getByRole("list", { name: "Votre texte" })
   const saveButton = (d: any) => d.getByRole("button", { name: /^(Enregistrer la séance|Terminer la séance)/ })
 
   /** Every recording is answered with `answer`: `{ text }` writes it out, `{ status }` fails it. */
@@ -78,7 +79,7 @@ test.describe("HP-22 · « Remplir la fiche » — dictée @mutating @t0", () =>
   }) => {
     const p = await patient("DicteeRemplir")
     await stubSays(DICTATED)
-    const { id, acts, catalogue } = await readyDictation(api, p.id)
+    const { id, text, acts, catalogue } = await readyDictation(api, p.id)
 
     // The worker heard the cabinet's own vocabulary, and nothing about the patient.
     const sent = (await (await fetch(`${SPEECH_STUB}/stub/requests`)).json()) as any[]
@@ -98,6 +99,7 @@ test.describe("HP-22 · « Remplir la fiche » — dictée @mutating @t0", () =>
     await expect(undoButton(d), "the fill reports in the box").toBeVisible()
     for (const act of acts) await expect(card(d, act.name), `« ${act.name} » has its card`).toBeVisible()
     await expect(draft(d), "a read draft leaves").toHaveCount(0)
+    await expect(readTexts(d), "its words stay on screen").toContainText(text)
     await expect(box(d), "what was typed in the box is untouched").toHaveValue(TYPED)
     expect(await stillOffered(api, p.id, id), "nothing is marked before the save").toBe(true)
 

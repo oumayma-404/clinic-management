@@ -20,6 +20,11 @@ suggestions the doctor taps. Plan: [`blueprint.md`](blueprint.md). Status: [`pro
   and when the fiche's server copy changes — its snapshot would revert that work too.
 - **The box clears after a fill**, so a second press cannot add the acts twice. No `maxLength` in the browser: the
   server refuses past 2 000 characters in French, and a cap would cut a paste in silence.
+- **The words read stay on screen under the box (« Votre texte »)**, typed and dictated alike, oldest first, until the
+  fiche closes — asked for from use (2026-12-05): with the field emptied, the doctor had nothing to check the filled
+  fiche against. Work elsewhere ends « Annuler », never the words. « Annuler » moves the last fill's words out of the
+  list and back into the field, so they are never in two places. A typed fill that moved nothing keeps its text in
+  the field and adds no entry; a dictation always adds one, since its draft leaves either way.
 - **Not subscription-exempt**: it fills a fiche an expired cabinet cannot save (the ordonnance aperçu's reasoning).
 - **Never log the text.** It is patient data.
 

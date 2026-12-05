@@ -11,9 +11,11 @@
  * step would also wipe every step after it.
  * ⚠️ A dictation fills through the same read as typed text (`fiche-from-text` Part 3). It counts as used only while
  * its fill stands: « Annuler » gives its words to the box, and a later fill of the box uses it again.
+ * ⚠️ The field empties after a fill, but the words read stay under it (« Votre texte ») until the fiche closes, so the
+ * doctor can check the fiche against them. « Annuler » moves them back into the field: one place at a time.
  */
 import { useEffect, useId, useRef, useState } from "react"
-import { ClipboardPen, Loader2, Undo2 } from "lucide-react"
+import { ClipboardPen, Loader2, Mic, PenLine, Undo2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -66,8 +68,17 @@ interface FillResult {
   dictationIds: string[]
   /** The suggestions added, offered again by « Annuler ». */
   accepted: string[]
+  /** A fill's words under the box, which « Annuler » moves back into it. */
+  readId: number | null
   /** The step « Annuler » leads back to. */
   previous: FillResult | null
+}
+
+/** Words a fill read, kept on screen once they left the field or the draft. */
+interface ReadText {
+  id: number
+  text: string
+  dictated: boolean
 }
 
 const rowKey = (batchId: number, index: number) => `${batchId}:${index}`
@@ -86,6 +97,9 @@ export function FicheQuickEntry({
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<FillResult | null>(null)
   const [batches, setBatches] = useState<SuggestionBatch[]>([])
+  const [readTexts, setReadTexts] = useState<ReadText[]>([])
+  const nextReadId = useRef(1)
+  const readListId = useId()
   const boxRef = useRef<HTMLDivElement>(null)
   const fieldRef = useRef<HTMLTextAreaElement>(null)
   const inFlight = useRef(false)
@@ -204,6 +218,9 @@ export function FicheQuickEntry({
       const used = dictation ? [dictation.id] : outcome.undo ? [...boxDictations.current] : []
       if (!dictation && outcome.undo) boxDictations.current.clear()
       for (const id of used) onDictationUsed?.(id)
+      // The words leave the field (or the draft) here; they stay readable under the box.
+      const readId = dictation || outcome.undo ? nextReadId.current++ : null
+      if (readId !== null) setReadTexts((current) => [...current, { id: readId, text: value, dictated: !!dictation }])
       // Only the latest fill can be undone: an older « Annuler » would also wipe the fills after it.
       setResult({
         kind: "fill",
@@ -214,6 +231,7 @@ export function FicheQuickEntry({
         batchId,
         dictationIds: outcome.undo ? used : [],
         accepted: [],
+        readId,
         previous: null,
       })
       // Cleared, so a second press cannot add the same acts twice.
@@ -259,6 +277,7 @@ export function FicheQuickEntry({
       batchId: null,
       dictationIds: [],
       accepted: picked.map((row) => row.key),
+      readId: null,
       previous: shown?.undo ? shown : null,
     })
   }
@@ -282,6 +301,7 @@ export function FicheQuickEntry({
       onDictationUndone?.(id)
     }
     setResult(null)
+    if (shown.readId !== null) setReadTexts((current) => current.filter((read) => read.id !== shown.readId))
     // The words go back to the box — after whatever was typed since, never over it.
     const given = shown.text ?? ""
     setText((current) => (current.trim() === "" ? given : `${current.trimEnd()}\n${given}`))
@@ -351,6 +371,32 @@ export function FicheQuickEntry({
           )}
         </div>
       </div>
+      {readTexts.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <p id={readListId} className="text-xs font-medium text-muted-foreground">
+            Votre texte
+          </p>
+          {/* `relative`: the sr-only labels are absolute, and must not escape this scroller. */}
+          <ul
+            data-read-texts
+            aria-labelledby={readListId}
+            tabIndex={0}
+            className="relative max-h-48 divide-y overflow-y-auto rounded-md bg-muted/50 px-3"
+          >
+            {readTexts.map((read) => (
+              <li key={read.id} className="flex items-start gap-2 py-2 text-sm">
+                {read.dictated ? (
+                  <Mic className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                ) : (
+                  <PenLine className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                )}
+                <span className="sr-only">{read.dictated ? "Dicté : " : "Écrit : "}</span>
+                <span className="min-w-0 whitespace-pre-wrap break-words">{read.text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <FicheAiSuggestions
         rows={offered}
         loading={suggestionsLoading}
