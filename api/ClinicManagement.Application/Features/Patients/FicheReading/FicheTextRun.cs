@@ -33,8 +33,9 @@ internal sealed partial class FicheTextRun
         public int ImportantFrom { get; set; }
     }
 
-    /// <summary>A piece of a sentence's note. <see cref="Dental"/>: it names a tooth, an act or a drug unread.</summary>
-    private readonly record struct NotePart(int Position, string Text, bool Dental);
+    /// <summary>A piece of a sentence's note, the words [Position, End). <see cref="Dental"/>: it names a tooth, an act
+    /// or a drug unread.</summary>
+    private readonly record struct NotePart(int Position, int End, string Text, bool Dental);
 
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
 
@@ -186,6 +187,12 @@ internal sealed partial class FicheTextRun
             return false;
         }
 
+        // « 3*7 » is a posology (3 a day, 7 days), never two statements.
+        if (token.Text == "*" && i > sentenceFrom && _t[i - 1].IsNumber && i + 1 < _t.Count && _t[i + 1].IsNumber)
+        {
+            return false;
+        }
+
         if (SoftStops.Contains(token.Text))
         {
             return true;
@@ -213,8 +220,16 @@ internal sealed partial class FicheTextRun
         var waiting = new List<Clause>();
         foreach (var clause in clauses)
         {
-            var toAct = AttachesToAct(clause);
             var previous = result.Count > 0 && waiting.Count == 0 ? result[^1] : null;
+
+            // « soin de carie, dents 16 et 36 patient anxieux »: the teeth are the act's, the rest is the next thing said.
+            if (previous is not null && HasActHead(previous) && TeethLeadEnd(clause) is { } teethEnd)
+            {
+                previous.To = teethEnd;
+                clause.From = teethEnd;
+            }
+
+            var toAct = AttachesToAct(clause);
 
             // « couronne 36 : à prévoir » — a plan that describes the act before it is about that act.
             if (previous is not null && HasActHead(previous) && StartsWithDescribingPlan(clause))
@@ -291,6 +306,41 @@ internal sealed partial class FicheTextRun
         return true;
     }
 
+    /// <summary>
+    /// Where the teeth end in a clause opened by « dent(s) » that goes on with something else — « dents 16 et 36
+    /// patient anxieux » — or null. Only after « dent(s) »: « 46 douleur » is a complaint about 46, not its act.
+    /// </summary>
+    private int? TeethLeadEnd(Clause clause)
+    {
+        var (from, to) = (clause.From, clause.To);
+        if (!_t[from].IsWord || _t[from].Text is not ("dent" or "dents") || HasActHead(clause) || HasDrugHead(clause)
+            || ExamenNouns(from, to).Count > 0)
+        {
+            return null;
+        }
+
+        var (slice, local) = Slice(from, to);
+        if (!ToothTextParser.Scan(slice, local).Any(item => item.Kind != ToothTextParser.ToothItemKind.Face))
+        {
+            return null;
+        }
+
+        var end = -1;
+        for (var k = from + 1; k < to; k++)
+        {
+            if (local[k - from] && !_used[k])
+            {
+                end = k + 1;
+            }
+            else if (!_t[k].IsPunct && !(_t[k].IsWord && IsFiller(_t[k].Text)))
+            {
+                break;
+            }
+        }
+
+        return end > from && Meaningful(end, to) ? end : null;
+    }
+
     private bool HasActHead(Clause clause) => ActHitsIn(clause.From, clause.To).Any(h => h.Match.IsStrong);
 
     private bool StartsWithDescribingPlan(Clause clause)
@@ -330,9 +380,35 @@ internal sealed partial class FicheTextRun
         MergeSentenceActs(firstAct);
         if (state.Parts.Count > 0)
         {
-            var text = Cap(string.Join(", ", state.Parts.Select(p => p.Text)));
-            _notes.Add((state.Parts[0].Position, text, state.Parts.Any(p => p.Dental)));
+            _notes.Add((state.Parts[0].Position, Cap(JoinParts(state.Parts)), state.Parts.Any(p => p.Dental)));
         }
+    }
+
+    /// <summary>
+    /// The pieces of a sentence's note. Pieces with only punctuation between them are quoted as written (« 3*7 »,
+    /// « anxieux : tendu »); a « , » joins pieces something else was read between.
+    /// </summary>
+    private string JoinParts(List<NotePart> parts)
+    {
+        var pieces = new List<string>();
+        var runStart = parts[0].Position;
+        var runEnd = parts[0].End;
+        var runText = parts[0].Text;
+        foreach (var part in parts.Skip(1))
+        {
+            if (runEnd <= part.Position && Enumerable.Range(runEnd, part.Position - runEnd).All(k => _t[k].IsPunct))
+            {
+                runEnd = part.End;
+                runText = Raw(runStart, runEnd);
+                continue;
+            }
+
+            pieces.Add(runText);
+            (runStart, runEnd, runText) = (part.Position, part.End, part.Text);
+        }
+
+        pieces.Add(runText);
+        return string.Join(", ", pieces);
     }
 
     /// <summary>Reads one clause; false when a plan took the rest of the sentence.</summary>
@@ -757,7 +833,7 @@ internal sealed partial class FicheTextRun
     {
         if (from < to && Meaningful(from, to))
         {
-            state.Parts.Add(new NotePart(from, Raw(from, to), IsDental(from, to)));
+            state.Parts.Add(new NotePart(from, to, Raw(from, to), IsDental(from, to)));
         }
 
         Use(from, to);

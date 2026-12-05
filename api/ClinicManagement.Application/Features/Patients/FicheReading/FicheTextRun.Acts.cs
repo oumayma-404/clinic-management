@@ -270,7 +270,7 @@ internal sealed partial class FicheTextRun
             var evidence = Cap(Raw(mention.Owned.Min, mention.Owned.Max + 1));
             if (mention.Act is null)
             {
-                state.Parts.Add(new NotePart(mention.Owned.Min, evidence, true));
+                state.Parts.Add(new NotePart(mention.Owned.Min, mention.Owned.Max + 1, evidence, true));
                 continue;
             }
 
@@ -288,7 +288,8 @@ internal sealed partial class FicheTextRun
 
             if (mention.Leftovers.Count > 0)
             {
-                state.Parts.Add(new NotePart(mention.Owned.Min, evidence, mention.Leftovers.Any(IsDentalToken)));
+                state.Parts.Add(new NotePart(mention.Owned.Min, mention.Owned.Max + 1, evidence,
+                    mention.Leftovers.Any(IsDentalToken)));
             }
         }
 
@@ -440,15 +441,18 @@ internal sealed partial class FicheTextRun
                 continue;
             }
 
+            // « dent(s) » only introduces the teeth (« soin de carie, dents 16 et 36 »): no act word, no finding.
+            var token = _t[k];
             var hit = ActHitCovering(k);
-            if (hit is not null && !mentions.Any(m => m.Hits.Contains(hit)))
+            if (hit is not null && !mentions.Any(m => m.Hits.Contains(hit))
+                && !(hit.End - hit.Start == 1 && token.IsWord && IsFiller(token.Text)))
             {
                 return true;
             }
 
-            var token = _t[k];
-            if (!_used[k] && token.IsWord && (FicheLexicon.DentalKeywords.Contains(token.Text)
-                                              || FicheLexicon.DentalKeywords.Contains(token.Text.TrimEnd('s'))))
+            if (!_used[k] && token.IsWord && !IsFiller(token.Text)
+                && (FicheLexicon.DentalKeywords.Contains(token.Text)
+                    || FicheLexicon.DentalKeywords.Contains(token.Text.TrimEnd('s'))))
             {
                 return true;
             }

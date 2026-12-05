@@ -176,10 +176,14 @@ internal sealed partial class FicheTextRun
         return new DrugHit(at, end, drugs, false, new[] { key });
     }
 
-    /// <summary>The same word, its plural, or — for a word nothing else knows, of six letters or more — one slip.</summary>
+    /// <summary>
+    /// The same word, its plural, or — for a word nothing else knows, of six letters or more — one slip, a held key
+    /// aside (« doliprannne »).
+    /// </summary>
     private static bool DrugWordLike(string written, string known) =>
         FicheTextReader.SameWord(written, known)
-        || (written.Length >= 6 && !FicheLexicon.IsKnownWord(written) && FicheText.Like(written, known));
+        || (written.Length >= 6 && !FicheLexicon.IsKnownWord(written)
+            && (FicheText.Like(written, known) || FicheText.Like(FicheText.Squeeze(written), FicheText.Squeeze(known))));
 
     private List<DrugHit> DrugHitsIn(int from, int to)
     {
@@ -391,7 +395,7 @@ internal sealed partial class FicheTextRun
         if (!prescribed)
         {
             Array.Copy(before, 0, _used, segFrom, before.Length);
-            state.Parts.Add(new NotePart(segFrom, Raw(segFrom, segTo), false));
+            state.Parts.Add(new NotePart(segFrom, segTo, Raw(segFrom, segTo), false));
             Use(segFrom, segTo);
             return;
         }

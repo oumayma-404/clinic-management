@@ -541,6 +541,34 @@
       "id": "FULL-05", "text": "Extraction 46 + Augmentin 1g 2x/j 6j",
       "acts": [ { "act": "Extraction simple", "teeth": [46] } ],
       "medications": [ { "name": "Augmentin Comprimé", "catalogue": true, "dosage": "1 g", "times": "2", "duration": "6", "unit": "jours" } ]
+    },
+    {
+      "id": "REAL-01", "text": "détartrage, soin de carie, dents 16 et 36 patient anxieux, doliprannne 1000 1 comprimé, 3*7",
+      "acts": [
+        { "act": "Détartrage" },
+        { "act": "Soin de carie / obturation", "teeth": [16, 36] }
+      ],
+      "medications": [ { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "1000 mg", "dose": "1 comprimé", "times": "3", "duration": "7", "unit": "jours" } ],
+      "notes": ["Patient anxieux"]
+    },
+    {
+      "id": "REAL-02", "text": "soin de carie, dents 16 et 36",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [16, 36] } ]
+    },
+    {
+      "id": "REAL-03", "text": "extraction, dent 46 patient stressé",
+      "acts": [ { "act": "Extraction simple", "teeth": [46] } ],
+      "notes": ["Patient stressé"]
+    },
+    {
+      "id": "REAL-04", "text": "compo 36, carie 37",
+      "acts": [ { "act": "Soin de carie / obturation", "teeth": [36] } ],
+      "notes": ["Carie 37"],
+      "unread": ["Carie 37"]
+    },
+    {
+      "id": "REAL-05", "text": "Doliprane 1000 1 cp 3x7",
+      "medications": [ { "name": "Doliprane Comprimé", "catalogue": true, "dosage": "1000 mg", "dose": "1 comprimé", "times": "3", "duration": "7", "unit": "jours" } ]
     }
   ]
 }

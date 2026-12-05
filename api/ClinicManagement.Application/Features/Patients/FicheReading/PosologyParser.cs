@@ -10,7 +10,7 @@ public sealed record Posology(string? Dose, string? TimesPerDay, string? Duratio
 
 /// <summary>
 /// « 1 cp 3 fois par jour pendant 7 jours », « 2x/j », « 3/j », « matin et soir », « toutes les 8 h », « 7j »,
-/// « une semaine », « 1 mois ».
+/// « une semaine », « 1 mois », « 3*7 ».
 ///
 /// <para>⚠️ A week is written as days (« 1 semaine » → 7 jours): the ordonnance knows only jours and mois.</para>
 /// <para>⚠️ One time-of-day word (« le soir ») gives 1 / jour but stays in the note: « 1 / jour » alone would lose
@@ -76,6 +76,12 @@ public static class PosologyParser
             }
 
             dose ??= TryDose(t, i, consumed);
+            if (!consumed[i] && times is null && duration is null
+                && TryTimesForDays(t, i, consumed, dose is not null) is { } perDayForDays)
+            {
+                (times, duration, unit) = (perDayForDays.Times, perDayForDays.Days, "jours");
+            }
+
             if (!consumed[i])
             {
                 times ??= TryTimes(t, i, consumed);
@@ -187,6 +193,44 @@ public static class PosologyParser
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// « 3*7 », « 3x7 », « 3*7j »: so many a day for so many days. Without a dose said, a second number of 6 or less is
+    /// left alone — « 1*3 » may be one comprimé three times a day.
+    /// </summary>
+    private static (string Times, string Days)? TryTimesForDays(
+        IReadOnlyList<FicheToken> t, int i, bool[] consumed, bool doseSaid)
+    {
+        if (!t[i].IsNumber || t[i].Value is < 1 or > 6 || i + 2 >= t.Count || !(t[i + 1].Is("*") || t[i + 1].Is("x"))
+            || !t[i + 2].IsNumber || t[i + 2].Value is < 1 or > 90 || consumed[i + 2]
+            || (i >= 1 && (t[i - 1].Is("*") || t[i - 1].Is("x") || t[i - 1].Is("/"))))
+        {
+            return null;
+        }
+
+        var end = i + 2;
+        if (i + 3 < t.Count && t[i + 3] is var after && (after.IsWord || after.IsPunct))
+        {
+            if (after.IsWord && FicheLexicon.DayUnits.Contains(after.Text))
+            {
+                end = i + 3;
+            }
+            else if (after.Is("/") || after.Is("*") || after.Is("x")
+                     || (after.IsWord && (FicheLexicon.UnitWords.Contains(after.Text) || DoseUnits.ContainsKey(after.Text)
+                                          || after.Text is "par" or "prise" or "prises")))
+            {
+                return null;
+            }
+        }
+
+        if (end == i + 2 && !doseSaid && t[i + 2].Value <= 6)
+        {
+            return null;
+        }
+
+        Consume(consumed, i, end);
+        return (Display(t[i]), Display(t[i + 2]));
     }
 
     /// <summary>The end of « /j », « / jour », « par jour », « par 24h » starting at <paramref name="at"/>.</summary>

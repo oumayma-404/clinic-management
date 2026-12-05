@@ -300,6 +300,21 @@ internal static class FicheText
         return previous[b.Length];
     }
 
+    /// <summary>A letter typed several times in a row, once: « doliprannne » → « doliprane ».</summary>
+    public static string Squeeze(string word)
+    {
+        var builder = new System.Text.StringBuilder(word.Length);
+        foreach (var c in word)
+        {
+            if (builder.Length == 0 || builder[^1] != c)
+            {
+                builder.Append(c);
+            }
+        }
+
+        return builder.ToString();
+    }
+
     /// <summary>
     /// The one fuzzy rule: exact, singular/plural, then one slip from 5 letters and two from 10. Two slips at 8
     /// letters made « inclusion » read as « incision », i.e. a dent incluse billed as a drained abscess.

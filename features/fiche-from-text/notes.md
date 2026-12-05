@@ -25,6 +25,18 @@ suggestions the doctor taps. Plan: [`blueprint.md`](blueprint.md). Status: [`pro
   fiche against. Work elsewhere ends « Annuler », never the words. « Annuler » moves the last fill's words out of the
   list and back into the field, so they are never in two places. A typed fill that moved nothing keeps its text in
   the field and adds no entry; a dictation always adds one, since its draft leaves either way.
+- **Written the way a dentist types between patients** — five tolerances added from one real séance (2026-12-05,
+  corpus `REAL-01`…`REAL-05`), each of which had sent the whole line to the notes:
+  - « soin de carie**,** dents 16 et 36 » — after a comma, « dent(s) » is a weak act word that joined no act, and
+    `Barred` read it as a finding standing between the act and its teeth. A lone filler word is no finding now.
+  - « dents 16 et 36 patient anxieux » — a clause opened by « dent(s) » gives its teeth to the act before it
+    (`TeethLeadEnd`); the rest is the next thing said. Only after « dent(s) »: « 46 douleur » is a complaint.
+  - « doliprannne » — a held key. A drug word ≥ 6 letters also matches with repeated letters squeezed
+    (`FicheText.Squeeze`).
+  - « 3*7 » / « 3x7 » — 3 a day for 7 days (`PosologyParser.TryTimesForDays`), and « * » between two numbers is no
+    longer a clause stop. Bare, it needs a dose said or a second number > 6, so « 2x3 » alone is not read.
+  - A note is quoted **as written**: pieces with only punctuation between them are one piece (`JoinParts`), so
+    « 3*7 » never comes back as « 3, 7 ».
 - **Not subscription-exempt**: it fills a fiche an expired cabinet cannot save (the ordonnance aperçu's reasoning).
 - **Never log the text.** It is patient data.
 
