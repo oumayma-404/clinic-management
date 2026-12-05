@@ -1,4 +1,5 @@
 using ClinicManagement.Application.Common.Behaviors;
+using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Features.Dictations;
 using ClinicManagement.Application.Features.Dictations.Commands;
@@ -21,6 +22,9 @@ namespace ClinicManagement.API.BackgroundJobs;
 /// is capped at two cores so the agenda never slows, and a backlog at closing time is a wait for dictations only.
 /// Retries are ours (<see cref="SeanceDictation.AttemptCount"/>), so <c>[AutomaticRetry(Attempts = 0)]</c>: a
 /// Hangfire retry would race the sweep's resend.</para>
+///
+/// <para>⚠️ <b>The dentist may remove it while it is being written out</b> (« Retirer »). Every save here is then a
+/// conflict on the row's token, and the job stops there: the removal wins, and nothing is written back.</para>
 /// </summary>
 public class DictationTranscriptionJob
 {
@@ -85,7 +89,7 @@ public class DictationTranscriptionJob
         }
 
         dictation.StartAttempt(DateTime.UtcNow);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        if (!await SaveUnlessRemovedAsync(dictationId, cancellationToken)) return;
 
         var audioKey = dictation.AudioStorageKey;
         var vocabulary = await VocabularyAsync(clinicId.Value, dictationId, cancellationToken);
@@ -102,14 +106,14 @@ public class DictationTranscriptionJob
             if (dictation.AttemptCount >= SeanceDictation.MaxAttempts)
             {
                 dictation.Fail(DictationRefusals.WorkerFailedCode);
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                if (!await SaveUnlessRemovedAsync(dictationId, cancellationToken)) return;
                 await DeleteAudioAsync(audioKey, dictationId);
                 await NotifyAsync(clinicId.Value);
             }
             else
             {
                 dictation.Requeue();
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                await SaveUnlessRemovedAsync(dictationId, cancellationToken);
             }
 
             return;
@@ -125,7 +129,7 @@ public class DictationTranscriptionJob
             dictation.Complete(text);
         }
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        if (!await SaveUnlessRemovedAsync(dictationId, cancellationToken)) return;
         await DeleteAudioAsync(audioKey, dictationId);
         await NotifyAsync(clinicId.Value);
     }
@@ -145,6 +149,21 @@ public class DictationTranscriptionJob
         {
             _logger.LogWarning(ex, "Dictation {DictationId}: the cabinet's words could not be read; the default prompt is used", dictationId);
             return null;
+        }
+    }
+
+    /// <summary>False when the row changed under the job — the dentist removed it — and nothing was written.</summary>
+    private async Task<bool> SaveUnlessRemovedAsync(Guid dictationId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (ConflictException)
+        {
+            _logger.LogInformation("Dictation {DictationId} changed while being written out; the job stops", dictationId);
+            return false;
         }
     }
 

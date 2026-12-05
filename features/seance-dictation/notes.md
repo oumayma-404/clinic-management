@@ -35,6 +35,15 @@ box's own « Annuler », and the ordinary « Enregistrer » records them. No sum
   container capped at 2 CPUs. Whisper is CPU-bound and shares the box with every cabinet's agenda.
 - **The row is the queue of record.** An enqueue that never reached Hangfire, or a worker restart mid-job, is picked up
   by `DictationSweepJob` (every 5 min): queued > 2 min or transcribing > 15 min is re-sent, failed after 3 attempts.
+- **A worker that is down never leaves a dictation stuck on the patient** (reported 2026-12-05: « Dicter » with the
+  worker off left a spinner that survived closing and reopening the fiche, with nothing to press). Three layers:
+  « Dicter » re-reads the availability **before** recording and says « Le service de dictée ne répond pas » instead
+  of recording; the upload is refused with `dictation_worker_unreachable` and **nothing stored** while the probe
+  fails (the browser keeps the audio for « Réessayer »); and a dictation still `Queued`/`Transcribing` has
+  « Retirer », which discards it and deletes its audio after the save. ⚠️ The probe is cached 15 s, so a worker
+  that dies inside that window still queues one — « Retirer » and the sweep's 3-attempt limit cover it. ⚠️ A job
+  holding a row the dentist removed meets a conflict on the row's `xmin` at its next save and **stops there**
+  (`SaveUnlessRemovedAsync`): the removal wins and no draft is written back.
 - **Audio is deleted as soon as the text is saved**, and on a final failure. Drafts (text and any audio) are purged
   after 7 days. `SeanceDictation` is in `ClinicArchiveScope.Excluded`, so it is in no archive and never relayed to a
   PC de secours.

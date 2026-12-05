@@ -35,6 +35,7 @@ public class CreateDictationCommandTests
     public CreateDictationCommandTests()
     {
         _availability.SetupGet(a => a.IsConfigured).Returns(true);
+        _availability.Setup(a => a.IsReachableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _clinic.Setup(c => c.GetClinicIdAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Success(ClinicId));
         _patients.Setup(p => p.GetByIdAsync(PatientId, It.IsAny<CancellationToken>())).ReturnsAsync(APatient(ClinicId));
         _storage.Setup(s => s.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), ClinicId, It.IsAny<CancellationToken>()))
@@ -68,6 +69,20 @@ public class CreateDictationCommandTests
 
         Assert.True(result.IsFailure);
         Assert.Equal(DictationRefusals.UnavailableCode, result.Code);
+        AssertNothingStored();
+    }
+
+    // Stored while nobody can write it out, a dictation would wait on the patient; the browser keeps it instead.
+    [Fact]
+    public async Task A_Worker_That_Does_Not_Answer_Stores_Nothing_And_Says_So()
+    {
+        _availability.Setup(a => a.IsReachableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        var result = await Handler().Handle(ACommand(), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(DictationRefusals.WorkerUnreachableCode, result.Code);
+        Assert.Equal(DictationRefusals.WorkerUnreachable, result.Error);
         AssertNothingStored();
     }
 

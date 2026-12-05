@@ -26,6 +26,9 @@ import { useClinicRealtime } from "@/lib/realtime/use-clinic-realtime"
  * reopened fiche offers the draft again — nothing typed or dictated is lost to a stray close.
  *
  * ⚠️ Renders nothing on an installation with no speech worker (`available: false`): absent rather than refusing.
+ *
+ * ⚠️ A worker that is down must never leave a dictation stuck on the patient: « Dicter » asks first and records
+ * nothing, the server refuses an upload it could not write out, and a dictation still waiting can be removed.
  */
 
 /** One availability read per page load — every fiche asks the same install-wide question. */
@@ -37,6 +40,20 @@ function readAvailability(): Promise<DictationAvailabilityDto | null> {
   })
   return availabilityRead
 }
+
+/** A fresh read, shared with the next fiche: the worker may have gone down since the page loaded. */
+async function readAvailabilityNow(): Promise<DictationAvailabilityDto | null> {
+  try {
+    const value = await dictationsApi.availability()
+    availabilityRead = Promise.resolve(value)
+    return value
+  } catch {
+    return null
+  }
+}
+
+const WORKER_DOWN_FR =
+  "Le service de dictée ne répond pas pour le moment. Réessayez dans quelques minutes, ou saisissez la note à la main."
 
 const PENDING_POLL_MS = 10_000
 
@@ -57,6 +74,8 @@ export function SeanceDictation({
   const [uploading, setUploading] = useState(false)
   const [unsent, setUnsent] = useState<RecordedDictation | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [workerDown, setWorkerDown] = useState(false)
   const readTicket = useRef(0)
 
   useEffect(() => {
@@ -89,7 +108,10 @@ export function SeanceDictation({
   const pending = dictations.some((d) => d.status === "Queued" || d.status === "Transcribing")
   useEffect(() => {
     if (!pending) return
-    const timer = window.setInterval(() => void refresh(), PENDING_POLL_MS)
+    const timer = window.setInterval(() => {
+      void refresh()
+      void readAvailabilityNow().then((value) => value && setAvailability(value))
+    }, PENDING_POLL_MS)
     return () => window.clearInterval(timer)
   }, [pending, refresh])
 
@@ -127,11 +149,22 @@ export function SeanceDictation({
 
   if (!available || !patientId) return null
 
-  const busy = disabled || uploading
+  const busy = disabled || uploading || checking
 
-  const startRecording = () => {
+  const startRecording = async () => {
     if (refuseInDemo(isDemo)) return
     recorder.clearError()
+    setWorkerDown(false)
+    setChecking(true)
+    const now = await readAvailabilityNow()
+    setChecking(false)
+    if (now) setAvailability(now)
+    // Asked before a word is spoken: three minutes of dictation are not recorded for a worker that cannot hear them.
+    // A failed read records anyway; the upload then says what it can.
+    if (now?.reachable === false) {
+      setWorkerDown(true)
+      return
+    }
     void recorder.start()
   }
 
@@ -188,10 +221,10 @@ export function SeanceDictation({
             variant="outline"
             size="sm"
             className="coarse:min-h-11"
-            onClick={startRecording}
+            onClick={() => void startRecording()}
             disabled={busy}
           >
-            {uploading ? (
+            {uploading || checking ? (
               <Loader2 className="me-1 size-4 animate-spin" aria-hidden="true" />
             ) : (
               <Mic className="me-1 size-4" aria-hidden="true" />
@@ -201,6 +234,11 @@ export function SeanceDictation({
           {recorder.error && (
             <p role="alert" className="text-xs text-destructive">
               {RECORDER_ERROR_FR[recorder.error]}
+            </p>
+          )}
+          {workerDown && (
+            <p role="alert" className="text-xs text-destructive">
+              {WORKER_DOWN_FR}
             </p>
           )}
         </div>
@@ -263,13 +301,26 @@ export function SeanceDictation({
           <div
             key={dictation.id}
             role="status"
-            className="flex items-center gap-2 rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground"
+            className="flex flex-wrap items-center gap-2 rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground"
           >
             <Loader2 className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            Dictée de {formatElapsed(dictation.durationSeconds)} : transcription en cours…
+            <span className="min-w-0">
+              Dictée de {formatElapsed(dictation.durationSeconds)} : transcription en cours…
+            </span>
             {availability?.reachable === false && (
               <span className="text-xs">Le service de dictée ne répond pas pour le moment.</span>
             )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="ms-auto coarse:min-h-11"
+              onClick={() => void dismiss(dictation)}
+              aria-label={`Retirer la dictée de ${formatElapsed(dictation.durationSeconds)}`}
+            >
+              <X className="me-1 size-4" aria-hidden="true" />
+              Retirer
+            </Button>
           </div>
         ),
       )}

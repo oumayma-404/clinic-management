@@ -125,13 +125,17 @@ public class SeanceDictation : Entity<Guid>, IAuditable
         Status = DictationStatus.Used;
     }
 
-    /// <summary>« Ignorer ». A failed dictation can be dismissed too. Idempotent.</summary>
+    /// <summary>
+    /// « Ignorer » / « Retirer ». A dictation still waiting for the worker can be removed too, or a worker that is down
+    /// leaves it on the patient with nothing to do. Its audio key is dropped; the caller deletes the blob. Idempotent.
+    /// </summary>
     public void Discard()
     {
         if (Status == DictationStatus.Discarded) return;
-        if (Status is not (DictationStatus.Ready or DictationStatus.Failed))
+        if (!AwaitsTranscription && Status is not (DictationStatus.Ready or DictationStatus.Failed))
             throw new InvalidOperationException($"A dictation in status {Status} cannot be discarded.");
         Status = DictationStatus.Discarded;
+        AudioStorageKey = null;
     }
 
     /// <summary>Past its week: the text and any audio left behind are dropped, the row's metadata stays.</summary>

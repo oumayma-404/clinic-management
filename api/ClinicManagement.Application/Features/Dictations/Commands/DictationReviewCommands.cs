@@ -16,7 +16,10 @@ namespace ClinicManagement.Application.Features.Dictations.Commands;
 /// </summary>
 public sealed record MarkDictationUsedCommand(Guid Id) : IRequest<Result<SeanceDictationDto>>;
 
-/// <summary>« Ignorer » — a ready draft, or a failed dictation the dentist has read.</summary>
+/// <summary>
+/// « Ignorer » / « Retirer » — a ready draft, a failed dictation, or one still waiting for a worker that may never
+/// answer. A waiting one's audio is deleted after the save; a job already holding it finds the row changed and stops.
+/// </summary>
 public sealed record DiscardDictationCommand(Guid Id) : IRequest<Result<SeanceDictationDto>>;
 
 public sealed class DictationReviewCommandHandler :
@@ -24,17 +27,20 @@ public sealed class DictationReviewCommandHandler :
     IRequestHandler<DiscardDictationCommand, Result<SeanceDictationDto>>
 {
     private readonly ISeanceDictationRepository _dictations;
+    private readonly IFileStorage _fileStorage;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentClinicResolver _clinicResolver;
     private readonly ILogger<DictationReviewCommandHandler> _logger;
 
     public DictationReviewCommandHandler(
         ISeanceDictationRepository dictations,
+        IFileStorage fileStorage,
         IUnitOfWork unitOfWork,
         ICurrentClinicResolver clinicResolver,
         ILogger<DictationReviewCommandHandler> logger)
     {
         _dictations = dictations;
+        _fileStorage = fileStorage;
         _unitOfWork = unitOfWork;
         _clinicResolver = clinicResolver;
         _logger = logger;
@@ -43,11 +49,27 @@ public sealed class DictationReviewCommandHandler :
     public Task<Result<SeanceDictationDto>> Handle(MarkDictationUsedCommand request, CancellationToken cancellationToken) =>
         ApplyAsync(request.Id, d => d.Status is DictationStatus.Ready or DictationStatus.Used, d => d.MarkUsed(), cancellationToken);
 
-    public Task<Result<SeanceDictationDto>> Handle(DiscardDictationCommand request, CancellationToken cancellationToken) =>
-        ApplyAsync(request.Id,
-            d => d.Status is DictationStatus.Ready or DictationStatus.Failed or DictationStatus.Discarded,
-            d => d.Discard(),
+    public async Task<Result<SeanceDictationDto>> Handle(DiscardDictationCommand request, CancellationToken cancellationToken)
+    {
+        string? audioKey = null;
+        var result = await ApplyAsync(request.Id,
+            d => d.Status is not DictationStatus.Used,
+            d =>
+            {
+                audioKey = d.AudioStorageKey;
+                d.Discard();
+            },
             cancellationToken);
+
+        if (result.IsSuccess && audioKey is not null)
+        {
+            // After the save, never before: a failed save keeps the row naming the audio, and the sweep purges it.
+            try { await _fileStorage.DeleteAsync(audioKey, CancellationToken.None); }
+            catch (Exception ex) { _logger.LogWarning(ex, "Dictation {DictationId}: the audio could not be deleted", request.Id); }
+        }
+
+        return result;
+    }
 
     private async Task<Result<SeanceDictationDto>> ApplyAsync(
         Guid id, Func<SeanceDictation, bool> allowed, Action<SeanceDictation> apply, CancellationToken cancellationToken)

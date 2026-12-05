@@ -95,7 +95,7 @@ the server.
 
 **9 · « Remplir la fiche »: the server reads, the client places.** The reading saves nothing; which card takes
 the teeth, which price stays and what « Annuler » restores are decided in `apply-fiche-reading.ts` alone.
-`FICHE-45` `FICHE-46` `FICHE-47` `FICHE-48` `FICHE-49` `FICHE-50` `FICHE-51` `FICHE-52` `FICHE-53` `FICHE-54` `FICHE-55` `FICHE-56` `FICHE-57` `FICHE-58`
+`FICHE-45` `FICHE-46` `FICHE-47` `FICHE-48` `FICHE-49` `FICHE-50` `FICHE-51` `FICHE-52` `FICHE-53` `FICHE-54` `FICHE-55` `FICHE-56` `FICHE-57` `FICHE-58` `FICHE-59` `FICHE-60`
 
 <!-- LAYER:BROWSER:END -->
 
@@ -406,6 +406,8 @@ Skipped where `CLINIC_SPEECH_STUB` is unset.
 | FICHE-56 | 0 | a ready dictation of « Détartrage, compo 36 MOD. Augmentin … »; « patient anxieux » typed in the box | « Remplir la fiche avec la dictée » → save | One card per act the server reads from the draft; the draft leaves; the box still holds what was typed; the worker was primed with « Séance dentaire. » + this cabinet's act names (≤ 560 characters, never the patient); nothing marked until the save, used after it | a dictation fills the fiche through the same reader as typed text, and its draft is never lost before a save |
 | FICHE-57 | 1 | FICHE-56's dictation, filled | Type in the box → « Annuler le remplissage » → fill the box with the dictated text → save | The acts go; the dictated words come back **after** the typed ones; no second draft; the box's fill uses the dictation, so the save marks it | an undone dictation is the box's to fill, and is never marked used while its words are off the fiche |
 | FICHE-58 | 1 | a dictation filled into a new fiche | Escape → « Abandonner » → reopen the fiche | « Abandonner les modifications ? » asks first; nothing is marked; the draft is offered again | a fiche dropped without saving loses no dictation |
+| FICHE-59 | 1 | a dictation the worker fails to write out (the stub answers 503), still waiting | Open the fiche → « Retirer » on the waiting row → reopen the fiche | The row leaves at once; the server no longer offers it; it does not come back | a worker that is down never leaves a dictation stuck on the patient |
+| FICHE-60 | 1 | the fiche's availability read says the worker does not answer | « Dicter » | « Le service de dictée ne répond pas… » is stated; nothing is recorded; no dictation reaches the server | three minutes are never spoken to a worker that cannot hear them |
 
 ---
 

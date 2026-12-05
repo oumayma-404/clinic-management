@@ -101,18 +101,40 @@ public class SeanceDictationTests
         Assert.Equal(DictationStatus.Used, ready.Status);
     }
 
+    // A worker that is down would otherwise leave a waiting dictation on the patient with no way to remove it.
     [Fact]
-    public void A_Ready_Or_Failed_Dictation_Can_Be_Discarded_But_Not_One_Being_Written_Out()
+    public void A_Dictation_Still_Waiting_For_The_Worker_Can_Be_Removed_And_Names_No_Audio_After()
     {
+        var queued = AQueued();
+        queued.Discard();
+        Assert.Equal(DictationStatus.Discarded, queued.Status);
+        Assert.Null(queued.AudioStorageKey);
+        Assert.False(queued.AwaitsTranscription);
+
         var transcribing = AQueued();
         transcribing.StartAttempt(Now);
-        Assert.Throws<InvalidOperationException>(() => transcribing.Discard());
+        transcribing.Discard();
+        Assert.Equal(DictationStatus.Discarded, transcribing.Status);
+        Assert.Null(transcribing.AudioStorageKey);
 
         var failed = AQueued();
         failed.StartAttempt(Now);
         failed.Fail("dictation_worker_failed");
         failed.Discard();
+        failed.Discard();
         Assert.Equal(DictationStatus.Discarded, failed.Status);
+    }
+
+    [Fact]
+    public void A_Dictation_Already_On_A_Saved_Fiche_Cannot_Be_Discarded()
+    {
+        var used = AQueued();
+        used.StartAttempt(Now);
+        used.Complete("Détartrage.");
+        used.MarkUsed();
+
+        Assert.Throws<InvalidOperationException>(() => used.Discard());
+        Assert.Equal(DictationStatus.Used, used.Status);
     }
 
     [Fact]

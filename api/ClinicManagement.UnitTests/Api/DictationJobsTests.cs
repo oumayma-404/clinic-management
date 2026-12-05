@@ -1,4 +1,5 @@
 using ClinicManagement.API.BackgroundJobs;
+using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Features.Dictations;
 using ClinicManagement.Domain.Entities;
@@ -166,6 +167,36 @@ public class DictationJobsTests
         Assert.Equal(DictationStatus.Failed, dictation.Status);
         Assert.Equal(DictationRefusals.WorkerFailedCode, dictation.FailureCode);
         _storage.Verify(s => s.DeleteAsync(AudioKey, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // « Retirer » while the worker has it: the removal wins, nothing is written back and nobody is told of a draft.
+    [Fact]
+    public async Task A_Dictation_Removed_While_Being_Written_Out_Stops_The_Job_Quietly()
+    {
+        var dictation = Stored(AQueued());
+        _transcriber.Setup(t => t.TranscribeAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Détartrage.");
+        var saves = 0;
+        _uow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Returns(() => ++saves == 1 ? Task.FromResult(1) : Task.FromException<int>(new ConflictException("changed")));
+
+        await Job().TranscribeAsync(dictation.Id, CancellationToken.None);
+
+        Assert.Equal(2, saves);
+        _storage.Verify(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _realtime.Verify(r => r.NotifyEntityChangedAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_Dictation_Removed_Before_The_Job_Takes_It_Is_Never_Sent_To_The_Worker()
+    {
+        var dictation = Stored(AQueued());
+        _uow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new ConflictException("changed"));
+
+        await Job().TranscribeAsync(dictation.Id, CancellationToken.None);
+
+        _transcriber.VerifyNoOtherCalls();
+        _storage.Verify(s => s.DownloadAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -33,16 +33,18 @@ test.describe("HP-22 · « Remplir la fiche » — dictée @mutating @t0", () =>
   const card = (d: any, name: string) => d.getByRole("button", { name: `Supprimer ${name}`, exact: true })
   const saveButton = (d: any) => d.getByRole("button", { name: /^(Enregistrer la séance|Terminer la séance)/ })
 
-  async function stubSays(text: string) {
+  /** Every recording is answered with `answer`: `{ text }` writes it out, `{ status }` fails it. */
+  async function stubAnswers(answer: { text: string } | { status: number }) {
     const reset = await fetch(`${SPEECH_STUB}/stub/transcript`, { method: "DELETE" })
     expect(reset.status, "the stub forgets the last test").toBe(204)
     const set = await fetch(`${SPEECH_STUB}/stub/transcript`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(answer),
     })
-    expect(set.status, "the stub takes the transcript").toBe(201)
+    expect(set.status, "the stub takes the answer").toBe(201)
   }
+  const stubSays = (text: string) => stubAnswers({ text })
 
   /** Uploads a dictation and waits for its draft; returns the text the draft will send, and the reader's acts. */
   async function readyDictation(api: any, patientId: string) {
@@ -159,5 +161,53 @@ test.describe("HP-22 · « Remplir la fiche » — dictée @mutating @t0", () =>
 
     await gotoApp(page, `/patients/${p.id}?addRecord=1`, sharedContext)
     await expect(draft(fiche(page)), "the draft is offered again").toBeVisible({ timeout: 30_000 })
+  })
+
+  test("FICHE-59 · a dictation the worker cannot write out can be removed from the fiche, and stays removed", async ({
+    api,
+    page,
+    patient,
+    sharedContext,
+  }) => {
+    const p = await patient("DicteeRetirer")
+    await stubAnswers({ status: 503 })
+    const created = await api.uploadDictation(p.id, WEBM)
+
+    await gotoApp(page, `/patients/${p.id}?addRecord=1`, sharedContext)
+    const d = fiche(page)
+    const waiting = d.getByText(/transcription en cours/)
+    await expect(waiting, "the waiting dictation is shown").toBeVisible({ timeout: 30_000 })
+    await d.getByRole("button", { name: /^Retirer la dictée de/ }).click()
+    await expect(waiting, "it leaves the fiche").toHaveCount(0)
+    await expect.poll(() => stillOffered(api, p.id, created.id), { message: "the server no longer offers it", timeout: 15_000 }).toBe(false)
+
+    await gotoApp(page, `/patients/${p.id}?addRecord=1`, sharedContext)
+    await expect(box(fiche(page)), "the fiche reopens").toBeVisible({ timeout: 30_000 })
+    await expect(fiche(page).getByText(/transcription en cours/), "nothing comes back on reopening").toHaveCount(0)
+  })
+
+  test("FICHE-60 · « Dicter » while the worker does not answer says so and records nothing", async ({
+    api,
+    page,
+    patient,
+    sharedContext,
+  }) => {
+    const p = await patient("DicteeHorsService")
+    // Only this page is told the worker is down: the server's own probe stays up for the other tests.
+    await page.route("**/dictations/availability", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ available: true, reachable: false, maxDurationSeconds: 180 }),
+      }),
+    )
+
+    await gotoApp(page, `/patients/${p.id}?addRecord=1`, sharedContext)
+    const d = fiche(page)
+    await d.getByRole("button", { name: "Dicter" }).click()
+    await expect(d.getByRole("alert").filter({ hasText: /Le service de dictée ne répond pas/ }), "the reason is stated").toBeVisible()
+    await expect(d.getByText("Dictée en cours"), "nothing is recorded").toHaveCount(0)
+    expect(await api.dictations(p.id), "nothing reached the server").toEqual([])
+    await page.unroute("**/dictations/availability")
   })
 })

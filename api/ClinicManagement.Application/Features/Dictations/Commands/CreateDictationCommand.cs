@@ -13,6 +13,7 @@ namespace ClinicManagement.Application.Features.Dictations.Commands;
 /// <summary>
 /// Stores a dictation's audio and queues it for the speech worker. The caller (the controller) enqueues the job
 /// once this has committed; until then the row is the queue, and the sweep re-sends one whose enqueue was lost.
+/// Refused, with nothing stored, while the worker does not answer.
 /// </summary>
 public sealed class CreateDictationCommand : IRequest<Result<SeanceDictationDto>>
 {
@@ -66,6 +67,11 @@ public sealed class CreateDictationCommandHandler : IRequestHandler<CreateDictat
 
         if (request.DurationSeconds > SeanceDictation.MaxDurationSeconds + DurationToleranceSeconds)
             return Result<SeanceDictationDto>.Failure(DictationRefusals.TooLong, DictationRefusals.TooLongCode);
+
+        // A worker that does not answer now would leave the dictation waiting on the patient; the browser keeps the
+        // audio for « Réessayer » instead.
+        if (!await _availability.IsReachableAsync(cancellationToken))
+            return Result<SeanceDictationDto>.Failure(DictationRefusals.WorkerUnreachable, DictationRefusals.WorkerUnreachableCode);
 
         try
         {
