@@ -428,7 +428,7 @@ export function distributeSessionTotal(acts: SessionAct[], target: number): Sess
   })
 }
 
-interface SessionState {
+export interface SessionState {
   acts: SessionAct[]
   /**
    * The act the chart writes to, or null when nothing is armed. Exactly one act is armed at a time — that is what
@@ -1104,6 +1104,9 @@ export function actsFromCarried(raw: unknown): SessionAct[] | null {
   }
   return acts
 }
+
+/** The reducer itself: « Remplir la fiche » runs its own actions through it to know what they did before React renders. */
+export const sessionActsReducer = reducer
 
 export function useSessionActs(record?: DentalRecordDto | null) {
   const [state, dispatch] = useReducer(reducer, record, initialState)

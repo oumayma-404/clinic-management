@@ -191,7 +191,7 @@ internal sealed partial class FicheTextRun
     /// </summary>
     private ReadMoney? DecideMoney()
     {
-        decimal? Decide(MoneyKind kind)
+        ReadAmount? Decide(MoneyKind kind)
         {
             var said = _money.Where(m => m.Kind == kind).ToList();
             if (said.Count == 0)
@@ -201,7 +201,10 @@ internal sealed partial class FicheTextRun
 
             if (said.Select(m => m.Amount).Distinct().Count() == 1)
             {
-                return said[0].Amount;
+                return new ReadAmount(said[0].Amount, string.Join(", ", said
+                    .DistinctBy(m => m.From)
+                    .OrderBy(m => m.From)
+                    .Select(m => Cap(Raw(m.From, m.To)))));
             }
 
             foreach (var clause in said.Where(m => !m.Noted).DistinctBy(m => m.From))
@@ -217,16 +220,6 @@ internal sealed partial class FicheTextRun
 
         var total = Decide(MoneyKind.Total);
         var paid = Decide(MoneyKind.Paid);
-        if (total is null && paid is null)
-        {
-            return null;
-        }
-
-        var evidence = string.Join(", ", _money
-            .Where(m => (m.Kind == MoneyKind.Total && total is not null) || (m.Kind == MoneyKind.Paid && paid is not null))
-            .DistinctBy(m => m.From)
-            .OrderBy(m => m.From)
-            .Select(m => Cap(Raw(m.From, m.To))));
-        return new ReadMoney(total, paid, evidence);
+        return total is null && paid is null ? null : new ReadMoney(total, paid);
     }
 }

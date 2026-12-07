@@ -95,7 +95,8 @@ public class ReadFicheTextQueryTests
         Assert.Equal(2, act.StepRank);
         Assert.Equal("Pose de l'implant", act.StepLabel);
         Assert.NotNull(result.Value.Money);
-        Assert.Equal(500m, result.Value.Money!.Paid);
+        Assert.Equal(500m, result.Value.Money!.Paid!.Amount);
+        Assert.Equal("Payé 500", result.Value.Money.Paid.Evidence);
         Assert.Null(result.Value.Money.Total);
     }
 

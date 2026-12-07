@@ -11,6 +11,23 @@ export interface FicheReadActDto {
   isUnfinished: boolean;
   /** The words it was read from. */
   evidence: string;
+  /** The séance of the act: the number said (« 2e séance »), else the rank of the step named. */
+  stepRank?: number | null;
+  /** The catalogue step named (« Bilan pré-implantaire »), when it agrees with the number said. */
+  stepLabel?: string | null;
+}
+
+/** An amount said once (or said again the same), with the words it was read from. */
+export interface FicheReadAmountDto {
+  amount: number;
+  /** Back to the notes when the fiche has no field for it. */
+  evidence: string;
+}
+
+/** « total 1500 », « il a payé 500 ». Anything less plain stays in the notes. */
+export interface FicheReadMoneyDto {
+  total: FicheReadAmountDto | null;
+  paid: FicheReadAmountDto | null;
 }
 
 /** A médicament line — the property names are `PrescriptionLine`'s, so it drops into the ordonnance as is. */
@@ -40,6 +57,7 @@ export interface FicheReadingDto {
   unread: string[];
   /** Something is unread AND this installation's own model answers now: `suggest` may be asked. */
   aiAvailable: boolean;
+  money?: FicheReadMoneyDto | null;
 }
 
 /** What the cabinet's own model made of one unread note. Nothing is applied until the doctor taps it. */

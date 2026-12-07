@@ -30,8 +30,11 @@ public sealed record FicheTextReading(
 /// « total 1500 », « il a payé 500 »: one amount each, said once (or said again the same). Two different totals, or
 /// a remainder (« reste à payer »), are not read: they stay notes.
 /// </summary>
-/// <param name="Evidence">The doctor's words the amounts were read from.</param>
-public sealed record ReadMoney(decimal? Total, decimal? Paid, string Evidence);
+public sealed record ReadMoney(ReadAmount? Total, ReadAmount? Paid);
+
+/// <param name="Evidence">The doctor's words the amount was read from: what goes back to the notes when the fiche
+/// has no field for it.</param>
+public sealed record ReadAmount(decimal Amount, string Evidence);
 
 /// <param name="Evidence">The doctor's words this act was read from.</param>
 /// <param name="StepRank">The séance of the act: the number said (« 2e séance »), else the rank of the step whose

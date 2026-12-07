@@ -67,7 +67,11 @@ public static class FicheReadingRequest
 
     public static FicheReadMoneyDto? ToDto(ReadMoney? money) => money is null
         ? null
-        : new FicheReadMoneyDto { Total = money.Total, Paid = money.Paid, Evidence = money.Evidence };
+        : new FicheReadMoneyDto { Total = ToDto(money.Total), Paid = ToDto(money.Paid) };
+
+    private static FicheReadAmountDto? ToDto(ReadAmount? amount) => amount is null
+        ? null
+        : new FicheReadAmountDto { Amount = amount.Amount, Evidence = amount.Evidence };
 
     public static FicheReadPrescriptionLineDto ToDto(ReadPrescriptionLine line) => new()
     {

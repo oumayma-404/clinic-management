@@ -77,11 +77,16 @@ public class FicheReadActDto
 
 public class FicheReadMoneyDto
 {
-    public decimal? Total { get; set; }
+    public FicheReadAmountDto? Total { get; set; }
 
-    public decimal? Paid { get; set; }
+    public FicheReadAmountDto? Paid { get; set; }
+}
 
-    /// <summary>The doctor's words the amounts were read from.</summary>
+public class FicheReadAmountDto
+{
+    public decimal Amount { get; set; }
+
+    /// <summary>The doctor's words it was read from: back to the notes when the fiche has no field for it.</summary>
     public string Evidence { get; set; } = string.Empty;
 }
 

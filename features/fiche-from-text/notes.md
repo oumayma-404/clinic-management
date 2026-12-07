@@ -140,6 +140,38 @@ Measured 2026-12-03 on this PC, Qwen3-4B-Instruct-2507 Q4_K_M (2,5 Go) in the of
 - The subscription (402) and PC de secours (423) gates treat both questions as writes: an expired or standby cabinet
   is refused, as its save would be.
 
+## Part 4 — séances and money (v2, 2026-12-07)
+
+Owner's pick, Option 1 ([`blueprint-option1.md`](blueprint-option1.md)). The reader learned two things it used to send
+to the notes; the fill applies both through the paths a hand edit takes.
+
+- **« Première séance d'implant » is a séance of the treatment, never the whole act.** The reader carries
+  `StepRank` / `StepLabel` (from the catalogue's `DefaultSteps`); the fill links the séance to the patient's live
+  treatment line for that act and picks that step — through the band's own link action and `chosenStepId`, so the
+  band shows the step the fill chose. The step is found by its **name** first, then by its rank.
+- **The fiche cannot start a treatment.** A séance said of a multi-séance act with no live treatment line adds
+  **no** card: adding the act whole would chart an implant on the day of the bilan, which is the complaint. The words
+  stay in the notes and the box says why. Starting a treatment from the fiche is a separate decision for the owner.
+- **A séance the fill cannot place is HELD, never guessed.** Each held séance or amount becomes a line under the
+  result — « Implant dentaire, séance 2 : <why>, gardé en note » — and its words go to the notes. The reasons: no
+  treatment for the act · two treatments and no tooth to choose · the fiche already follows another treatment · a
+  saved fiche keeps its treatment · no step of that name · fewer séances than the rank said · the séance is already
+  done · the visit was booked on another séance · the visit's séance is already fixed.
+- **The line path applies only when a séance was said OR the line has more than one step**, so « détartrage » on a
+  one-séance devis line still goes the ordinary way.
+- **« total X » sets « Total » through `setTotal`**, after the acts, so the split sees the cards the fill made. Only
+  the séance's own acts count — an act carried by a treatment or added to a devis is not priced on the fiche.
+- **« payé X » lands where the séance takes money**: « Payé » for the séance's own acts, « Encaissé sur le
+  traitement » when it is wholly on a treatment. A mixed séance, a payé above the séance total, or a séance with no
+  act is held. ⚠️ Which field exists is decided by **`treatmentMoneyRule`** (`record/treatment-money-rule.ts`), the
+  same function the fiche's band reads — the fill and the band cannot disagree.
+- **The fill simulates its own dispatches** (`run` = `sessionActsReducer` + `dispatch`), so it knows which cards
+  exist before React renders. That is what lets « total 300 » see the card « première séance » just created.
+- **« Annuler » restores the band, the step and both money fields** as well as the cards — they are in its snapshot.
+- **A booked act of the treatment the fill just linked goes back carried**, never as an extra priced act:
+  `bookedActAction` takes the fill's own link, not the band's last render.
+- Not done yet: the speech comparison (Whisper small · beam 5 · Parakeet v3) on the owner's own recordings.
+
 ## Part 3 — voice (hosted, off by default)
 
 - **« Dicter » lives in the « Remplir la fiche » box**, under its text field, and its draft's « Remplir la fiche »

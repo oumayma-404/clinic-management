@@ -204,7 +204,7 @@ public class FicheTextReaderCorpusTests
         reading.Medications.Select(m => new ExpectedLine(m.Name, m.MedicationId is not null, m.Dosage, m.Dose,
             m.TimesPerDay, m.Duration, m.DurationUnit, m.Route)),
         reading.Examens, reading.Notes, reading.ImportantNotes, reading.Unread,
-        reading.Money is null ? null : new ExpectedMoney(reading.Money.Total, reading.Money.Paid));
+        reading.Money is null ? null : new ExpectedMoney(reading.Money.Total?.Amount, reading.Money.Paid?.Amount));
 
     private static string Render(Case c) =>
         Render(c.Acts, c.Medications, c.Examens, c.Notes, c.Important, c.Unread, c.Money);

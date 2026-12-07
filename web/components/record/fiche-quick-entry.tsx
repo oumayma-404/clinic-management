@@ -58,6 +58,8 @@ interface FillResult {
   kind: "fill" | "suggestion"
   /** « 2 actes · 1 médicament »; null when the fiche already held everything read. */
   summary: string | null
+  /** What the text said and the fill did not do, each with its reason. */
+  held: string[]
   undo: (() => void) | null
   /** A fill's text, given back by « Annuler ». */
   text: string | null
@@ -225,6 +227,7 @@ export function FicheQuickEntry({
       setResult({
         kind: "fill",
         summary: outcome.undo ? fillSummary(outcome) : null,
+        held: outcome.held,
         undo: outcome.undo,
         text: value,
         loadedFrom: loadedFromRef.current,
@@ -271,6 +274,7 @@ export function FicheQuickEntry({
     setResult({
       kind: "suggestion",
       summary: fillSummary(outcome),
+      held: outcome.held,
       undo: outcome.undo,
       text: null,
       loadedFrom: loadedFromRef.current,
@@ -366,6 +370,13 @@ export function FicheQuickEntry({
                   <Undo2 className="h-4 w-4" aria-hidden />
                   Annuler
                 </Button>
+              )}
+              {shown.held.length > 0 && (
+                <ul className="basis-full text-xs text-muted-foreground">
+                  {shown.held.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
               )}
             </div>
           )}

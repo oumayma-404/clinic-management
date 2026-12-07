@@ -78,3 +78,19 @@ Three runs, and what each found:
 
 Not exercised: the recording itself (a driven Chrome has no microphone, so the tests upload the audio over the API),
 and a real Whisper model — both owed with the owner's recordings.
+
+## v2 — séances and money (2026-12-07)
+
+Reader in `e6a84121`; the fill and the browser pass after it. Same private stack (web :3096, API :5096 on
+`clinic_fiche_qa`), with `e2e/fiche-ai-stub.mjs` and `e2e/speech-stub.mjs` for the walk.
+
+| Gate | Result |
+|------|--------|
+| `npm run check:responsive` | 93 / 93 |
+| `npx tsc --noEmit` | 0 errors |
+| `npm run build` | OK |
+| Unit suite, unfiltered | 8 082 passed · 0 failed · 6 skipped |
+| Browser walk, one launch (`qa/plan.md`, report `qa/run-1.md`) | 38 / 38 after one probe fix — FICHE-62…72 new, FICHE-45…61, billing guards, CARRY-01/02 |
+| `e2e/scripts/check-coverage.mjs` | no FICHE row flagged (its exit 1 is older rows) |
+
+Owed: the speech comparison on the owner's recordings (capture proxy on :8091 of the test copy), then REAL-06…08.

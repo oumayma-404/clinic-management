@@ -95,7 +95,8 @@ the server.
 
 **9 · « Remplir la fiche »: the server reads, the client places.** The reading saves nothing; which card takes
 the teeth, which price stays and what « Annuler » restores are decided in `apply-fiche-reading.ts` alone.
-`FICHE-45` `FICHE-46` `FICHE-47` `FICHE-48` `FICHE-49` `FICHE-50` `FICHE-51` `FICHE-52` `FICHE-53` `FICHE-54` `FICHE-55` `FICHE-56` `FICHE-57` `FICHE-58` `FICHE-59` `FICHE-60` `FICHE-61`
+`FICHE-45` `FICHE-46` `FICHE-47` `FICHE-48` `FICHE-49` `FICHE-50` `FICHE-51` `FICHE-52` `FICHE-53` `FICHE-54` `FICHE-55` `FICHE-56` `FICHE-57` `FICHE-58` `FICHE-59` `FICHE-60` `FICHE-61` `FICHE-62` `FICHE-63` `FICHE-64` `FICHE-65` `FICHE-66` `FICHE-67`
+`FICHE-68` `FICHE-69` `FICHE-70` `FICHE-71` `FICHE-72`
 
 <!-- LAYER:BROWSER:END -->
 
@@ -383,6 +384,17 @@ whatever the clinic's catalogue holds.
 | FICHE-50 | 0 | a booking on step 1 of a devis act (FICHE-20) | Fill « <the act's own name> 16 MO » → save | Still **one** card, still « Inclus dans le traitement » with no price field; the saved act carries the faces at **0** | the fill must not add a priced second card for an act the treatment prices |
 | FICHE-51 | 1 | a fill | Type a word in a note of « Notes de séance » | « Annuler » is no longer offered; the typed word stays | an undo offered after a hand edit would revert that edit too |
 | FICHE-61 | 1 | a new fiche | Fill the séance → press elsewhere on the fiche → fill « patient anxieux… » → « Annuler » | The field empties but the words stay under it (« Votre texte »), past the work elsewhere; two fills are two entries, oldest first; « Annuler » takes the last one out of the list and back into the field | the doctor checks the fiche against the words they wrote or dictated, and the words are never in two places |
+| FICHE-62 | 0 | a numbered devis « Implant » on 36, a new fiche, no RDV | Fill « Première séance d'implant sur la 36 » → save | The result line names « séance « <its first séance> » »; the band follows the treatment; one implant card, « Inclus dans le traitement »; the saved fiche carries the line and **séance 1** is the one linked to it, séance 2 untouched | « première séance d'implant » is a séance of the treatment, never the whole act |
+| FICHE-63 | 0 | the same devis, a new fiche | Fill « Deuxième séance d'implant sur la 36, total 300, payé 200 » | Séance 2 named; « Encaissé sur le traitement » = 200,000 and « Payé » empty; « Total 300 » held (« les actes sont payés sur le traitement, gardé en note ») and in the notes; nothing saved | « payé » lands on the field the séance actually collects on, and a total with no own act is never invented |
+| FICHE-64 | 0 | no treatment | Fill « Détartrage, total 120, payé 50 » → save | « Total » 120,000, « Payé » 50,000; the saved act costs 120 and the fiche's payé is 50 | « total X » changes the fiche's total, and both figures reach the save |
+| FICHE-65 | 1 | no treatment | Fill « Première séance d'implant sur la 36 » | No implant card; « … : aucun traitement en cours pour cet acte, gardé en note »; the words in the notes | the fiche cannot start a treatment, and a séance is never recorded as the whole act |
+| FICHE-66 | 1 | no treatment | Fill « Détartrage, payé 500 » | « Payé » empty; « … plus que le total de la séance (… DT) » held; the words in the notes | a payé the séance cannot hold is said, never typed into « Payé » |
+| FICHE-67 | 1 | two implant devis, on 36 and on 46 | Fill « Deuxième séance d'implant » → « Annuler » → fill « … sur la 46 » → save | First: « plusieurs traitements en cours, choisissez-le sur la fiche », band untouched; then the band names 46 and the saved fiche carries the 46 line | the line is chosen by the teeth, and never guessed |
+| FICHE-68 | 1 | a visit booked on séance 1 of the implant | Fill « Deuxième séance d'implant sur la 36 » → « Annuler » → fill « Première séance … » | First held: « cette séance est prévue pour « <séance 1> » », one card; then séance 1 taken | the booked visit says which séance this is |
+| FICHE-69 | 1 | a devis, a new fiche | Fill séance 2 + « payé 200 » → « Annuler » | The band as it opened, « Encaissé sur le traitement » as it was, one blank card, the text back in the box | « Annuler » restores the link, the séance and the money the fill moved |
+| FICHE-70 | 1 | FICHE-65 at 320 × 700 | Fill | The held line ends inside the fiche; no sideways scroll in its body | a held line is read on a phone too |
+| FICHE-71 | 1 | a devis, a new fiche | Link it by hand (« Choisir ») → delete its card → « Remettre » → « Sans traitement » | The carried card appears, comes back carried, and is released | the band's own actions, which the fill now shares, still work by hand |
+| FICHE-72 | 1 | a visit with an act at an agreed price | Delete its card → the « Aussi prévu » chip | The card is back at the agreed price | the chip's action, which the fill now shares, keeps the negotiated price |
 
 ### The deployment's own model (hosted, off by default)
 
