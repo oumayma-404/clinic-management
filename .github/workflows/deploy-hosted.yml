@@ -479,7 +479,11 @@ jobs:
           bash build-local-images.sh "$COMPOSE" certs postgres backup pitr
           # « Dictée de séance »: the speech worker is built here too, and only where the operator enabled its profile
           # (COMPOSE_PROFILES=dictation in .env) — and, like the four above, only when its source changed.
-          if grep -qE '^COMPOSE_PROFILES=.*dictation' .env; then bash build-local-images.sh "$COMPOSE" speech; fi
+          # ⚠️ Unlike them it can never fail the deploy: a C++ compile that breaks or overruns costs dictation, not the app.
+          if grep -qE '^COMPOSE_PROFILES=.*dictation' .env; then
+            timeout 20m bash build-local-images.sh "$COMPOSE" speech \
+              || echo "::warning title=Dictation not rebuilt::the speech image did not build (deploy/speech/). Production is unaffected; the speech image already on the server, if any, keeps running."
+          fi
 
           # ⚠️ **The swap, so that nothing stops answering.** Each of api, web and console gets a stand-in on its new
           # version, healthy BEFORE the real container is recreated, and removed once the real one is healthy again
@@ -533,7 +537,8 @@ jobs:
               || echo "::warning title=Fiche suggestions not started::fiche-ai is not healthy (is its model fetched? deploy/README.md § « Remplir la fiche — suggestions »). Production is unaffected; fiches are read without suggestions."
           fi
           if grep -qE '^COMPOSE_PROFILES=.*dictation' .env; then
-            $COMPOSE up -d --no-build --no-deps --wait --wait-timeout 120 speech               || echo "::warning title=Dictation not started::speech is not running (is its model fetched? deploy/README.md § « Dictée de séance »). Production is unaffected; dictations wait in their rows."
+            $COMPOSE up -d --no-build --no-deps --wait --wait-timeout 120 speech \
+              || echo "::warning title=Dictation not started::speech is not running (is its model fetched? deploy/README.md § « Dictée de séance »). Production is unaffected; dictations wait in their rows."
           fi
 
           echo "--- containers ---"

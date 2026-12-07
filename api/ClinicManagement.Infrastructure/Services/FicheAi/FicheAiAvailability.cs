@@ -11,19 +11,16 @@ namespace ClinicManagement.Infrastructure.Services.FicheAi;
 /// </summary>
 public sealed class FicheAiAvailability : IFicheAiAvailability
 {
-    private static readonly TimeSpan CacheFor = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(2);
-    private const string CacheKey = "fiche-ai-worker-reachable";
-
     private readonly IConfiguration _configuration;
-    private readonly IHttpClientFactory _httpClients;
-    private readonly IMemoryCache _cache;
+    private readonly WorkerProbe _probe;
 
     public FicheAiAvailability(IConfiguration configuration, IHttpClientFactory httpClients, IMemoryCache cache)
     {
         _configuration = configuration;
-        _httpClients = httpClients;
-        _cache = cache;
+        _probe = new WorkerProbe(
+            httpClients, cache, LlamaServerFicheRewriter.HttpClientName, "fiche-ai-worker-reachable", TimeSpan.FromSeconds(2),
+            // llama-server answers 503 on /health while the model is still loading.
+            status => (int)status is >= 200 and < 300);
     }
 
     public bool IsConfigured => FicheAiConfig.WorkerUrl(_configuration) is not null;
@@ -31,32 +28,6 @@ public sealed class FicheAiAvailability : IFicheAiAvailability
     public async Task<bool> IsReachableAsync(CancellationToken cancellationToken)
     {
         var worker = FicheAiConfig.WorkerUrl(_configuration);
-        if (worker is null)
-        {
-            return false;
-        }
-
-        if (_cache.TryGetValue(CacheKey, out bool cached))
-        {
-            return cached;
-        }
-
-        bool reachable;
-        try
-        {
-            var client = _httpClients.CreateClient(LlamaServerFicheRewriter.HttpClientName);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(ProbeTimeout);
-            using var response = await client.GetAsync(
-                new Uri(worker, "health"), HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            reachable = response.IsSuccessStatusCode;
-        }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            reachable = false;
-        }
-
-        _cache.Set(CacheKey, reachable, CacheFor);
-        return reachable;
+        return worker is not null && await _probe.IsReachableAsync(new Uri(worker, "health"), cancellationToken);
     }
 }

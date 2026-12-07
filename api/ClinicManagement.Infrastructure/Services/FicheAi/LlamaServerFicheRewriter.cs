@@ -41,9 +41,12 @@ public sealed class LlamaServerFicheRewriter : IFicheTextRewriter, IDisposable
         2. N'ajoute rien qui n'est pas dans le fragment : aucune dent, aucun acte, aucun médicament, aucune dose.
         3. Une douleur, un symptôme, un diagnostic ou un projet n'est pas un acte : recopie-le sans le changer.
         4. Si deux actes de la liste conviennent, ou si aucun ne convient, recopie le fragment sans le changer.
+        5. « Enlevé » ou « retiré » ne veut dire extraction que si c'est la dent qui est enlevée : du tartre, un fil ou un pansement enlevé n'est pas une extraction.
 
         Exemples :
         - « plombage refait sur la 16 » → « Soin de carie / obturation 16 »
+        - « tartre enlevé » → « Détartrage »
+        - « pansement enlevé sur la 36 » → « pansement enlevé sur la 36 »
         - « Ogmentin 1g 2 fois par jour » (Médicaments proches : Augmentin) → « Augmentin 1g 2 fois par jour »
         - « gencive enflammée » → « gencive enflammée »
         - « compo 46 face occlusale, carie sur la 47 » → « Soin de carie / obturation 46 face occlusale, carie sur la 47 »

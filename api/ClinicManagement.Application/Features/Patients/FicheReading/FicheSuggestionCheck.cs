@@ -262,10 +262,15 @@ public sealed class FicheSuggestionCheck
                      && !ToothTextParser.AnatomyWords.Contains(token.Text)
                      && !PosologyParser.PosologyWords.Contains(token.Text);
 
-    /// <summary>« augm », « amoxi » (cut short) or « ogmentin » (a slip or two), written for <paramref name="known"/>.</summary>
+    /// <summary>
+    /// « augm », « amoxi » (cut short) or « ogmentin » (a slip or two), written for <paramref name="known"/>.
+    /// <para>⚠️ The reader's own <see cref="FicheText.Like"/>, widened for drug names only — never narrower, so a word
+    /// the reader would take is always taken here. The two widenings are why it is not <c>Like</c> itself: a cut-short
+    /// name, and two slips from 8 letters (« ogmentin » for « augmentin », which <c>Like</c> caps at one below 10).</para>
+    /// </summary>
     private static bool Near(string written, string known)
     {
-        if (FicheTextReader.SameWord(written, known))
+        if (FicheText.Like(written, known))
         {
             return true;
         }

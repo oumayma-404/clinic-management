@@ -16,6 +16,26 @@ internal sealed record PreparedAct(VocabularyAct Act, string[] Words, HashSet<st
 /// </summary>
 internal sealed record PreparedStep(int Rank, string Label, string[] Units)
 {
+    /// <summary>The whole name, then each part of it said alone — « retrait du drain » for « Contrôle et retrait du
+    /// drain » — when that part is at least two words and says more than the act's own name.</summary>
+    public IReadOnlyList<string[]> Alternatives { get; init; } = Array.Empty<string[]>();
+
+    public static IReadOnlyList<string[]> AlternativesOf(string label, string[] units, string[] actWords)
+    {
+        var alternatives = new List<string[]> { units };
+        foreach (var part in System.Text.RegularExpressions.Regex.Split(label, @"\s*\+\s*|\s+et\s+"))
+        {
+            var partUnits = UnitsOf(part);
+            if (partUnits.Length >= 2 && !partUnits.SequenceEqual(units)
+                && partUnits.Any(u => !actWords.Any(w => FicheTextReader.SameWord(u, w))))
+            {
+                alternatives.Add(partUnits);
+            }
+        }
+
+        return alternatives;
+    }
+
     public static string[] UnitsOf(string label)
     {
         var tokens = FicheText.Tokenize(label);
@@ -104,6 +124,15 @@ internal sealed class ActWordMatch
 
     public bool IsStrong => Weights.Values.Any(w => w >= 1);
 
+    /// <summary>The word was read as a slip for an act's word, not as that word.</summary>
+    public bool Fuzzy { get; private set; }
+
+    public ActWordMatch AsFuzzy()
+    {
+        Fuzzy = true;
+        return this;
+    }
+
     public IEnumerable<PreparedAct> StrongActs => Weights.Where(kv => kv.Value >= 1).Select(kv => kv.Key);
 
     public void Add(PreparedAct act, string nameWord)
@@ -128,6 +157,12 @@ internal sealed class FicheVocabularyIndex
     public IReadOnlyList<PreparedAct> Acts { get; }
     public IReadOnlyList<PreparedDrug> Drugs { get; }
 
+    /// <summary>
+    /// « collage », « réobturation »: the first word of a step's name when no other step and no act name has it — so
+    /// that word alone says the séance. Keyed without a final « s ».
+    /// </summary>
+    public IReadOnlyDictionary<string, (PreparedAct Act, PreparedStep Step)> StepHeads { get; }
+
     private readonly Dictionary<string, ActWordMatch> _wordCache = new(StringComparer.Ordinal);
 
     public FicheVocabularyIndex(FicheVocabulary vocabulary)
@@ -137,7 +172,14 @@ internal sealed class FicheVocabularyIndex
             {
                 var words = Words(a.Name).Where(w => !FicheLexicon.StopWords.Contains(w) && w.Length > 1).Distinct().ToArray();
                 var steps = (a.Steps ?? Array.Empty<string>())
-                    .Select((label, i) => new PreparedStep(i + 1, label, PreparedStep.UnitsOf(label)))
+                    .Select((label, i) =>
+                    {
+                        var units = PreparedStep.UnitsOf(label);
+                        return new PreparedStep(i + 1, label, units)
+                        {
+                            Alternatives = PreparedStep.AlternativesOf(label, units, words),
+                        };
+                    })
                     .Where(step => step.Units.Length > 0
                                    && step.Units.Any(u => !words.Any(w => FicheTextReader.SameWord(u, w))))
                     .ToList();
@@ -149,6 +191,15 @@ internal sealed class FicheVocabularyIndex
             })
             .Where(a => a.Words.Length > 0)
             .ToList();
+
+        StepHeads = Acts
+            .SelectMany(act => act.Steps.Select(step => (Act: act, Step: step)))
+            .Where(s => s.Step.Units[0].Length >= 5 && s.Step.Units[0][0] != '#'
+                        && !FicheLexicon.GenericStepWords.Contains(s.Step.Units[0]))
+            .GroupBy(s => s.Step.Units[0].TrimEnd('s'), StringComparer.Ordinal)
+            .Where(g => g.Count() == 1 && !Acts.Any(a => a.Words.Any(w => FicheTextReader.SameWord(w, g.Key)))
+                        && !Acts.Any(a => a.Steps.Any(st => st.Units.Skip(1).Any(u => FicheTextReader.SameWord(u, g.Key)))))
+            .ToDictionary(g => g.Key, g => g.Single(), StringComparer.Ordinal);
 
         Drugs = vocabulary.Drugs
             .Select(d =>
@@ -189,7 +240,7 @@ internal sealed class FicheVocabularyIndex
             match = Collect(word, exact: true);
             if (match.Weights.Count == 0 && !FicheLexicon.IsKnownWord(word))
             {
-                match = Collect(word, exact: false);
+                match = Collect(word, exact: false).AsFuzzy();
             }
         }
 

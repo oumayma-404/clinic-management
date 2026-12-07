@@ -11,11 +11,14 @@
  * step would also wipe every step after it.
  * ⚠️ A dictation fills through the same read as typed text (`fiche-from-text` Part 3). It counts as used only while
  * its fill stands: « Annuler » gives its words to the box, and a later fill of the box uses it again.
- * ⚠️ The field empties after a fill, but the words read stay under it (« Votre texte ») until the fiche closes, so the
- * doctor can check the fiche against them. « Annuler » moves them back into the field: one place at a time.
+ * ⚠️ The field empties after a fill, but the words read stay under it, folded behind « Votre texte (n) », until the
+ * fiche closes, so the doctor can check the fiche against them. « Annuler » moves them back into the field: one place
+ * at a time. Folded, because at 730 px a second scroller there left no room for the acts it filled.
+ * ⚠️ A fill leaves focus on « Annuler »: the field stays focusable while it reads (read-only, never disabled), and a
+ * key that only moves (Tab, an arrow, a modifier) is not work elsewhere.
  */
 import { useEffect, useId, useRef, useState } from "react"
-import { ClipboardPen, Loader2, Mic, PenLine, Undo2 } from "lucide-react"
+import { ChevronDown, ChevronUp, ClipboardPen, Loader2, Mic, PenLine, Undo2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -42,6 +45,8 @@ interface FicheQuickEntryProps {
   onDictationUsed?: (dictationId: string) => void
   /** Its fill was undone: the save must not mark it used. */
   onDictationUndone?: (dictationId: string) => void
+  /** A dictation is being recorded, sent, or waits to be sent again: the fiche asks before closing. */
+  onDictationActivity?: (active: boolean) => void
 }
 
 /** What the model made of one fill's unread words; `items` is null while it is still answering. */
@@ -85,6 +90,25 @@ interface ReadText {
 
 const rowKey = (batchId: number, index: number) => `${batchId}:${index}`
 
+/** Keys that move focus or only modify the next key: they are not work on the fiche. */
+const MOVING_KEYS = new Set([
+  "Tab",
+  "Shift",
+  "Control",
+  "Alt",
+  "Meta",
+  "AltGraph",
+  "CapsLock",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+])
+
 export function FicheQuickEntry({
   patientId,
   day,
@@ -93,6 +117,7 @@ export function FicheQuickEntry({
   onApply,
   onDictationUsed,
   onDictationUndone,
+  onDictationActivity,
 }: FicheQuickEntryProps) {
   const fieldId = useId()
   const [text, setText] = useState("")
@@ -100,10 +125,12 @@ export function FicheQuickEntry({
   const [result, setResult] = useState<FillResult | null>(null)
   const [batches, setBatches] = useState<SuggestionBatch[]>([])
   const [readTexts, setReadTexts] = useState<ReadText[]>([])
+  const [readOpen, setReadOpen] = useState(false)
   const nextReadId = useRef(1)
   const readListId = useId()
   const boxRef = useRef<HTMLDivElement>(null)
   const fieldRef = useRef<HTMLTextAreaElement>(null)
+  const undoRef = useRef<HTMLButtonElement>(null)
   const inFlight = useRef(false)
   // The reading lands after a round trip: apply it to the fiche as it is THEN, not as it was when « Remplir » was pressed.
   const applyRef = useRef(onApply)
@@ -135,6 +162,7 @@ export function FicheQuickEntry({
     if (!result) return
     const withdraw = (event: Event) => {
       if (event.target instanceof Node && boxRef.current?.contains(event.target)) return
+      if (event instanceof KeyboardEvent && MOVING_KEYS.has(event.key)) return
       setResult(null)
     }
     const kinds = ["pointerup", "keydown", "input"] as const
@@ -149,6 +177,11 @@ export function FicheQuickEntry({
   const statusRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (result && statusRef.current) revealInScroller(statusRef.current)
+  }, [result])
+
+  // The field, the draft's button or a suggestion's « Ajouter » held focus and is gone or emptied: « Annuler » takes it.
+  useEffect(() => {
+    if (result?.undo) undoRef.current?.focus({ preventScroll: true })
   }, [result])
 
   const offered = batches.flatMap((batch) =>
@@ -328,24 +361,30 @@ export function FicheQuickEntry({
         }}
         placeholder="Détartrage, compo 36 MOD, Augmentin 1g 2 fois par jour pendant 6 jours"
         className="min-h-[90px] resize-y md:min-h-[64px]"
-        disabled={disabled || busy}
+        disabled={disabled}
+        readOnly={busy}
+        aria-busy={busy}
       />
       <SeanceDictation
         patientId={patientId}
         disabled={disabled || busy}
         onFill={(value, id) => fill({ text: value, id })}
+        onActivityChange={onDictationActivity}
       />
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+      {/* `relative`: an empty status is `sr-only` (absolute), and must stay inside this box. */}
+      <div className="relative flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
         <Button
           type="button"
           onClick={() => void fill()}
-          disabled={disabled || busy || text.trim() === ""}
+          disabled={disabled || text.trim() === ""}
+          aria-busy={busy}
           className="w-full gap-2 sm:w-auto"
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ClipboardPen className="h-4 w-4" aria-hidden />}
           Remplir la fiche
         </Button>
-        <div ref={statusRef} role="status" aria-live="polite" className="min-w-0 empty:hidden sm:order-first sm:flex-1">
+        {/* Never `display: none`: a live region hidden until it has text is often never read. */}
+        <div ref={statusRef} role="status" aria-live="polite" className="min-w-0 empty:sr-only sm:order-first sm:flex-1">
           {shown && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <p className="min-w-0 text-sm">
@@ -360,6 +399,7 @@ export function FicheQuickEntry({
               </p>
               {shown.undo && (
                 <Button
+                  ref={undoRef}
                   type="button"
                   variant="outline"
                   size="sm"
@@ -384,15 +424,29 @@ export function FicheQuickEntry({
       </div>
       {readTexts.length > 0 && (
         <div className="flex flex-col gap-1">
-          <p id={readListId} className="text-xs font-medium text-muted-foreground">
-            Votre texte
-          </p>
-          {/* `relative`: the sr-only labels are absolute, and must not escape this scroller. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setReadOpen((open) => !open)}
+            aria-expanded={readOpen}
+            aria-controls={readListId}
+            className="gap-1 self-start px-1 text-xs font-medium text-muted-foreground coarse:min-h-11"
+          >
+            {readOpen ? (
+              <ChevronUp className="size-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="size-3.5" aria-hidden="true" />
+            )}
+            Votre texte ({readTexts.length})
+          </Button>
+          {/* `relative`: the sr-only labels are absolute, and must stay inside the list. */}
           <ul
+            id={readListId}
             data-read-texts
-            aria-labelledby={readListId}
-            tabIndex={0}
-            className="relative max-h-48 divide-y overflow-y-auto rounded-md bg-muted/50 px-3"
+            aria-label="Votre texte"
+            hidden={!readOpen}
+            className="relative divide-y rounded-md bg-muted/50 px-3"
           >
             {readTexts.map((read) => (
               <li key={read.id} className="flex items-start gap-2 py-2 text-sm">

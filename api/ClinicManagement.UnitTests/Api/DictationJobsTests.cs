@@ -10,6 +10,7 @@ using ClinicManagement.Domain.ValueObjects;
 using Hangfire;
 using Hangfire.Common;
 using Hangfire.States;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -227,15 +228,12 @@ public class DictationJobsTests
         old.StartAttempt(Now);
         old.Complete("Couronne céramique.");
 
-        _dictations.Setup(d => d.GetStalledAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        _dictations.Setup(d => d.GetStalledAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { stalled, exhausted });
         _dictations.Setup(d => d.GetPurgeableAsync(It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { old });
 
-        var sweep = new DictationSweepJob(
-            _dictations.Object, _storage.Object, _uow.Object, _jobs.Object, _actor.Object, _scope.Object,
-            NullLogger<DictationSweepJob>.Instance);
-        await sweep.SweepAsync(Now.AddDays(8), CancellationToken.None);
+        await Sweep().SweepAsync(Now.AddDays(8), CancellationToken.None);
 
         _scope.Verify(s => s.UseSystemWide(It.IsAny<string>()), Times.Once);
         _jobs.Verify(j => j.Create(
@@ -244,5 +242,96 @@ public class DictationJobsTests
         Assert.Equal(DictationStatus.Failed, exhausted.Status);
         Assert.Null(old.Text);
         _storage.Verify(s => s.DeleteAsync(AudioKey, It.IsAny<CancellationToken>()), Times.Once); // the given-up one's audio
+    }
+    private DictationSweepJob Sweep(int? timeoutSeconds = null) => new(
+        _dictations.Object, _storage.Object, _uow.Object, _jobs.Object, _actor.Object, _scope.Object,
+        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Dictation:TimeoutSeconds"] = timeoutSeconds?.ToString(),
+        }).Build(),
+        NullLogger<DictationSweepJob>.Instance);
+
+    // A store (MinIO/S3) failure is not a speech-worker failure, and it must not strand the row « Transcribing ».
+    [Fact]
+    public async Task An_Object_Store_Failure_Counts_The_Attempt_And_Puts_It_Back_In_The_Queue()
+    {
+        var dictation = Stored(AQueued());
+        _storage.Setup(s => s.DownloadAsync(AudioKey, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("bucket unreachable"));
+
+        await Job().TranscribeAsync(dictation.Id, CancellationToken.None);
+
+        Assert.Equal(DictationStatus.Queued, dictation.Status);
+        Assert.Equal(1, dictation.AttemptCount);
+        _transcriber.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task A_Shutdown_Leaves_The_Attempt_To_The_Sweep()
+    {
+        var dictation = Stored(AQueued());
+        using var shutdown = new CancellationTokenSource();
+        _storage.Setup(s => s.DownloadAsync(AudioKey, It.IsAny<CancellationToken>()))
+            .Returns(() => { shutdown.Cancel(); return Task.FromException<Stream>(new OperationCanceledException(shutdown.Token)); });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Job().TranscribeAsync(dictation.Id, shutdown.Token));
+
+        Assert.Equal(DictationStatus.Transcribing, dictation.Status);
+    }
+
+    // While the one worker is busy, the queued rows are a backlog behind it: resending them would only pile duplicates.
+    [Fact]
+    public async Task The_Sweep_Leaves_The_Queued_Backlog_Alone_While_The_Worker_Is_Busy()
+    {
+        _dictations.Setup(d => d.IsAnyBeingTranscribedAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        DateTime? queuedBefore = Now;
+        _dictations.Setup(d => d.GetStalledAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Callback<DateTime?, DateTime, int, CancellationToken>((queued, _, _, _) => queuedBefore = queued)
+            .ReturnsAsync(Array.Empty<SeanceDictation>());
+        _dictations.Setup(d => d.GetPurgeableAsync(It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<SeanceDictation>());
+
+        await Sweep().SweepAsync(Now, CancellationToken.None);
+
+        Assert.Null(queuedBefore);
+    }
+
+    [Fact]
+    public async Task The_Sweep_Resends_The_Queued_Ones_Once_The_Worker_Is_Idle()
+    {
+        DateTime? queuedBefore = null;
+        _dictations.Setup(d => d.GetStalledAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Callback<DateTime?, DateTime, int, CancellationToken>((queued, _, _, _) => queuedBefore = queued)
+            .ReturnsAsync(Array.Empty<SeanceDictation>());
+        _dictations.Setup(d => d.GetPurgeableAsync(It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<SeanceDictation>());
+
+        await Sweep().SweepAsync(Now, CancellationToken.None);
+
+        Assert.Equal(Now - DictationSweepJob.QueuedResendAfter, queuedBefore);
+    }
+
+    // An attempt is « lost » only past the worker's own timeout: a slower configured worker is not resent mid-job.
+    [Theory]
+    [InlineData(null, 15)]   // default 10 min + 5
+    [InlineData(1800, 35)]   // 30 min + 5
+    public async Task The_Sweep_Waits_For_The_Configured_Worker_Timeout_Before_Resending_A_Taken_One(
+        int? timeoutSeconds, int expectedMinutes)
+    {
+        DateTime? takenBefore = null;
+        DateTime? busySince = null;
+        _dictations.Setup(d => d.IsAnyBeingTranscribedAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Callback<DateTime, CancellationToken>((since, _) => busySince = since)
+            .ReturnsAsync(false);
+        _dictations.Setup(d => d.GetStalledAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Callback<DateTime?, DateTime, int, CancellationToken>((_, taken, _, _) => takenBefore = taken)
+            .ReturnsAsync(Array.Empty<SeanceDictation>());
+        _dictations.Setup(d => d.GetPurgeableAsync(It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<SeanceDictation>());
+
+        await Sweep(timeoutSeconds).SweepAsync(Now, CancellationToken.None);
+
+        Assert.Equal(Now.AddMinutes(-expectedMinutes), takenBefore);
+        Assert.Equal(takenBefore, busySince);
     }
 }

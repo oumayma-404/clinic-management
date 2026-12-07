@@ -187,8 +187,6 @@ public partial class MainWindow : Window
             WebView.CoreWebView2.NavigationStarting += WebView_NavigationStarting;
             WebView.CoreWebView2.NewWindowRequested += WebView_NewWindowRequested;
             WebView.CoreWebView2.DownloadStarting += WebView_DownloadStarting;
-            // « Dicter » in the fiche de soins (features/seance-dictation): the microphone, for the clinic's own pages only.
-            WebView.CoreWebView2.PermissionRequested += WebView_PermissionRequested;
             // clinic-pc-copy Part 3: the PC de secours's self-signed certificate, accepted by its fingerprint only.
             WebView.CoreWebView2.ServerCertificateErrorDetected += WebView_ServerCertificateErrorDetected;
             await WebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(ThemeReporterScript);
@@ -371,25 +369,6 @@ public partial class MainWindow : Window
         // with no address bar and no way back is the worse of the two outcomes.
         e.Handled = true;
         ExternalNavigation.Launch(e.Uri);
-    }
-
-    /// <summary>
-    /// The microphone, granted to the clinic's own pages (the dictation of a séance) and refused to anything else.
-    ///
-    /// <para>⚠️ Only <see cref="CoreWebView2PermissionKind.Microphone"/> is decided here; every other kind keeps
-    /// WebView2's own prompt, exactly as before. Windows' own privacy switch still applies on top: when it is off,
-    /// <c>getUserMedia</c> fails and the page says so.</para>
-    /// </summary>
-    private void WebView_PermissionRequested(object? sender, CoreWebView2PermissionRequestedEventArgs e)
-    {
-        if (e.PermissionKind != CoreWebView2PermissionKind.Microphone)
-        {
-            return;
-        }
-
-        e.State = ExternalNavigation.IsClinicDocument(e.Uri, _config)
-            ? CoreWebView2PermissionState.Allow
-            : CoreWebView2PermissionState.Deny;
     }
 
     /// <summary>Records that the navigation in flight is a download. See <see cref="_navigationBecameDownload"/>.</summary>

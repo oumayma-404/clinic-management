@@ -102,10 +102,12 @@ internal static class FicheText
                     i++;
                 }
 
-                var digits = text[start..i];
+                // « ٣٦ » is 36: every script's digits are read, as ASCII, so nothing downstream parses a foreign one.
+                var digits = AsciiDigits(text[start..i]);
                 var value = digits.Length <= 6 ? int.Parse(digits, CultureInfo.InvariantCulture) : 0;
 
-                // « 62,5 mg » is one number; « 14,15 » is two teeth. A comma between two valid teeth is a list.
+                // « 62,5 mg » is one number; « 14,15 » is two teeth. A comma between two valid teeth is a list — unless
+                // it is money: « total 11,25 », « 45,55 dt ».
                 if (i + 1 < text.Length && text[i] is ',' or '.' && char.IsDigit(text[i + 1]))
                 {
                     var fractionEnd = i + 1;
@@ -114,10 +116,11 @@ internal static class FicheText
                         fractionEnd++;
                     }
 
-                    var fraction = text[(i + 1)..fractionEnd];
+                    var fraction = AsciiDigits(text[(i + 1)..fractionEnd]);
                     var bothTeeth = fraction.Length <= 2
                                     && FdiTooth.IsValid(value)
-                                    && FdiTooth.IsValid(int.Parse(fraction, CultureInfo.InvariantCulture));
+                                    && FdiTooth.IsValid(int.Parse(fraction, CultureInfo.InvariantCulture))
+                                    && !IsMoneyAround(raw, text, fractionEnd);
                     if (!bothTeeth)
                     {
                         raw.Add(new FicheToken(FicheTokenKind.Number, $"{digits}.{fraction}", start, fractionEnd, -1));
@@ -145,6 +148,47 @@ internal static class FicheText
         }
 
         return ReadNumberWords(raw);
+    }
+
+    private static string AsciiDigits(string digits)
+    {
+        var builder = new StringBuilder(digits.Length);
+        foreach (var d in digits)
+        {
+            builder.Append((char)('0' + (int)char.GetNumericValue(d)));
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>Whether an amount is being said: a total or payment word just before, or a currency just after.</summary>
+    private static bool IsMoneyAround(List<FicheToken> before, string text, int after)
+    {
+        var k = before.Count - 1;
+        while (k >= 0 && (before[k].Is(":") || (before[k].IsWord && (FicheLexicon.StopWords.Contains(before[k].Text)
+                                                                    || FicheLexicon.MoneyFillers.Contains(before[k].Text)))))
+        {
+            k--;
+        }
+
+        if (k >= 0 && before[k].IsWord && FicheLexicon.AmountWords.Contains(before[k].Text))
+        {
+            return true;
+        }
+
+        var start = after;
+        while (start < text.Length && char.IsWhiteSpace(text[start]))
+        {
+            start++;
+        }
+
+        var end = start;
+        while (end < text.Length && char.IsLetter(text[end]))
+        {
+            end++;
+        }
+
+        return end > start && FicheLexicon.MoneyUnits.Contains(Fold(text[start..end]));
     }
 
     /// <summary>« trente-six » → 36, « trois fois » → 3 fois. Teeth and posology are dictated as words.</summary>

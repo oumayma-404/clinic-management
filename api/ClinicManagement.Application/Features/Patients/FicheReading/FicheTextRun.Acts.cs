@@ -114,7 +114,7 @@ internal sealed partial class FicheTextRun
                 hit = match.Weights.Count > 0 ? new ActHit(i, i + 1, match) : null;
             }
 
-            if (hit is null)
+            if (hit is null || (hit.End - hit.Start == 1 && !SynonymFitsItsObject(i)))
             {
                 continue;
             }
@@ -128,6 +128,47 @@ internal sealed partial class FicheTextRun
         }
 
         return cover;
+    }
+
+    /// <summary>
+    /// « tartre enlevé », « nerf enlevé » are not extractions and « nettoyage canalaire » is not a détartrage: a synonym
+    /// that stands for an act only with the right thing beside it.
+    /// </summary>
+    private bool SynonymFitsItsObject(int i)
+    {
+        var word = _t[i].Text;
+        if (FicheLexicon.RemovalWords.Contains(word))
+        {
+            return !NeighbourWords(i).Any(n => !FicheLexicon.RemovableTeeth.Contains(n)
+                                               && (FicheLexicon.DentalKeywords.Contains(n)
+                                                   || FicheLexicon.DentalKeywords.Contains(n.TrimEnd('s'))
+                                                   || _vocabulary.MatchWord(n).Weights.Count > 0));
+        }
+
+        return word != "nettoyage" || !NeighbourWords(i).Any(FicheLexicon.NotCleaningObjects.Contains);
+    }
+
+    /// <summary>The nearest word on each side of a token, over little words, within its clause.</summary>
+    private IEnumerable<string> NeighbourWords(int i)
+    {
+        foreach (var step in new[] { -1, 1 })
+        {
+            for (var k = i + step; k >= 0 && k < _t.Count; k += step)
+            {
+                var token = _t[k];
+                if (token.Is("'") || token.Is("-") || (token.IsWord && FicheLexicon.StopWords.Contains(token.Text)))
+                {
+                    continue;
+                }
+
+                if (token.IsWord)
+                {
+                    yield return token.Text;
+                }
+
+                break;
+            }
+        }
     }
 
     /// <summary>The longest multi-word synonym read at <paramref name="at"/> that names one of this clinic's acts.</summary>
@@ -258,13 +299,6 @@ internal sealed partial class FicheTextRun
             target.Own(marker.Start, marker.End);
         }
 
-        foreach (var ordinal in ordinals)
-        {
-            var target = Target(mentions, ordinal.Start, teethFirst: false);
-            target.Ordinal ??= ordinal.Rank;
-            target.Own(ordinal.Start, ordinal.End);
-        }
-
         // Every other word of the part goes to the note of the act it was written after.
         for (var k = from; k < to; k++)
         {
@@ -274,7 +308,9 @@ internal sealed partial class FicheTextRun
                 continue;
             }
 
-            var leftoverOwner = mentions.LastOrDefault(m => m.Start <= k) ?? mentions[0];
+            // « extraction 36 et 2 radios »: a count written right before an act is that act's.
+            var leftoverOwner = (_t[k].IsNumber ? mentions.FirstOrDefault(m => m.Start == k + 1) : null)
+                                ?? mentions.LastOrDefault(m => m.Start <= k) ?? mentions[0];
             leftoverOwner.Leftovers.Add(k);
             leftoverOwner.Own(k, k + 1);
         }
@@ -282,6 +318,19 @@ internal sealed partial class FicheTextRun
         foreach (var mention in mentions)
         {
             mention.Act = Resolve(mention);
+
+            // « carie 16 MOD composite »: a word of the act that was read is the act's, not a note.
+            if (mention.Act is { } act)
+            {
+                mention.Leftovers.RemoveAll(k => ActHitCovering(k) is { } hit && hit.Match.Weights.ContainsKey(act));
+            }
+        }
+
+        foreach (var ordinal in ordinals)
+        {
+            var target = OrdinalTarget(mentions, ordinal);
+            target.Ordinal ??= ordinal.Rank;
+            target.Own(ordinal.Start, ordinal.End);
         }
 
         var readAny = false;
@@ -296,7 +345,17 @@ internal sealed partial class FicheTextRun
 
             var actTeeth = mention.Teeth.Distinct().Order().ToList();
             var surfaces = actTeeth.Count > 0 ? ToothTextParser.MergeFaces(mention.Faces) : null;
-            var (stepRank, stepLabel) = StepOf(mention.Act, mention.Ordinal, mention.Hits);
+            var headStep = mention.Ordinal is null && !mention.Hits.Any(h => h.Step?.Act == mention.Act)
+                ? LeftoverStep(mention)
+                : null;
+            if (headStep is { } head)
+            {
+                mention.Leftovers.RemoveAll(head.Tokens.Contains);
+            }
+
+            var (stepRank, stepLabel) = headStep is { } said
+                ? (said.Step.Rank, said.Step.Label)
+                : StepOf(mention.Act, mention.Ordinal, mention.Hits);
             _acts.Add((mention.Owned.Min, new ReadAct(
                 mention.Act.Act.Id,
                 mention.Act.Act.Name,
@@ -309,15 +368,113 @@ internal sealed partial class FicheTextRun
                 stepLabel)));
             readAny = true;
 
-            if (mention.Leftovers.Count > 0)
+            foreach (var (runStart, runEnd) in LeftoverRuns(mention))
             {
-                state.Parts.Add(new NotePart(mention.Owned.Min, mention.Owned.Max + 1, evidence,
-                    mention.Leftovers.Any(IsDentalToken)));
+                state.Parts.Add(new NotePart(runStart, runEnd, Cap(Raw(runStart, runEnd)),
+                    mention.Leftovers.Any(k => runStart <= k && k < runEnd && IsDentalToken(k))));
             }
         }
 
         Use(from, to);
         return readAny;
+    }
+
+    /// <summary>
+    /// « collage des facettes », « empreinte gouttière »: a word left over that starts one, and only one, of the act's
+    /// own steps names that séance.
+    /// </summary>
+    private (PreparedStep Step, List<int> Tokens)? LeftoverStep(Mention mention)
+    {
+        var said = new Dictionary<PreparedStep, List<int>>();
+        foreach (var k in mention.Leftovers.Distinct())
+        {
+            if (!_t[k].IsWord || FicheLexicon.GenericStepWords.Contains(_t[k].Text))
+            {
+                continue;
+            }
+
+            var heads = mention.Act!.Steps
+                .Where(step => step.Units[0][0] != '#' && FicheTextReader.SameWord(step.Units[0], _t[k].Text))
+                .ToList();
+            if (heads.Count == 1)
+            {
+                if (!said.TryGetValue(heads[0], out var tokens))
+                {
+                    said[heads[0]] = tokens = new List<int>();
+                }
+
+                tokens.Add(k);
+            }
+        }
+
+        return said.Count == 1 ? (said.Keys.First(), said.Values.First()) : null;
+    }
+
+    /// <summary>
+    /// The words an act left over, as the runs they were written in: « extraction 36 sous anesthésie locale » keeps
+    /// « Sous anesthésie locale », never the act a second time.
+    /// </summary>
+    private List<(int Start, int End)> LeftoverRuns(Mention mention)
+    {
+        var runs = new List<(int Start, int End)>();
+        foreach (var k in mention.Leftovers.Distinct().Order())
+        {
+            if (runs.Count > 0 && Enumerable.Range(runs[^1].End, k - runs[^1].End).All(g =>
+                    !mention.Hits.Any(h => h.Start <= g && g < h.End)
+                    && (_t[g].IsPunct || (_t[g].IsWord && IsFiller(_t[g].Text)))))
+            {
+                runs[^1] = (runs[^1].Start, k + 1);
+                continue;
+            }
+
+            // « Sous anesthésie » keeps its « sous », never an « et » that only joined it to the act.
+            var start = k;
+            while (start - 1 >= mention.Start && _t[start - 1].IsWord && FicheLexicon.StopWords.Contains(_t[start - 1].Text)
+                   && !_t[start - 1].Is("et") && !_t[start - 1].Is("ou"))
+            {
+                start--;
+            }
+
+            // « canaux préparés », « carie 37 »: words right after the act's own word describe it, so they keep it.
+            var before = start - 1;
+            if (before >= mention.Start && _t[before].IsWord && !mention.Leftovers.Contains(before))
+            {
+                if (mention.Hits.FirstOrDefault(h => h.Start <= before && before < h.End) is { } describing)
+                {
+                    start = describing.Start;
+                }
+                else if (mention.Owned.Contains(before) && FicheLexicon.DentalKeywords.Contains(_t[before].Text))
+                {
+                    start = before;
+                }
+            }
+
+            // « 2 radios »: a count before the act keeps the act's word, so the note says what was counted.
+            var end = mention.Hits.FirstOrDefault(h => h.Start == k + 1 && _t[k].IsNumber) is { } counted ? counted.End : k + 1;
+            runs.Add((start, end));
+        }
+
+        return runs;
+    }
+
+    /// <summary>
+    /// « détartrage et première séance d'implant 36 »: an ordinal right before an act is that act's — unless only the
+    /// act before it has séances (« implant 36 première séance détartrage »); otherwise the act said before it.
+    /// </summary>
+    private Mention OrdinalTarget(List<Mention> mentions, SeanceOrdinal ordinal)
+    {
+        var after = mentions.FirstOrDefault(m => m.Start >= ordinal.End);
+        var before = mentions.LastOrDefault(m => m.Start < ordinal.Start);
+        var directlyAfter = after is not null && Enumerable.Range(ordinal.End, after.Start - ordinal.End).All(k =>
+            _t[k].Is("'") || _t[k].Is("-") || (_t[k].IsWord && (FicheLexicon.BridgeWords.Contains(_t[k].Text)
+                                                                || IsFiller(_t[k].Text))));
+        static bool Stepped(Mention? m) => m?.Act?.Act.Steps is { Count: > 0 };
+        if (directlyAfter && (Stepped(after) || !Stepped(before)))
+        {
+            return after!;
+        }
+
+        return before ?? after ?? mentions[0];
     }
 
     /// <summary>The tooth scan over a range, with each find's tokens in the full text's positions.</summary>
@@ -496,8 +653,10 @@ internal sealed partial class FicheTextRun
         var strong = new HashSet<PreparedAct>();
         foreach (var hit in mention.Hits)
         {
-            foreach (var (act, weight) in hit.Match.Weights)
+            foreach (var (act, said) in hit.Match.Weights)
             {
+                // « extraction dent 36 »: « dent » is in « dent incluse » but says nothing about which extraction.
+                var weight = hit.Match.Matched[act].All(FicheLexicon.NoiseWords.Contains) ? 0 : said;
                 weights[act] = weights.GetValueOrDefault(act) + weight;
                 if (!matched.TryGetValue(act, out var words))
                 {
@@ -533,6 +692,14 @@ internal sealed partial class FicheTextRun
                 act.Words.Count(w => !ActWordMatch.IsWeak(w) && !matched[act].Contains(w));
             var fewest = top.Min(UnsaidStrong);
             top = top.Where(a => UnsaidStrong(a) == fewest).ToList();
+        }
+
+        // « facette 11 » is « Facette », not « Facette (par élément) »: the name with nothing left unsaid.
+        if (top.Count > 1)
+        {
+            int Unsaid(PreparedAct act) => act.Words.Count(w => !matched[act].Contains(w));
+            var fewest = top.Min(Unsaid);
+            top = top.Where(a => Unsaid(a) == fewest).ToList();
         }
 
         return top.Count == 1 ? top[0] : null;

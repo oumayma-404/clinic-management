@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Loader2, Mic, Square, X } from "lucide-react"
+import { Loader2, Mic, Square, Undo2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { dictationsApi, type DictationAvailabilityDto, type SeanceDictationDto } from "@/lib/api/dictations"
@@ -10,6 +10,7 @@ import { useDemo } from "@/lib/demo/demo-context"
 import { refuseInDemo } from "@/lib/demo/refuse-in-demo"
 import {
   RECORDER_ERROR_FR,
+  RECORDER_INTERRUPTED_FR,
   formatElapsed,
   useDictationRecorder,
   type RecordedDictation,
@@ -29,6 +30,12 @@ import { useClinicRealtime } from "@/lib/realtime/use-clinic-realtime"
  *
  * ⚠️ A worker that is down must never leave a dictation stuck on the patient: « Dicter » asks first and records
  * nothing, the server refuses an upload it could not write out, and a dictation still waiting can be removed.
+ *
+ * ⚠️ « Ignorer » and « Retirer » wait a few seconds behind an « Annuler » before the dictation is discarded: one tap
+ * beside « Modifier » must not destroy two minutes of speech. A fiche closed meanwhile discards it as asked.
+ *
+ * ⚠️ `onActivityChange` tells the host a dictation is being recorded, sent, or waiting for « Réessayer », so the
+ * fiche asks before it closes: recording fires no `input` event for its dirty guard to see.
  */
 
 /** One availability read per page load — every fiche asks the same install-wide question. */
@@ -56,16 +63,29 @@ const WORKER_DOWN_FR =
   "Le service de dictée ne répond pas pour le moment. Réessayez dans quelques minutes, ou saisissez la note à la main."
 
 const PENDING_POLL_MS = 10_000
+const AVAILABILITY_RETRY_MS = 15_000
+const UNDO_DISCARD_MS = 6_000
+
+/** A dictation set aside, discarded once its « Annuler » has had its few seconds. */
+interface SetAside {
+  id: string
+  /** « Dictée de 1:42 » */
+  name: string
+  verb: "ignorée" | "retirée"
+}
 
 export function SeanceDictation({
   patientId,
   disabled,
   onFill,
+  onActivityChange,
 }: {
   patientId: string | undefined
   disabled?: boolean
   /** Reads the text into the fiche; true once it is read. A failed read keeps the draft on screen. */
   onFill: (text: string, dictationId: string) => Promise<boolean>
+  /** True while a dictation is recorded, sent, or waiting to be sent again. */
+  onActivityChange?: (active: boolean) => void
 }) {
   const { isDemo } = useDemo()
   const [availability, setAvailability] = useState<DictationAvailabilityDto | null>(null)
@@ -76,13 +96,27 @@ export function SeanceDictation({
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
   const [workerDown, setWorkerDown] = useState(false)
+  const [listFailed, setListFailed] = useState(false)
+  const [setAside, setSetAside] = useState<SetAside[]>([])
+  const discardTimers = useRef(new Map<string, number>())
+  const focusUndoId = useRef<string | null>(null)
+  const finishRef = useRef<HTMLButtonElement>(null)
   const readTicket = useRef(0)
 
+  // An unread availability is not « not installed »: it is asked again until it answers.
   useEffect(() => {
     let active = true
-    void readAvailability().then((value) => active && setAvailability(value))
+    let timer: number | undefined
+    const read = () =>
+      void readAvailability().then((value) => {
+        if (!active) return
+        if (value) setAvailability(value)
+        else timer = window.setTimeout(read, AVAILABILITY_RETRY_MS)
+      })
+    read()
     return () => {
       active = false
+      window.clearTimeout(timer)
     }
   }, [])
 
@@ -93,9 +127,13 @@ export function SeanceDictation({
     const ticket = ++readTicket.current
     try {
       const rows = await dictationsApi.listForPatient(patientId)
-      if (ticket === readTicket.current) setDictations(rows)
+      if (ticket === readTicket.current) {
+        setDictations(rows)
+        setListFailed(false)
+      }
     } catch {
-      // The list is an offer, not a record: a failed read keeps what is on screen and the next signal re-reads it.
+      // What is on screen stays; the failure is said, since an empty list would read as « no dictation ».
+      if (ticket === readTicket.current) setListFailed(true)
     }
   }, [patientId, available])
 
@@ -107,13 +145,13 @@ export function SeanceDictation({
 
   const pending = dictations.some((d) => d.status === "Queued" || d.status === "Transcribing")
   useEffect(() => {
-    if (!pending) return
+    if (!pending && !listFailed) return
     const timer = window.setInterval(() => {
       void refresh()
       void readAvailabilityNow().then((value) => value && setAvailability(value))
     }, PENDING_POLL_MS)
     return () => window.clearInterval(timer)
-  }, [pending, refresh])
+  }, [pending, listFailed, refresh])
 
   const upload = useCallback(
     async (recorded: RecordedDictation) => {
@@ -139,13 +177,50 @@ export function SeanceDictation({
   const maxSeconds = availability?.maxDurationSeconds ?? 180
   const recorder = useDictationRecorder(maxSeconds, (recorded) => void upload(recorded))
 
-  const visible = useMemo(
-    () =>
-      dictations.filter(
-        (d) => !added.has(d.id) && (d.status === "Queued" || d.status === "Transcribing" || d.status === "Ready" || d.status === "Failed"),
-      ),
-    [dictations, added],
-  )
+  const active = recorder.recording || uploading || unsent !== null
+  const onActivityRef = useRef(onActivityChange)
+  useEffect(() => {
+    onActivityRef.current = onActivityChange
+  })
+  useEffect(() => {
+    onActivityRef.current?.(active)
+  }, [active])
+  useEffect(() => () => onActivityRef.current?.(false), [])
+
+  useEffect(() => {
+    if (recorder.recording) finishRef.current?.focus()
+  }, [recorder.recording])
+
+  const discardNow = useCallback(async (id: string) => {
+    try {
+      await dictationsApi.discard(id)
+    } catch (err) {
+      setAdded((ids) => {
+        const next = new Set(ids)
+        next.delete(id)
+        return next
+      })
+      showErrorToast(err)
+    }
+  }, [])
+
+  // A fiche closed while an « Annuler » was still offered discards as the dentist asked.
+  useEffect(() => {
+    const timers = discardTimers.current
+    return () => {
+      for (const [id, timer] of timers) {
+        window.clearTimeout(timer)
+        void dictationsApi.discard(id).catch(() => undefined)
+      }
+      timers.clear()
+    }
+  }, [])
+
+  const visible = useMemo(() => {
+    const offered = (d: SeanceDictationDto) =>
+      d.status === "Queued" || d.status === "Transcribing" || d.status === "Ready" || d.status === "Failed"
+    return dictations.filter((d) => !added.has(d.id) && offered(d))
+  }, [dictations, added])
 
   if (!available || !patientId) return null
 
@@ -168,18 +243,31 @@ export function SeanceDictation({
     void recorder.start()
   }
 
-  const dismiss = async (dictation: SeanceDictationDto) => {
-    setAdded((ids) => new Set(ids).add(dictation.id))
-    try {
-      await dictationsApi.discard(dictation.id)
-    } catch (err) {
-      setAdded((ids) => {
-        const next = new Set(ids)
-        next.delete(dictation.id)
-        return next
-      })
-      showErrorToast(err)
-    }
+  const dismiss = (dictation: SeanceDictationDto) => {
+    const id = dictation.id
+    setAdded((ids) => new Set(ids).add(id))
+    const name = `Dictée de ${formatElapsed(dictation.durationSeconds)}`
+    setSetAside((rows) => [...rows, { id, name, verb: dictation.status === "Ready" ? "ignorée" : "retirée" }])
+    focusUndoId.current = id
+    discardTimers.current.set(
+      id,
+      window.setTimeout(() => {
+        discardTimers.current.delete(id)
+        setSetAside((rows) => rows.filter((row) => row.id !== id))
+        void discardNow(id)
+      }, UNDO_DISCARD_MS),
+    )
+  }
+
+  const undoDismiss = (id: string) => {
+    window.clearTimeout(discardTimers.current.get(id))
+    discardTimers.current.delete(id)
+    setSetAside((rows) => rows.filter((row) => row.id !== id))
+    setAdded((ids) => {
+      const next = new Set(ids)
+      next.delete(id)
+      return next
+    })
   }
 
   const accept = async (dictation: SeanceDictationDto, lines: string[]) => {
@@ -192,23 +280,30 @@ export function SeanceDictation({
   return (
     <div className="space-y-2">
       {recorder.recording ? (
-        <div
-          role="status"
-          className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2"
-        >
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2">
           <span className="relative flex size-2.5 shrink-0" aria-hidden="true">
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-destructive/60 motion-reduce:animate-none" />
             <span className="relative inline-flex size-2.5 rounded-full bg-destructive" />
           </span>
-          <span className="text-sm font-medium text-destructive">Dictée en cours</span>
+          <span role="status" className="text-sm font-medium text-destructive">
+            Dictée en cours
+          </span>
+          {/* Outside the live region: a timer read aloud every second would land in the recording. */}
           <span className="text-sm tabular-nums text-muted-foreground">
             {formatElapsed(recorder.elapsed)} / {formatElapsed(maxSeconds)}
           </span>
           <span className="ms-auto flex gap-2">
-            <Button type="button" variant="ghost" size="sm" className="coarse:min-h-11" onClick={recorder.cancel}>
-              Annuler
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="coarse:min-h-11"
+              onClick={recorder.cancel}
+              aria-label="Abandonner la dictée"
+            >
+              Abandonner
             </Button>
-            <Button type="button" size="sm" className="coarse:min-h-11" onClick={recorder.stop}>
+            <Button ref={finishRef} type="button" size="sm" className="coarse:min-h-11" onClick={recorder.stop}>
               <Square className="me-1 size-3.5 fill-current" aria-hidden="true" />
               Terminer
             </Button>
@@ -241,6 +336,20 @@ export function SeanceDictation({
               {WORKER_DOWN_FR}
             </p>
           )}
+          {recorder.interrupted && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {RECORDER_INTERRUPTED_FR[recorder.interrupted]}
+            </p>
+          )}
+        </div>
+      )}
+
+      {listFailed && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/30 px-3 py-2 text-sm">
+          <span className="text-destructive">Les dictées n&apos;ont pas pu être lues.</span>
+          <Button type="button" variant="ghost" size="sm" className="ms-auto coarse:min-h-11" onClick={() => void refresh()}>
+            Réessayer
+          </Button>
         </div>
       )}
 
@@ -274,7 +383,7 @@ export function SeanceDictation({
             dictation={dictation}
             disabled={disabled}
             onAccept={(lines) => void accept(dictation, lines)}
-            onDismiss={() => void dismiss(dictation)}
+            onDismiss={() => dismiss(dictation)}
           />
         ) : dictation.status === "Failed" ? (
           <div
@@ -290,7 +399,7 @@ export function SeanceDictation({
               variant="ghost"
               size="sm"
               className="ms-auto coarse:min-h-11"
-              onClick={() => void dismiss(dictation)}
+              onClick={() => dismiss(dictation)}
               aria-label={`Retirer la dictée de ${formatElapsed(dictation.durationSeconds)}`}
             >
               <X className="me-1 size-4" aria-hidden="true" />
@@ -315,7 +424,7 @@ export function SeanceDictation({
               variant="ghost"
               size="sm"
               className="ms-auto coarse:min-h-11"
-              onClick={() => void dismiss(dictation)}
+              onClick={() => dismiss(dictation)}
               aria-label={`Retirer la dictée de ${formatElapsed(dictation.durationSeconds)}`}
             >
               <X className="me-1 size-4" aria-hidden="true" />
@@ -324,6 +433,35 @@ export function SeanceDictation({
           </div>
         ),
       )}
+
+      {setAside.map((row) => (
+        <div
+          key={row.id}
+          role="status"
+          className="flex flex-wrap items-center gap-2 rounded-md border border-dashed px-3 py-2 text-sm"
+        >
+          <span className="text-muted-foreground">
+            {row.name} {row.verb}
+          </span>
+          <Button
+            ref={(el) => {
+              if (el && focusUndoId.current === row.id) {
+                focusUndoId.current = null
+                el.focus()
+              }
+            }}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ms-auto gap-1.5 coarse:min-h-11"
+            onClick={() => undoDismiss(row.id)}
+            aria-label={`Annuler et remettre la ${row.name.toLowerCase()}`}
+          >
+            <Undo2 className="size-4" aria-hidden="true" />
+            Annuler
+          </Button>
+        </div>
+      ))}
     </div>
   )
 }
@@ -343,6 +481,10 @@ function DictationDraft({
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(() => lines.join("\n"))
   const textareaId = `dictation-${dictation.id}`
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (editing) textareaRef.current?.focus()
+  }, [editing])
 
   return (
     <div className="space-y-2 rounded-md border border-dashed border-primary/50 bg-accent/40 p-3">
@@ -359,6 +501,7 @@ function DictationDraft({
             Texte de la dictée, une note par ligne
           </label>
           <Textarea
+            ref={textareaRef}
             id={textareaId}
             value={text}
             onChange={(e) => setText(e.target.value)}

@@ -104,7 +104,7 @@ public sealed class CreateDictationCommandHandler : IRequestHandler<CreateDictat
             catch
             {
                 // Store-then-persist: a failed save must not leave the audio behind with no row naming it.
-                try { await _fileStorage.DeleteAsync(storageKey, cancellationToken); }
+                try { await _fileStorage.DeleteAsync(storageKey, CancellationToken.None); }
                 catch { /* best-effort; the original failure is the one worth reporting */ }
                 throw;
             }

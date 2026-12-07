@@ -6,6 +6,7 @@ using ClinicManagement.Application.DTOs;
 using ClinicManagement.Application.Features.Patients.FicheReading;
 using ClinicManagement.Domain.Repositories;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace ClinicManagement.Application.Features.Patients.Queries;
 
@@ -16,8 +17,9 @@ namespace ClinicManagement.Application.Features.Patients.Queries;
 ///
 /// <para>⚠️ The fragments are patient data: never logged, and sent nowhere but this deployment's own worker.</para>
 /// <para>Of the fragments of at most <see cref="MaxFragmentLength"/> characters, the first <see cref="MaxFragments"/>
-/// that could give anything are read. The browser sends the unread notes as they came, so the bound lives here
-/// alone; the others get no suggestion and stay in the notes, like every unread word.</para>
+/// are read, and those that could give anything are sent. The browser sends the unread notes as they came, so the
+/// bound lives here alone — and before the reader, so a long paste costs ten readings, not one per line; the others
+/// get no suggestion and stay in the notes, like every unread word.</para>
 /// </summary>
 public class SuggestFromFicheTextQuery : IRequest<Result<FicheSuggestionsDto>>
 {
@@ -44,6 +46,7 @@ public class SuggestFromFicheTextQueryHandler : IRequestHandler<SuggestFromFiche
     private readonly ICurrentClinicResolver _clinicResolver;
     private readonly IFicheTextRewriter _rewriter;
     private readonly IFicheAiAvailability _ai;
+    private readonly ILogger<SuggestFromFicheTextQueryHandler> _logger;
 
     public SuggestFromFicheTextQueryHandler(
         IPatientRepository patients,
@@ -51,7 +54,8 @@ public class SuggestFromFicheTextQueryHandler : IRequestHandler<SuggestFromFiche
         IMedicationCatalogRepository medications,
         ICurrentClinicResolver clinicResolver,
         IFicheTextRewriter rewriter,
-        IFicheAiAvailability ai)
+        IFicheAiAvailability ai,
+        ILogger<SuggestFromFicheTextQueryHandler> logger)
     {
         _patients = patients;
         _procedureTypes = procedureTypes;
@@ -59,6 +63,7 @@ public class SuggestFromFicheTextQueryHandler : IRequestHandler<SuggestFromFiche
         _clinicResolver = clinicResolver;
         _rewriter = rewriter;
         _ai = ai;
+        _logger = logger;
     }
 
     public async Task<Result<FicheSuggestionsDto>> Handle(
@@ -93,12 +98,12 @@ public class SuggestFromFicheTextQueryHandler : IRequestHandler<SuggestFromFiche
                 _procedureTypes, _medications, clinicId, cancellationToken);
             var check = new FicheSuggestionCheck(vocabulary, seanceDay);
 
-            // A fragment holding a plan, money or a warning could never give anything: the model is not asked.
+            // Bounded before the reader runs; then a fragment holding a plan, money or a warning is not sent.
             var fragments = (request.Fragments ?? new List<string>())
                 .Where(f => !string.IsNullOrWhiteSpace(f) && f.Length <= SuggestFromFicheTextQuery.MaxFragmentLength)
                 .Distinct(StringComparer.Ordinal)
-                .Where(check.MaySuggest)
                 .Take(SuggestFromFicheTextQuery.MaxFragments)
+                .Where(check.MaySuggest)
                 .ToList();
             if (fragments.Count == 0)
             {
@@ -124,10 +129,12 @@ public class SuggestFromFicheTextQueryHandler : IRequestHandler<SuggestFromFiche
             }
 
             var suggestions = new List<FicheSuggestionDto>();
-            foreach (var piece in rewrite.Fragments
-                         .Where(f => f.Index >= 0 && f.Index < fragments.Count && f.Text.Length <= FicheTextReader.MaxLength)
-                         .DistinctBy(f => f.Index)
-                         .OrderBy(f => f.Index))
+            var answered = rewrite.Fragments
+                .Where(f => f.Index >= 0 && f.Index < fragments.Count && f.Text.Length <= FicheTextReader.MaxLength)
+                .DistinctBy(f => f.Index)
+                .OrderBy(f => f.Index)
+                .ToList();
+            foreach (var piece in answered)
             {
                 if (check.Check(fragments[piece.Index], piece.Text) is { } suggestion)
                 {
@@ -144,6 +151,11 @@ public class SuggestFromFicheTextQueryHandler : IRequestHandler<SuggestFromFiche
                 }
             }
 
+            // Counts only, never a word: how often the check overrules the model is what tunes the prompt.
+            _logger.LogInformation(
+                "Fiche suggestions: {Asked} sent, {Answered} rewritten, {Kept} kept, {Dropped} dropped by the check",
+                fragments.Count, answered.Count, suggestions.Count, answered.Count - suggestions.Count);
+
             return Result<FicheSuggestionsDto>.Success(new FicheSuggestionsDto { Suggestions = suggestions });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -153,7 +165,7 @@ public class SuggestFromFicheTextQueryHandler : IRequestHandler<SuggestFromFiche
         }
         catch (Exception ex) when (ex is not ConflictException)
         {
-            return Result<FicheSuggestionsDto>.Failure(ErrorMessages.Generic, ex);
+            return Result<FicheSuggestionsDto>.Failure(ErrorMessages.Generic, new FicheReadingFailure(ex));
         }
     }
 

@@ -170,6 +170,51 @@ public class FicheTextReaderCorpusTests
     }
 
     [Fact]
+    public void Two_Acts_With_Close_Names_Read_The_One_Said_Whole()
+    {
+        var vocabulary = new FicheVocabulary(
+            new[]
+            {
+                new VocabularyAct(Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001"), "Facette"),
+                new VocabularyAct(Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002"), "Facette (par élément)"),
+            },
+            Array.Empty<VocabularyDrug>());
+
+        var reading = FicheTextReader.Read("facette 11", vocabulary, new DateOnly(2026, 12, 3));
+
+        var act = Assert.Single(reading.Acts);
+        Assert.Equal("Facette", act.ProcedureName);
+        Assert.Equal(new[] { 11 }, act.Teeth);
+    }
+
+    [Theory]
+    [InlineData("empreinte gouttière", "Gouttière occlusale (bruxisme)", null)]
+    [InlineData("scellement couronne provisoire 11", "Couronne provisoire", null)]
+    [InlineData("préparation canalaire 46", "Inlay-core (reconstitution corono-radiculaire)", 1)]
+    [InlineData("empreinte couronne 26", "Couronne / bridge (par élément)", 2)]
+    public void A_One_Word_Step_Of_Another_Act_Is_Not_A_Seance_Of_It(string text, string act, int? step)
+    {
+        var vocabulary = new FicheVocabulary(
+            new[]
+            {
+                new VocabularyAct(Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001"), "Couronne / bridge (par élément)",
+                    new[] { "Préparation", "Empreinte", "Scellement" }),
+                new VocabularyAct(Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002"), "Gouttière occlusale (bruxisme)"),
+                new VocabularyAct(Guid.Parse("bbbbbbbb-0000-0000-0000-000000000003"), "Couronne provisoire"),
+                new VocabularyAct(Guid.Parse("bbbbbbbb-0000-0000-0000-000000000004"),
+                    "Inlay-core (reconstitution corono-radiculaire)",
+                    new[] { "Préparation canalaire + empreinte", "Essayage + scellement du faux moignon" }),
+            },
+            Array.Empty<VocabularyDrug>());
+
+        var reading = FicheTextReader.Read(text, vocabulary, new DateOnly(2026, 12, 3));
+
+        var read = Assert.Single(reading.Acts);
+        Assert.Equal(act, read.ProcedureName);
+        Assert.Equal(step, read.StepRank);
+    }
+
+    [Fact]
     public void No_Fiche_Holds_The_Same_Note_Twice()
     {
         foreach (var c in Cases.Value)

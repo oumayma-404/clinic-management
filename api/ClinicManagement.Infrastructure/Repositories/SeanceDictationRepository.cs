@@ -39,15 +39,20 @@ public class SeanceDictationRepository : ISeanceDictationRepository
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<SeanceDictation>> GetStalledAsync(
-        DateTime queuedBeforeUtc, DateTime takenBeforeUtc, int take, CancellationToken cancellationToken = default) =>
+        DateTime? queuedBeforeUtc, DateTime takenBeforeUtc, int take, CancellationToken cancellationToken = default) =>
         await _context.SeanceDictations
             .Where(d =>
-                (d.Status == DictationStatus.Queued && (d.AttemptStartedAt ?? d.CreatedAt) < queuedBeforeUtc)
+                (queuedBeforeUtc != null && d.Status == DictationStatus.Queued
+                                         && (d.AttemptStartedAt ?? d.CreatedAt) < queuedBeforeUtc)
                 || (d.Status == DictationStatus.Transcribing && d.AttemptStartedAt < takenBeforeUtc))
             .OrderBy(d => d.CreatedAt)
             .ThenBy(d => d.Id)
             .Take(take)
             .ToListAsync(cancellationToken);
+
+    public async Task<bool> IsAnyBeingTranscribedAsync(DateTime takenSinceUtc, CancellationToken cancellationToken = default) =>
+        await _context.SeanceDictations
+            .AnyAsync(d => d.Status == DictationStatus.Transcribing && d.AttemptStartedAt >= takenSinceUtc, cancellationToken);
 
     public async Task<IReadOnlyList<SeanceDictation>> GetPurgeableAsync(
         DateTime olderThanUtc, int take, CancellationToken cancellationToken = default) =>

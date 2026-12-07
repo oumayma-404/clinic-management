@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace ClinicManagement.Infrastructure.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261203215545_AddSeanceDictations")]
+    [Migration("20261207120000_AddSeanceDictations")]
     partial class AddSeanceDictations
     {
         /// <inheritdoc />

@@ -26,8 +26,9 @@ public static class FicheLexicon
             + "|trt canalaire|traitement canalaire|traitement radiculaire|canalaire|canaux|endo|endodontie|endodontique"
             + "|obturation canalaire|obturation radiculaire|obturation des canaux",
             "canal devitalisation endodontique"),
-        ("detart|detartre|detartrer", "detartrage"),
-        ("extraire|extrait|extraite|avulsion|avulse|enleve|enlevee|enlever|arrache|arrachee|arracher|extr", "extraction"),
+        ("detart|detartre|detartrer|nettoyage|nettoyage des dents|nettoyage dentaire", "detartrage"),
+        ("extraire|extrait|extraite|avulsion|avulse|enleve|enlevee|enlever|arrache|arrachee|arracher|arrachage|extr",
+            "extraction"),
         ("ccm|ccc|ceramo|ceramometallique|zircone|zirconium|jacket", "couronne"),
         ("pont", "bridge"),
         ("consult", "consultation"),
@@ -159,28 +160,41 @@ public static class FicheLexicon
         "sous|prend|prenait|traite par|traitee par|traitement habituel|traitement de fond");
 
     internal static readonly string[][] MoneyMarkers = Phrases(
-        "paye|payee|payes|payer|regle|reglee|regler|reglement|prix|avance|total|montant|tarif|acompte|dt|tnd|dinar"
-        + "|dinars|millimes|verse|versee|versement|encaisse|encaissee|solde|gratuit|gratuite|offert|offerte|cheque"
-        + "|especes|cash|honoraires|facture|facturer|facturee|reste a payer");
+        "paye|payee|payes|payer|paie|paient|paiement|regle|reglee|regler|reglement|prix|avance|total|montant|tarif"
+        + "|acompte|dt|tnd|dinar|dinars|millimes|verse|versee|versement|encaisse|encaissee|solde|gratuit|gratuite|offert"
+        + "|offerte|cheque|especes|cash|honoraires|facture|facturer|facturee|reste a payer");
+
+    /// <summary>« il a donné 50 »: money only with an amount right after it — « donné une ordonnance » is not.</summary>
+    internal static readonly HashSet<string> MoneyVerbsWithAmount = Set("donne donnee donnes donnees");
 
     /// <summary>The séance's total: « le total c'est 120 », « 1500 au total ».</summary>
-    internal static readonly string[][] TotalMarkers = Phrases("total|montant|montant total");
+    internal static readonly string[][] TotalMarkers = Phrases("total|montant|montant total|prix total");
 
     /// <summary>Money handed over TODAY: past participles only — « à payer », « payer » are still owed.</summary>
     internal static readonly string[][] PaidMarkers = Phrases(
-        "paye|payee|payes|payees|regle|reglee|regles|reglees|verse|versee|verses|versees|encaisse|encaissee|acompte"
-        + "|avance");
+        "paye|payee|payes|payees|paie|paient|paiement|regle|reglee|regles|reglees|reglement|verse|versee|verses|versees"
+        + "|versement|encaisse|encaissee|acompte|avance|donne|donnee|donnes|donnees");
 
     /// <summary>Money words that make an amount something else than a total or a payment: it stays a note.</summary>
     internal static readonly string[][] MoneyBlockers = Phrases(
         "reste a payer|reste|restant|a payer|payer|regler|solde|gratuit|gratuite|offert|offerte|prix|tarif|millimes"
         + "|honoraires|facture|facturer|facturee|doit|dette|credit|rembourse|remboursee|rembourser|remise");
 
+    /// <summary>The one-word total and payment markers: right before « 11,25 » they make it an amount, not two teeth.</summary>
+    internal static readonly HashSet<string> AmountWords = new(
+        TotalMarkers.Concat(PaidMarkers).Where(p => p.Length == 1).Select(p => p[0]), StringComparer.Ordinal);
+
     /// <summary>The currency after an amount.</summary>
     internal static readonly HashSet<string> MoneyUnits = Set("dt dinar dinars tnd");
 
-    /// <summary>Said around an amount and carrying nothing: « le total c'est », « il a payé cette fois-ci ».</summary>
-    internal static readonly HashSet<string> MoneyFillers = Set("c est etait sont fois ci cette donc soit somme");
+    /// <summary>Said around an amount and carrying nothing: « le total c'est », « le total doit être de », « mettre le
+    /// total à », « le total de la fiche est ».</summary>
+    internal static readonly HashSet<string> MoneyFillers = Set(
+        "c est etait sont fois ci cette donc soit somme doit devrait devra etre sera fait fera faire egal egale vaut "
+        + "mettre mets met fiche");
+
+    /// <summary>« doit » is a debt (« il doit 50 ») unless it says what the total is: « le total doit être 120 ».</summary>
+    internal static readonly HashSet<string> DebtWordsThatDescribe = Set("etre faire");
 
     /// <summary>« pas payé », « rien réglé »: no money was handed over.</summary>
     internal static readonly HashSet<string> MoneyNegations = Set("pas rien non ne n jamais");
@@ -193,12 +207,57 @@ public static class FicheLexicon
         ["dixieme"] = 10,
     };
 
+    /// <summary>« dernière séance »: the act's last séance, whatever its number.</summary>
+    internal static readonly HashSet<string> LastSeanceWords = Set("derniere dernier");
+
+    /// <summary>Words that make a step a control séance, not a sign of another act: « Contrôle et retrait du drain ».</summary>
+    internal static readonly HashSet<string> GenericStepWords = Set("controle controles suivi seance");
+
     /// <summary>« 1re », « 2e », « 3ème »: the letters after a number that make it an ordinal.</summary>
     internal static readonly HashSet<string> OrdinalSuffixes = Set("er ere re e eme ieme nd nde");
 
     internal static readonly string[][] NegationMarkers = Phrases(
         "pas de|pas d|sans|arret|arreter|arrete|arretee|stop|stopper|eviter|evite|suspendre|suspendu|interrompre"
         + "|interrompu");
+
+    /// <summary>
+    /// Said BEFORE an act that was not done: « pas d'extraction », « sans détartrage », « le patient a refusé
+    /// l'extraction », « on n'a pas fait la radio ». Only the act right after them is held.
+    /// </summary>
+    internal static readonly string[][] ActNegationsBefore = Phrases(
+        "pas de|pas d|sans|aucun|aucune|ni|refus de|refus d|refuse|refusee|refuser|annule|annulee|annuler|pas fait"
+        + "|pas faite|pas realise|pas realisee|pas effectue|pas effectuee|reporte|reportee|reporter|differe|differee");
+
+    /// <summary>Said AFTER an act that was not done: « extraction non faite », « extraction 36 annulée ».</summary>
+    internal static readonly string[][] ActNegationsAfter = Phrases(
+        "non fait|non faite|non faits|non faites|non realise|non realisee|non effectue|non effectuee|pas fait|pas faite"
+        + "|pas faits|pas faites|pas realise|pas realisee|pas effectue|pas effectuee|annule|annulee|annules|annulees"
+        + "|refuse|refusee|refuses|refusees|reporte|reportee|reportes|reportees|differe|differee|abandonne|abandonnee");
+
+    /// <summary>Said BEFORE an act done another day: « ancienne extraction 36 », « a eu une extraction ».</summary>
+    internal static readonly string[][] PastBefore = Phrases(
+        "ancien|ancienne|anciens|anciennes|a eu|a deja eu|avait eu|avait deja eu|deja");
+
+    /// <summary>Said AFTER an act done another day, or elsewhere: « extraction 36 faite hier ». « il y a 2 ans » and
+    /// « en 2020 » are read beside these.</summary>
+    internal static readonly string[][] PastAfter = Phrases(
+        "hier|avant hier|deja|auparavant|precedemment|anterieurement|autrefois|ailleurs|chez un confrere"
+        + "|chez un autre dentiste|l an dernier|l an passe|l annee derniere|l annee passee|le mois dernier"
+        + "|le mois passe|la semaine derniere|la semaine passee");
+
+    /// <summary>« il y a quelques mois »: a time ago with no number.</summary>
+    internal static readonly HashSet<string> VagueCounts = Set("quelques plusieurs longtemps");
+
+    /// <summary>What « enlevé » may remove to be an extraction: « dent enlevée », « enlevé la 36 ». « tartre enlevé »,
+    /// « nerf enlevé » are not.</summary>
+    internal static readonly HashSet<string> RemovalWords = Set("enleve enlevee enleves enlevees enlever");
+
+    internal static readonly HashSet<string> RemovableTeeth = Set(
+        "dent dents racine racines molaire molaires premolaire premolaires incisive incisives canine canines sagesse");
+
+    /// <summary>« nettoyage canalaire » is part of a root canal, never a détartrage.</summary>
+    internal static readonly HashSet<string> NotCleaningObjects = Set(
+        "canal canaux canalaire canalaires plaie alveole alveoles");
 
     internal static readonly string[][] ExamenVerbs = Phrases(
         "prescrire|prescrit|prescrite|prescrits|prescription|demander|demande|demandee|demandes|faire faire|faire"
@@ -252,7 +311,8 @@ public static class FicheLexicon
     /// </summary>
     private static readonly HashSet<string> KnownNearMisses = Set(
         "preparation preparations prepare preparee preparer inclusion incisive incisives carte bride brides contraction "
-        + "griffe extension saigne saignee saignent saigner saignement saignante");
+        + "griffe extension saigne saignee saignent saigner saignement saignante reobturation reobture reobturee "
+        + "retrait retire retiree");
 
     private static readonly Lazy<HashSet<string>> AllKnown = new(() =>
     {
@@ -265,7 +325,8 @@ public static class FicheLexicon
         foreach (var phrases in new[]
                  {
                      UnfinishedMarkers, PlanMarkers, ImportantMarkers, CurrentMedicationMarkers, MoneyMarkers,
-                     NegationMarkers, ExamenVerbs, RadiographyNouns, LabNouns,
+                     NegationMarkers, ActNegationsBefore, ActNegationsAfter, PastBefore, PastAfter, ExamenVerbs,
+                     RadiographyNouns, LabNouns,
                  })
         {
             foreach (var phrase in phrases)
@@ -280,6 +341,10 @@ public static class FicheLexicon
         known.UnionWith(Qualifiers);
         known.UnionWith(NotInfinitives);
         known.UnionWith(PosologyVerbs);
+        known.UnionWith(MoneyVerbsWithAmount);
+        known.UnionWith(MoneyFillers);
+        known.UnionWith(LastSeanceWords);
+        known.UnionWith(new[] { "etape", "etapes" });
         foreach (var synonym in ActSynonyms)
         {
             known.UnionWith(synonym.Words);

@@ -542,7 +542,9 @@ export function PatientRecordModal({
   // « Remplir la fiche » changes the fiche with a press, which fires no `input`: without this a fiche filled only by
   // a dictation closed on Escape with no « Abandonner ? ».
   const [filledFromBox, setFilledFromBox] = useState(false)
-  const guard = useDirtyGuard(open, onOpenChange, filledFromBox)
+  // A dictation being recorded, sent or waiting for « Réessayer » fires no `input` either.
+  const [dictationActive, setDictationActive] = useState(false)
+  const guard = useDirtyGuard(open, onOpenChange, filledFromBox || dictationActive)
   // A save conflict stays in the form; everything else keeps the existing toast.
   const conflict = useConflict()
   /*
@@ -2537,6 +2539,8 @@ export function PatientRecordModal({
       amountPaid,
       paidDirty,
       collectedOnPlan,
+      paidFloor: alreadyCollected,
+      collectedOnPlanFloor: alreadyCollectedOnPlan,
       setAmountPaid: (value, dirty) => {
         setAmountPaid(value)
         setPaidDirty(dirty)
@@ -2663,6 +2667,7 @@ export function PatientRecordModal({
             onApply={applyReading}
             onDictationUsed={(id) => addedDictationIdsRef.current.add(id)}
             onDictationUndone={(id) => addedDictationIdsRef.current.delete(id)}
+            onDictationActivity={setDictationActive}
           />
         )}
 

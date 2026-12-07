@@ -87,6 +87,10 @@ export interface FicheFillTarget {
   amountPaid: string
   paidDirty: boolean
   collectedOnPlan: string
+  /** What the fiche's note already took: a lower « Payé » would turn the save into a correction of the note. */
+  paidFloor: number
+  /** What this séance already put on the treatment: a lower figure is refused at the save. */
+  collectedOnPlanFloor: number
   setAmountPaid: (value: string, dirty: boolean) => void
   setCollectedOnPlan: (value: string) => void
   notes: string[]
@@ -151,9 +155,14 @@ const sameAct = (a: readonly number[], b: readonly number[]) => a.length === 0 |
 const fold = (text: string) =>
   text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim()
 
+/** Two mentions that name different séances of one act: never one group, or the second séance vanishes. */
+const differentSteps = (a: ActGroup, b: ActGroup) =>
+  (a.stepRank != null && b.stepRank != null && a.stepRank !== b.stepRank) ||
+  (a.stepLabel != null && b.stepLabel != null && fold(a.stepLabel) !== fold(b.stepLabel))
+
 /**
- * The read acts, one group per act of the séance. Merged until stable, so two groups of one procedure always name
- * different teeth — which is what lets a group never need a card created earlier in the same fill.
+ * The read acts, one group per act of the séance. Merged until stable, so two groups of one procedure name different
+ * teeth or different séances — the second of which the treatment path holds, since a fiche records one séance.
  */
 function groupActs(read: readonly FicheReadActDto[]): ActGroup[] {
   const groups: ActGroup[] = read.map((a) => ({
@@ -174,7 +183,7 @@ function groupActs(read: readonly FicheReadActDto[]): ActGroup[] {
       for (let j = i + 1; j < groups.length && !merged; j++) {
         const a = groups[i]
         const b = groups[j]
-        if (a.procedureTypeId !== b.procedureTypeId || !sameAct(a.teeth, b.teeth)) continue
+        if (a.procedureTypeId !== b.procedureTypeId || !sameAct(a.teeth, b.teeth) || differentSteps(a, b)) continue
         groups[i] = {
           procedureTypeId: a.procedureTypeId,
           procedureName: a.procedureName,
@@ -253,14 +262,27 @@ const cardSignature = (a: SessionAct | undefined) =>
 type StepChoice = { step: TreatmentPlanItemStepDto | null } | { held: string }
 
 /**
- * The séance of the treatment the doctor named — by its name first, then by its rank. Null when none was said or
- * the act is done in one séance; a reason when the one said cannot be this fiche's.
+ * The séance of the treatment the doctor named — by its name when one was said, else by its rank. Null when none was
+ * said or the act is done in one séance; a reason when the one said cannot be this fiche's.
+ *
+ * ⚠️ A name said and absent from this treatment is held, never replaced by the step at its catalogue rank: an edited
+ * protocol would otherwise record a séance the doctor did not name.
+ * ⚠️ On a saved fiche (`saved`), its own séance is already recorded by this very fiche: nothing to choose, nothing held.
  */
-function chooseStep(item: PlanItemOption, group: ActGroup, fixed: readonly string[] | null): StepChoice {
+function chooseStep(
+  item: PlanItemOption,
+  group: ActGroup,
+  fixed: readonly string[] | null,
+  saved: boolean,
+): StepChoice {
   const steps = [...(item.steps ?? [])].sort((a, b) => a.sequenceNumber - b.sequenceNumber)
   if (steps.length <= 1 || (group.stepRank == null && group.stepLabel == null)) return { step: null }
-  const byLabel = group.stepLabel ? steps.find((s) => fold(s.label) === fold(group.stepLabel as string)) : undefined
-  const step = byLabel ?? (group.stepRank != null ? steps[group.stepRank - 1] : undefined)
+  const step =
+    group.stepLabel != null
+      ? steps.find((s) => fold(s.label) === fold(group.stepLabel as string))
+      : group.stepRank != null
+        ? steps[group.stepRank - 1]
+        : undefined
   if (!step) {
     return {
       held: group.stepLabel
@@ -269,6 +291,7 @@ function chooseStep(item: PlanItemOption, group: ActGroup, fixed: readonly strin
     }
   }
   const named = `séance ${step.sequenceNumber + 1} ${quoteFr(step.label)}`
+  if (saved && fixed?.includes(step.id)) return { step: null }
   if (step.doneDate) return { held: `la ${named} est déjà faite` }
   if (fixed && !fixed.includes(step.id)) {
     const planned = steps.filter((s) => fixed.includes(s.id)).map((s) => quoteFr(s.label))
@@ -343,6 +366,8 @@ export function applyFicheReading(
   let actCount = 0
   let link = treatment.linkedItemId
   let chosenStepId = treatment.chosenStepId
+  /** The séance this fill chose: a fiche records one, so a second one said is held. */
+  let stepChosenHere: string | null = null
 
   /** Puts the read details on the card, armed first; counts the act when it differs from `prior`'s card. */
   const fillCard = (key: string, prior: readonly SessionAct[], details: SessionAction) => {
@@ -394,9 +419,14 @@ export function applyFicheReading(
         hold(actSaid(group), "une fiche déjà enregistrée garde son traitement", group.evidence)
         continue
       }
-      const choice = chooseStep(item, group, treatment.fixedStepIds(item.itemId))
+      // `mayLink` is false exactly on a saved fiche, which keeps its link.
+      const choice = chooseStep(item, group, treatment.fixedStepIds(item.itemId), !treatment.mayLink)
       if ("held" in choice) {
         hold(actSaid(group), choice.held, group.evidence)
+        continue
+      }
+      if (choice.step && stepChosenHere !== null && stepChosenHere !== choice.step.id) {
+        hold(actSaid(group), "une fiche n'enregistre qu'une séance de ce traitement", group.evidence)
         continue
       }
 
@@ -421,8 +451,9 @@ export function applyFicheReading(
       if (treatment.moneyRule(item.itemId, carried()).marksItsAct) {
         run({ type: "markBilledOnPlan", procedureTypeId: item.procedureTypeId ?? null })
       }
-      if (choice.step) {
+      if (choice.step && stepChosenHere === null) {
         chosenStepId = choice.step.id
+        stepChosenHere = choice.step.id
         seances.push(choice.step.label)
       }
       continue
@@ -490,14 +521,20 @@ export function applyFicheReading(
     // Read after « total », which re-prices these very cards.
     const ownTotal = roundMillimes(sim.acts.filter(isOwn).reduce((sum, a) => sum + actTotal(a), 0))
     if (rule?.collectsOnTreatment && named.length > 0 && own.length === 0) {
-      target.setCollectedOnPlan(formatAmount(amount))
-      paid = { amount, onTreatment: true }
+      if (amount < target.collectedOnPlanFloor) {
+        holdMoney(money.paid, `moins que les ${formatDT(target.collectedOnPlanFloor)} déjà encaissés sur le traitement`)
+      } else {
+        target.setCollectedOnPlan(formatAmount(amount))
+        paid = { amount, onTreatment: true }
+      }
     } else if (rule?.collectsOnTreatment && carriedActs > 0) {
       holdMoney(money.paid, "la séance a des actes sur le traitement et d'autres à part")
     } else if (own.length === 0) {
       holdMoney(money.paid, "aucun acte sur la fiche")
     } else if (amount > ownTotal) {
       holdMoney(money.paid, `plus que le total de la séance (${formatDT(ownTotal)})`)
+    } else if (amount < target.paidFloor) {
+      holdMoney(money.paid, `moins que les ${formatDT(target.paidFloor)} déjà payés sur la note`)
     } else {
       target.setAmountPaid(formatAmount(amount), true)
       paid = { amount, onTreatment: false }

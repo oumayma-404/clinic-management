@@ -13,8 +13,8 @@ internal sealed partial class FicheTextRun
 {
     private enum MoneyKind { Total, Paid }
 
-    /// <summary>One amount read from a clause [From, To); <see cref="Noted"/>: the clause is also a note.</summary>
-    private sealed record MoneyRead(int From, int To, MoneyKind Kind, decimal Amount, bool Noted);
+    /// <summary>One amount read from a clause [From, To).</summary>
+    private sealed record MoneyRead(int From, int To, MoneyKind Kind, decimal Amount);
 
     private readonly List<MoneyRead> _money = new();
 
@@ -28,15 +28,15 @@ internal sealed partial class FicheTextRun
             return;
         }
 
-        var noted = HasWordsBesidesMoney(from, to);
-        if (noted)
+        // « payé en espèces 50 » keeps « En espèces », never the amount a second time.
+        foreach (var (start, end) in WordsBesidesMoney(from, to))
         {
-            AddNote(from, to);
+            AddNote(start, end);
         }
 
         foreach (var (kind, amount) in reads)
         {
-            _money.Add(new MoneyRead(from, to, kind, amount, noted));
+            _money.Add(new MoneyRead(from, to, kind, amount));
         }
 
         Use(from, to);
@@ -45,15 +45,19 @@ internal sealed partial class FicheTextRun
     /// <summary>The amounts of a money part, or null when it is not one plain total and / or payment.</summary>
     private List<(MoneyKind Kind, decimal Amount)>? MoneyIn(int from, int to)
     {
-        if (FindPhrases(from, to, FicheLexicon.MoneyBlockers).Count > 0)
-        {
-            return null;
-        }
-
         var markers = FindPhrases(from, to, FicheLexicon.TotalMarkers).Select(s => (s.Start, s.End, Kind: MoneyKind.Total))
             .Concat(FindPhrases(from, to, FicheLexicon.PaidMarkers).Select(s => (s.Start, s.End, Kind: MoneyKind.Paid)))
             .OrderBy(m => m.Start)
             .ToList();
+
+        // « prix » inside « prix total » and « doit » in « le total doit être 120 » say what the total is.
+        if (FindPhrases(from, to, FicheLexicon.MoneyBlockers).Any(b =>
+                !markers.Any(m => m.Start <= b.Start && b.End <= m.End)
+                && !(Key(b) == "doit" && b.End < to && FicheLexicon.DebtWordsThatDescribe.Contains(_t[b.End].Text)
+                     && markers.Any(m => m.Kind == MoneyKind.Total))))
+        {
+            return null;
+        }
         if (markers.Count is 0 or > 2 || markers.Select(m => m.Kind).Distinct().Count() != markers.Count)
         {
             return null;
@@ -105,9 +109,9 @@ internal sealed partial class FicheTextRun
                     end++;
                 }
             }
-            else
+            else if (!decimal.TryParse(token.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
             {
-                value = decimal.Parse(token.Text, NumberStyles.Float, CultureInfo.InvariantCulture);
+                continue;
             }
 
             var unitAfter = end < to && _t[end].IsWord ? _t[end].Text : null;
@@ -145,8 +149,8 @@ internal sealed partial class FicheTextRun
                              || FindPhrases(k, k + 1, FicheLexicon.TotalMarkers).Count > 0);
     }
 
-    /// <summary>Whether the part says more than its money: those words stay a note, beside the amount.</summary>
-    private bool HasWordsBesidesMoney(int from, int to)
+    /// <summary>The words of a money part that say more than its money, as the runs they were written in.</summary>
+    private List<(int Start, int End)> WordsBesidesMoney(int from, int to)
     {
         var money = new HashSet<int>();
         foreach (var span in FindPhrases(from, to, FicheLexicon.TotalMarkers)
@@ -166,23 +170,35 @@ internal sealed partial class FicheTextRun
             }
         }
 
+        bool Besides(int i) => !money.Contains(i) && IsMeaningful(i)
+                               && !(_t[i].IsWord && (FicheLexicon.MoneyUnits.Contains(_t[i].Text)
+                                                     || FicheLexicon.MoneyFillers.Contains(_t[i].Text)));
+
+        var runs = new List<(int Start, int End)>();
         for (var i = from; i < to; i++)
         {
-            if (money.Contains(i) || !IsMeaningful(i))
+            if (!Besides(i))
             {
                 continue;
             }
 
-            var word = _t[i].Text;
-            if (_t[i].IsWord && (FicheLexicon.MoneyUnits.Contains(word) || FicheLexicon.MoneyFillers.Contains(word)))
+            if (runs.Count > 0 && Enumerable.Range(runs[^1].End, i - runs[^1].End)
+                    .All(g => !money.Contains(g) && (_t[g].IsPunct || !IsMeaningful(g))))
             {
+                runs[^1] = (runs[^1].Start, i + 1);
                 continue;
             }
 
-            return true;
+            var start = i;
+            while (start - 1 >= from && _t[start - 1].IsWord && FicheLexicon.StopWords.Contains(_t[start - 1].Text))
+            {
+                start--;
+            }
+
+            runs.Add((start, i + 1));
         }
 
-        return false;
+        return runs;
     }
 
     /// <summary>
@@ -207,12 +223,10 @@ internal sealed partial class FicheTextRun
                     .Select(m => Cap(Raw(m.From, m.To)))));
             }
 
-            foreach (var clause in said.Where(m => !m.Noted).DistinctBy(m => m.From))
+            foreach (var clause in said.DistinctBy(m => m.From))
             {
-                if (!_notes.Any(n => n.Position == clause.From))
-                {
-                    _notes.Add((clause.From, Cap(Raw(clause.From, clause.To)), false));
-                }
+                _notes.RemoveAll(n => clause.From <= n.Position && n.Position < clause.To);
+                _notes.Add((clause.From, Cap(Raw(clause.From, clause.To)), false));
             }
 
             return null;

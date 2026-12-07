@@ -8,6 +8,7 @@ using ClinicManagement.Domain.Common;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
 using ClinicManagement.Domain.ValueObjects;
+using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace ClinicManagement.UnitTests.Features.Patients.FicheReading;
@@ -36,6 +37,7 @@ public class SuggestFromFicheTextQueryTests
     private readonly Mock<ICurrentClinicResolver> _clinic = new();
     private readonly Mock<IFicheAiAvailability> _ai = new();
     private readonly FakeRewriter _rewriter = new();
+    private readonly CapturingLogger _logger = new();
 
     public SuggestFromFicheTextQueryTests()
     {
@@ -122,6 +124,17 @@ public class SuggestFromFicheTextQueryTests
         await Send(Enumerable.Range(11, 15).Select(t => $"Traitement {t}").ToArray());
 
         Assert.Equal(SuggestFromFicheTextQuery.MaxFragments, Assert.Single(_rewriter.Calls).Fragments.Count);
+    }
+
+    // A long paste costs ten readings: the bound comes before the reader, not after it.
+    [Fact]
+    public async Task Only_The_First_Ten_Notes_Are_Read_At_All()
+    {
+        var plans = new[] { 11, 12, 13, 14, 15, 16, 17, 21, 22, 23 }.Select(t => $"Revoir {t} pour traitement");
+
+        await Send(plans.Append("Traitement 36").ToArray());
+
+        Assert.Empty(_rewriter.Calls);
     }
 
     [Fact]
@@ -213,6 +226,25 @@ public class SuggestFromFicheTextQueryTests
         Assert.Empty(result.Value!.Suggestions);
     }
 
+    // How often the check overrules the model is counted, and no word of a note reaches the log.
+    [Fact]
+    public async Task What_The_Check_Drops_Is_Counted_Never_Worded()
+    {
+        _rewriter.Answer = _ => Done((0, $"{Canal} 36"), (1, "Gencive enflammée"));
+
+        await Send("Traitement 36", "Gencive enflammée");
+
+        var entry = Assert.Single(_logger.Entries);
+        Assert.Equal(2, entry.Values["Asked"]);
+        Assert.Equal(2, entry.Values["Answered"]);
+        Assert.Equal(1, entry.Values["Kept"]);
+        Assert.Equal(1, entry.Values["Dropped"]);
+        foreach (var word in new[] { "Traitement", "Gencive", "canal", "36" })
+        {
+            Assert.DoesNotContain(word, entry.Text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     [Fact]
     public async Task A_Failure_Inside_Is_The_Generic_Refusal()
     {
@@ -236,7 +268,8 @@ public class SuggestFromFicheTextQueryTests
         };
 
         var result = await new SuggestFromFicheTextQueryHandler(
-                _patients.Object, _acts.Object, _drugs.Object, _clinic.Object, _rewriter, _ai.Object)
+                _patients.Object, _acts.Object, _drugs.Object, _clinic.Object, _rewriter, _ai.Object,
+                _logger)
             .Handle(new SuggestFromFicheTextQuery { PatientId = PatientId, Fragments = new() { "Traitement 36" } },
                 left.Token);
 
@@ -250,7 +283,8 @@ public class SuggestFromFicheTextQueryTests
 
     private Task<Result<FicheSuggestionsDto>> Send(string[] fragments, string? day) =>
         new SuggestFromFicheTextQueryHandler(
-                _patients.Object, _acts.Object, _drugs.Object, _clinic.Object, _rewriter, _ai.Object)
+                _patients.Object, _acts.Object, _drugs.Object, _clinic.Object, _rewriter, _ai.Object,
+                _logger)
             .Handle(new SuggestFromFicheTextQuery { PatientId = PatientId, Fragments = fragments.ToList(), Day = day },
                 CancellationToken.None);
 
@@ -275,6 +309,24 @@ public class SuggestFromFicheTextQueryTests
         {
             Calls.Add((fragments.ToList(), hints));
             return Task.FromResult(Answer(fragments));
+        }
+    }
+
+    private sealed class CapturingLogger : ILogger<SuggestFromFicheTextQueryHandler>
+    {
+        public List<(string Text, Dictionary<string, object?> Values)> Entries { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            var values = state is IEnumerable<KeyValuePair<string, object?>> pairs
+                ? pairs.ToDictionary(p => p.Key, p => p.Value)
+                : new Dictionary<string, object?>();
+            Entries.Add((formatter(state, exception), values));
         }
     }
 }

@@ -100,7 +100,8 @@ public class DictationTranscriptionJob
             heard = await _transcriber.TranscribeAsync(
                 audio, FileNameFor(dictation), dictation.AudioContentType, vocabulary, cancellationToken);
         }
-        catch (Exception ex) when (ex is SpeechWorkerException or IOException or FileNotFoundException)
+        // The object store's own exceptions too: anything but a shutdown counts the attempt instead of stranding the row.
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Dictation {DictationId}: attempt {Attempt} failed", dictationId, dictation.AttemptCount);
             if (dictation.AttemptCount >= SeanceDictation.MaxAttempts)

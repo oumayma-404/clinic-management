@@ -22,6 +22,9 @@ public class SeanceDictation : Entity<Guid>, IAuditable
     /// <summary>How many times the worker may be tried before the dictation is given up as failed.</summary>
     public const int MaxAttempts = 3;
 
+    /// <summary>How long a draft stays on offer; past it the sweep purges its text and any audio left.</summary>
+    public static readonly TimeSpan KeptFor = TimeSpan.FromDays(7);
+
     public const int FailureCodeLength = 64;
     public const int ContentTypeLength = 100;
 

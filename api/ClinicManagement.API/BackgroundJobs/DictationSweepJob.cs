@@ -2,6 +2,7 @@ using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Features.Dictations;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
+using ClinicManagement.Infrastructure.Services.Speech;
 using Hangfire;
 
 namespace ClinicManagement.API.BackgroundJobs;
@@ -16,13 +17,14 @@ namespace ClinicManagement.API.BackgroundJobs;
 /// </summary>
 public class DictationSweepJob
 {
-    /// <summary>A queued dictation older than this was not picked up: its enqueue was lost, or it was requeued.</summary>
+    /// <summary>
+    /// A queued dictation older than this, while nothing is being written out, was not picked up: its enqueue was
+    /// lost, or it was requeued. While one is being written out, the queued ones are a backlog and are left alone.
+    /// </summary>
     public static readonly TimeSpan QueuedResendAfter = TimeSpan.FromMinutes(2);
 
-    /// <summary>Past the worker's own timeout (10 min by default): the attempt died with its process.</summary>
-    public static readonly TimeSpan TakenResendAfter = TimeSpan.FromMinutes(15);
-
-    public static readonly TimeSpan PurgeAfter = TimeSpan.FromDays(7);
+    /// <summary>Past the worker's configured timeout and this margin, an attempt died with its process.</summary>
+    public static readonly TimeSpan TakenMargin = TimeSpan.FromMinutes(5);
 
     private const int BatchSize = 100;
 
@@ -32,6 +34,7 @@ public class DictationSweepJob
     private readonly IBackgroundJobClient _jobs;
     private readonly IAuditActorProvider _auditActor;
     private readonly ITenantScope _tenantScope;
+    private readonly IConfiguration _configuration;
     private readonly ILogger<DictationSweepJob> _logger;
 
     public DictationSweepJob(
@@ -41,6 +44,7 @@ public class DictationSweepJob
         IBackgroundJobClient jobs,
         IAuditActorProvider auditActor,
         ITenantScope tenantScope,
+        IConfiguration configuration,
         ILogger<DictationSweepJob> logger)
     {
         _dictations = dictations;
@@ -49,8 +53,13 @@ public class DictationSweepJob
         _jobs = jobs;
         _auditActor = auditActor;
         _tenantScope = tenantScope;
+        _configuration = configuration;
         _logger = logger;
     }
+
+    /// <summary>How long an attempt may legitimately run: the worker's own timeout, plus a margin.</summary>
+    public static TimeSpan TakenResendAfter(IConfiguration configuration) =>
+        DictationConfig.Timeout(configuration) + TakenMargin;
 
     [DisableConcurrentExecution(timeoutInSeconds: 300)]
     [AutomaticRetry(Attempts = 1)]
@@ -61,8 +70,10 @@ public class DictationSweepJob
         _auditActor.RunAs(nameof(DictationSweepJob));
         _tenantScope.UseSystemWide("DictationSweepJob resends and purges dictations across every cabinet");
 
+        var takenBefore = nowUtc - TakenResendAfter(_configuration);
+        var busy = await _dictations.IsAnyBeingTranscribedAsync(takenBefore, cancellationToken);
         var stalled = await _dictations.GetStalledAsync(
-            nowUtc - QueuedResendAfter, nowUtc - TakenResendAfter, BatchSize, cancellationToken);
+            busy ? null : nowUtc - QueuedResendAfter, takenBefore, BatchSize, cancellationToken);
 
         var givenUp = new List<string>();
         foreach (var dictation in stalled)
@@ -79,7 +90,7 @@ public class DictationSweepJob
             }
         }
 
-        var purgeable = await _dictations.GetPurgeableAsync(nowUtc - PurgeAfter, BatchSize, cancellationToken);
+        var purgeable = await _dictations.GetPurgeableAsync(nowUtc - SeanceDictation.KeptFor, BatchSize, cancellationToken);
         var purgedAudio = new List<string>();
         foreach (var dictation in purgeable)
         {

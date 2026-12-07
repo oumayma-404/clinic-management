@@ -91,7 +91,7 @@ public class ReadFicheTextQueryHandler : IRequestHandler<ReadFicheTextQuery, Res
         }
         catch (Exception ex) when (ex is not ConflictException)
         {
-            return Result<FicheReadingDto>.Failure(ErrorMessages.Generic, ex);
+            return Result<FicheReadingDto>.Failure(ErrorMessages.Generic, new FicheReadingFailure(ex));
         }
     }
 

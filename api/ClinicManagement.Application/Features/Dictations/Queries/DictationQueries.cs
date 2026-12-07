@@ -20,9 +20,6 @@ public sealed class DictationQueryHandler :
     IRequestHandler<GetPatientDictationsQuery, Result<IReadOnlyList<SeanceDictationDto>>>,
     IRequestHandler<GetDictationAvailabilityQuery, Result<DictationAvailabilityDto>>
 {
-    /// <summary>How long a draft stays on offer before the sweep purges its text.</summary>
-    public static readonly TimeSpan PendingWindow = TimeSpan.FromDays(7);
-
     private readonly IPatientRepository _patients;
     private readonly ISeanceDictationRepository _dictations;
     private readonly ICurrentClinicResolver _clinicResolver;
@@ -52,7 +49,7 @@ public sealed class DictationQueryHandler :
             return Result<IReadOnlyList<SeanceDictationDto>>.Failure("Patient introuvable.");
 
         var rows = await _dictations.GetPendingForPatientAsync(
-            patient.Id, DateTime.UtcNow - PendingWindow, cancellationToken);
+            patient.Id, DateTime.UtcNow - SeanceDictation.KeptFor, cancellationToken);
         return Result<IReadOnlyList<SeanceDictationDto>>.Success(rows.Select(SeanceDictationDto.From).ToList());
     }
 

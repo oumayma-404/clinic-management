@@ -32,6 +32,11 @@ test.describe("HP-22 · « Remplir la fiche » — dictée @mutating @t0", () =>
   const undoButton = (d: any) => d.getByRole("button", { name: "Annuler le remplissage" })
   const card = (d: any, name: string) => d.getByRole("button", { name: `Supprimer ${name}`, exact: true })
   const readTexts = (d: any) => d.getByRole("list", { name: "Votre texte" })
+  /** « Votre texte (n) » is folded after a fill: unfold it once, inside the box, so « Annuler » stays offered. */
+  async function openReadTexts(d: any) {
+    const toggle = d.getByRole("button", { name: /^Votre texte \(\d+\)$/ })
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click()
+  }
   const saveButton = (d: any) => d.getByRole("button", { name: /^(Enregistrer la séance|Terminer la séance)/ })
 
   /** Every recording is answered with `answer`: `{ text }` writes it out, `{ status }` fails it. */
@@ -99,6 +104,7 @@ test.describe("HP-22 · « Remplir la fiche » — dictée @mutating @t0", () =>
     await expect(undoButton(d), "the fill reports in the box").toBeVisible()
     for (const act of acts) await expect(card(d, act.name), `« ${act.name} » has its card`).toBeVisible()
     await expect(draft(d), "a read draft leaves").toHaveCount(0)
+    await openReadTexts(d)
     await expect(readTexts(d), "its words stay on screen").toContainText(text)
     await expect(box(d), "what was typed in the box is untouched").toHaveValue(TYPED)
     expect(await stillOffered(api, p.id, id), "nothing is marked before the save").toBe(true)

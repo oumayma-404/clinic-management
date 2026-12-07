@@ -92,9 +92,17 @@ work with this model; the LinTO model (Apache) would need a different engine.
 branch was brought onto `fiche-from-text` — main had moved and the old snapshot no longer matched. The `Up()` is
 byte-identical to the first one, `xmin` removed by hand as before.
 
+It was then re-timestamped `20261207120000_AddSeanceDictations`, so it sorts after main's `20261204194522` (EF applies
+migrations in id order; one older than the last applied would be skipped on a database that already has main's).
+⚠️ A database that applied the old id holds a history row EF no longer knows: the private `clinic_fiche_qa` was
+renamed by hand; any other one must be renamed (or the table dropped and re-created) before this branch starts there,
+or the API's startup migration fails on « relation "SeanceDictations" already exists ».
+
 ## Not done / owed
 
 - A dentist's real try, on real dictations — the whole value depends on it.
 - A browser walk of the draft → fill → save → used chain against a real worker.
-- The Windows and Android apps need a release to carry the microphone permission.
+- The Windows and Android apps need a release to carry the microphone permission. ⚠️ The Windows half is NOT on this
+  branch: any `desktop/**` change on main updates every cabinet's app, so it waits on its own local branch
+  `feature/desktop-dictation-mic`, to be released on purpose.
 - The `SelfHostedLan` install runs no worker (no packaging).

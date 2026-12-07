@@ -172,6 +172,34 @@ to the notes; the fill applies both through the paths a hand edit takes.
   `bookedActAction` takes the fill's own link, not the band's last render.
 - Not done yet: the speech comparison (Whisper small · beam 5 · Parakeet v3) on the owner's own recordings.
 
+### After the review (2026-12-07) — rules the corpus now holds
+
+- **An act said in the negative or in the past is a note, never an act** (`FicheTextRun.Holds.cs`): « pas de
+  détartrage », « refusé l'extraction », « extraction 36 faite hier », « ancienne extraction 36 », « … en 2020 ».
+  ⚠️ The hold is **clause-local** — « détartrage, pas d'extraction » still reads the détartrage — and **« sans »
+  holds only an act said after it**: « extraction 36 sans complication » is an extraction. A drug keeps `IsNegated`.
+- **Money ends where the next act or drug starts**, unless « pour / de » binds it: « payé 50 extraction 46 » reads
+  the payment and the extraction.
+- **A note keeps only the words that were not read**: « extraction 36 sous anesthésie locale » → « Sous anesthésie
+  locale », « payé en espèces 50 » → « En espèces ». ⚠️ Words right after the act's own word keep that word
+  (« Canaux préparés », « Carie 37 »), or the note reads « Préparés » and means nothing.
+- **« dernière séance » is the catalogue's last step**; **« contrôle »** beside an act whose one step is a control
+  picks that step (« contrôle implant 36 » → « Contrôle post-opératoire »). A one-word step name of another act needs
+  a second word of the label or no other act in the clause, so « empreinte gouttière » is the gouttière.
+- **Two acts with close names read the one said whole**: fewest unsaid words wins (« Facette » over « Facette (par
+  élément) »).
+- **A step's first word alone says the séance when no other step or act name has it** (`StepHeads`): « collage des
+  facettes 11 21 » → « Collage définitif », « réobturation 46 » → Retraitement, séance 2. ⚠️ Said with no act, it
+  needs a tooth right after it — « remise de l'ordonnance » is not « Remise de la prothèse rebasée ».
+- **A word left beside an act that starts exactly one of THAT act's steps names the séance** (`LeftoverStep`):
+  « empreinte gouttière » → « Empreintes + enregistrement occlusal », « implant 36 bilan » → « Bilan
+  pré-implantaire ». Two steps starting with it (« empreinte pour prothèse ») → no séance, the word stays a note.
+- **« détartrage total : 120 »** reads the total: a clause ending on a money word joins the amount after the « : ».
+- **A count right before an act is that act's**: « extraction 36 et 2 radios » keeps the note « 2 radios », and a
+  note never starts with the « et » that joined it to the act.
+- **Any script's digits read as digits** (« ٣٦ » = 36). A failed read is logged as `FicheReadingFailure`: the type
+  and the stack, never the message, which can quote the text.
+
 ## Part 3 — voice (hosted, off by default)
 
 - **« Dicter » lives in the « Remplir la fiche » box**, under its text field, and its draft's « Remplir la fiche »

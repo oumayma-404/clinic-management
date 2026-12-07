@@ -1,7 +1,8 @@
 # The « Dictée de séance » speech worker: whisper.cpp's own HTTP server, built from a pinned tag.
 #
-# Built on the CI runner and pulled by the server, like api/web/console — compiling C++ on the box that serves the
-# cabinets is the outage deploy/README.md « Why the build does not happen on the server » exists to avoid.
+# ⚠️ Built ON THE SERVER by build-local-images.sh (never pushed to the registry), and only when this folder changed.
+# Compiling C++ on the box that serves the cabinets is why the compile runs at the lowest priority on two cores, and
+# why the deploy gives it a time limit and only warns when it fails: dictation is optional, the cabinets are not.
 #
 # ⚠️ ffmpeg is not optional: browsers record webm/opus (Chrome, Edge, WebView2, Android) or mp4/aac (Safari, iOS),
 # and whisper.cpp reads 16 kHz WAV. `--convert` hands every upload to ffmpeg first.
@@ -21,7 +22,7 @@ WORKDIR /src
 RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
       -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON \
       -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON \
- && cmake --build build --config Release -j"$(nproc)" --target whisper-server
+ && nice -n 19 cmake --build build --config Release -j2 --target whisper-server
 
 FROM debian:bookworm-slim
 RUN apt-get update \

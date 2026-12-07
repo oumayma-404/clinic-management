@@ -231,6 +231,13 @@ internal sealed partial class FicheTextRun
                 clause.From = teethEnd;
             }
 
+            // « Total : 120 DT », « payé : 50 », « détartrage total : 120 »
+            if (previous is not null && (IsMoneyWordOnly(previous) || EndsWithMoneyWord(previous)) && IsAmountOnly(clause))
+            {
+                previous.To = clause.To;
+                continue;
+            }
+
             var toAct = AttachesToAct(clause);
 
             // « couronne 36 : à prévoir » — a plan that describes the act before it is about that act.
@@ -347,6 +354,47 @@ internal sealed partial class FicheTextRun
 
     private bool HasActHead(Clause clause) => ActHitsIn(clause.From, clause.To).Any(h => h.Match.IsStrong);
 
+    private bool IsMoneyWordOnly(Clause clause)
+    {
+        var markers = FindPhrases(clause.From, clause.To, FicheLexicon.TotalMarkers)
+            .Concat(FindPhrases(clause.From, clause.To, FicheLexicon.PaidMarkers))
+            .ToList();
+        return markers.Count == 1 && Enumerable.Range(clause.From, clause.To - clause.From).All(k =>
+            markers.Any(m => m.Start <= k && k < m.End) || _t[k].IsPunct
+            || (_t[k].IsWord && (IsFiller(_t[k].Text) || FicheLexicon.MoneyFillers.Contains(_t[k].Text))));
+    }
+
+    /// <summary>« détartrage total » before « : 120 »: the clause's last words are one money word.</summary>
+    private bool EndsWithMoneyWord(Clause clause)
+    {
+        var ends = FindPhrases(clause.From, clause.To, FicheLexicon.TotalMarkers)
+            .Concat(FindPhrases(clause.From, clause.To, FicheLexicon.PaidMarkers))
+            .Select(m => m.End)
+            .ToList();
+        var lastEnd = ends.Count > 0 ? ends.Max() : -1;
+        return lastEnd > 0 && Enumerable.Range(lastEnd, clause.To - lastEnd).All(k =>
+            _t[k].IsPunct || (_t[k].IsWord && (IsFiller(_t[k].Text) || FicheLexicon.MoneyFillers.Contains(_t[k].Text))));
+    }
+
+    private bool IsAmountOnly(Clause clause)
+    {
+        var numbers = 0;
+        for (var k = clause.From; k < clause.To; k++)
+        {
+            var token = _t[k];
+            if (token.IsNumber && !_isDate[k])
+            {
+                numbers++;
+            }
+            else if (!token.IsPunct && !(token.IsWord && (FicheLexicon.MoneyUnits.Contains(token.Text) || IsFiller(token.Text))))
+            {
+                return false;
+            }
+        }
+
+        return numbers is 1 or 2;
+    }
+
     private bool StartsWithDescribingPlan(Clause clause)
     {
         if (FirstPlan(clause.From, clause.To, HasDrugHead(clause)) is not { Starting: false } plan)
@@ -372,6 +420,7 @@ internal sealed partial class FicheTextRun
     private void ReadSentence(int from, int to)
     {
         MarkStepLabels(from, to);
+        MarkControlSteps(from, to);
         var state = new SentenceState();
         var firstAct = _acts.Count;
         foreach (var clause in Merge(Clauses(from, to)))
@@ -475,6 +524,11 @@ internal sealed partial class FicheTextRun
             return true;
         }
 
+        if (HeldSpan(from, to, heads) is { } held && held.Start < Math.Min(money ?? int.MaxValue, planAt))
+        {
+            return ReadHeld(held, clause, sentenceTo, state, heads);
+        }
+
         if (money is { } moneyAt && moneyAt <= planAt)
         {
             var start = PullBack(moneyAt, from);
@@ -487,8 +541,16 @@ internal sealed partial class FicheTextRun
                 ReadBody(from, start, state);
             }
 
-            ReadMoneyPart(start, to);
-            return true;
+            // « payé 50 extraction 46 »: the money ends where the next act or drug starts, unless « pour » binds it.
+            var end = heads.Where(h => h.Start > moneyAt && !BoundToMoney(h.Start, moneyAt))
+                .Select(h => (int?)h.Start).FirstOrDefault() ?? to;
+            while (end < to && end - 1 > start && ToothTextParser.IsToothNumber(_t, end - 1))
+            {
+                end--;
+            }
+
+            ReadMoneyPart(start, end);
+            return end >= to || ReadClause(new Clause { From = end, To = to }, sentenceTo, state);
         }
 
         if (plan is { } planned)
@@ -641,21 +703,68 @@ internal sealed partial class FicheTextRun
     private static Head? LastHeadBefore(List<Head> heads, int at) =>
         heads.Where(h => h.Start < at).Select(h => (Head?)h).LastOrDefault();
 
+    /// <summary>« total 120 pour la couronne »: an act bound to the amount by a little word is what it was paid for.</summary>
+    private bool BoundToMoney(int head, int moneyAt)
+    {
+        var k = head - 1;
+        while (k > moneyAt && (_t[k].Is("'") || (_t[k].IsWord && FicheLexicon.StopWords.Contains(_t[k].Text)
+                                                && !_t[k].Is("et"))))
+        {
+            if (_t[k].Is("pour") || _t[k].Is("de") || _t[k].Is("du") || _t[k].Is("des") || _t[k].Is("d"))
+            {
+                return true;
+            }
+
+            k--;
+        }
+
+        return false;
+    }
+
     // ── Markers ─────────────────────────────────────────────────────────────────────────────────────────────
 
     private int? MoneyStart(int from, int to)
     {
-        var spans = FindPhrases(from, to, FicheLexicon.MoneyMarkers);
-        if (spans.Count == 0)
+        var starts = FindPhrases(from, to, FicheLexicon.MoneyMarkers).Select(s => s.Start)
+            .Concat(MoneyVerbsBeforeAnAmount(from, to))
+            .ToList();
+        if (starts.Count == 0)
         {
             return null;
         }
 
-        // « 50 dt », « 300 payé »: the amount goes with its marker — but « extraction 46 réglé » is a tooth, then money.
-        var at = spans[0].Start;
+        // « 50 dt », « 300 payé »: the amount goes with its marker — but « extraction 46 réglé » is a tooth, then money,
+        // and « 3x7 payé 30 » is a posology, then money.
+        var at = starts.Min();
         var amountBefore = at > from && _t[at - 1].IsNumber
-                           && (FicheLexicon.UnitWords.Contains(_t[at].Text) || !FdiTooth.IsValid(_t[at - 1].Value));
+                           && (FicheLexicon.UnitWords.Contains(_t[at].Text) || !FdiTooth.IsValid(_t[at - 1].Value))
+                           && !(at - 2 >= from && (_t[at - 2].Is("x") || _t[at - 2].Is("*") || _t[at - 2].Is("/")));
         return amountBefore ? at - 1 : at;
+    }
+
+    /// <summary>« il a donné 50 »: a verb that is money only when an amount follows it.</summary>
+    private IEnumerable<int> MoneyVerbsBeforeAnAmount(int from, int to)
+    {
+        for (var i = from; i < to; i++)
+        {
+            if (!_t[i].IsWord || !FicheLexicon.MoneyVerbsWithAmount.Contains(_t[i].Text))
+            {
+                continue;
+            }
+
+            var k = i + 1;
+            while (k < to && _t[k].IsWord && IsFiller(_t[k].Text))
+            {
+                k++;
+            }
+
+            if (k < to && _t[k].IsNumber && !_isDate[k]
+                && !(k + 1 < to && _t[k + 1].IsWord && FicheLexicon.UnitWords.Contains(_t[k + 1].Text)
+                     && !FicheLexicon.MoneyUnits.Contains(_t[k + 1].Text)))
+            {
+                yield return i;
+            }
+        }
     }
 
     /// <summary>The first plan of the clause, and whether it opens a new statement (see StartingPlanPhrases).</summary>
@@ -672,6 +781,12 @@ internal sealed partial class FicheTextRun
 
         foreach (var span in FindPhrases(from, to, FicheLexicon.PlanMarkers))
         {
+            // « premier rendez-vous implant 36 » is today's séance.
+            if (SeanceOrdinals(from, to).Any(o => o.Start < span.Start && span.Start < o.End))
+            {
+                continue;
+            }
+
             var afterA = span.Start > from && _t[span.Start - 1].Is("a");
             Take(span.Start, !afterA && FicheLexicon.StartingPlanPhrases.Contains(Key(span)));
             break;
@@ -728,7 +843,8 @@ internal sealed partial class FicheTextRun
     private int PullBack(int at, int from)
     {
         while (at > from && _t[at - 1].IsWord && !_used[at - 1] && IsFiller(_t[at - 1].Text)
-               && _t[at - 1].Text is not ("et" or "ou"))
+               && _t[at - 1].Text is not ("et" or "ou")
+               && !SeanceOrdinals(from, at).Any(o => o.End == at))
         {
             at--;
         }
@@ -1062,7 +1178,4 @@ internal sealed partial class FicheTextRun
 
     private static string Cap(string value) =>
         value.Length == 0 ? value : char.ToUpper(value[0], French) + value[1..];
-
-    private static string Display(FicheToken number) =>
-        number.Value >= 0 ? number.Value.ToString(CultureInfo.InvariantCulture) : number.Text.Replace('.', ',');
 }

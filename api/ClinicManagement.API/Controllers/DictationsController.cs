@@ -26,11 +26,13 @@ public class DictationsController : ApiControllerBase
 {
     private readonly IMediator _mediator;
     private readonly IBackgroundJobClient _jobs;
+    private readonly ILogger<DictationsController> _logger;
 
-    public DictationsController(IMediator mediator, IBackgroundJobClient jobs)
+    public DictationsController(IMediator mediator, IBackgroundJobClient jobs, ILogger<DictationsController> logger)
     {
         _mediator = mediator;
         _jobs = jobs;
+        _logger = logger;
     }
 
     /// <summary>Whether « Dicter » is drawn, and whether the worker answers right now.</summary>
@@ -82,7 +84,16 @@ public class DictationsController : ApiControllerBase
         }
 
         var dictationId = result.Value!.Id;
-        _jobs.Enqueue<DictationTranscriptionJob>(job => job.TranscribeAsync(dictationId, CancellationToken.None));
+        try
+        {
+            _jobs.Enqueue<DictationTranscriptionJob>(job => job.TranscribeAsync(dictationId, CancellationToken.None));
+        }
+        catch (Exception ex)
+        {
+            // The row has committed and the sweep resends a queued row, so a lost enqueue is a delay, never a refusal.
+            _logger.LogWarning(ex, "Dictation {DictationId}: enqueue failed; the sweep will resend it", dictationId);
+        }
+
         return Ok(result.Value);
     }
 

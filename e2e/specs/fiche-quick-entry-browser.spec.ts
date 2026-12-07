@@ -32,6 +32,11 @@ test.describe("HP-22 · « Remplir la fiche » — browser @mutating @t0", () =>
     d.getByText(text).and(d.locator(":not(textarea)")).and(d.locator(":not([data-read-texts] *)"))
   /** The words a fill read, kept under the box. */
   const readTexts = (d: any) => d.getByRole("list", { name: "Votre texte" })
+  /** « Votre texte (n) » is folded after a fill: unfold it once, inside the box, so « Annuler » stays offered. */
+  async function openReadTexts(d: any) {
+    const toggle = d.getByRole("button", { name: /^Votre texte \(\d+\)$/ })
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click()
+  }
 
   async function fill(d: any, text: string) {
     await box(d).fill(text)
@@ -308,6 +313,7 @@ test.describe("HP-22 · « Remplir la fiche » — browser @mutating @t0", () =>
     await fill(d, SEANCE)
     await expect(undoButton(d)).toBeVisible()
     await expect(box(d), "the field empties").toHaveValue("")
+    await openReadTexts(d)
     await expect(readTexts(d).getByRole("listitem"), "the words stay on screen").toHaveCount(1)
     await expect(readTexts(d)).toContainText(SEANCE)
 

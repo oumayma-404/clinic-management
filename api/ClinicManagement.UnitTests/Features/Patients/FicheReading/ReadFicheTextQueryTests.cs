@@ -251,6 +251,22 @@ public class ReadFicheTextQueryTests
         Assert.False(result.Value.AiAvailable);
     }
 
+    [Fact]
+    public async Task A_Failed_Read_Is_Logged_Without_The_Doctors_Words()
+    {
+        _acts.Setup(a => a.GetFilteredAsync(ClinicId, It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<PageRequest?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new FormatException("The input string 'extraction 36' was not in a correct format."));
+
+        var result = await Send("extraction 36");
+
+        Assert.False(result.IsSuccess);
+        var diagnostic = Assert.IsType<FicheReadingFailure>(result.Diagnostic);
+        Assert.DoesNotContain("extraction", diagnostic.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(nameof(FormatException), diagnostic.Message, StringComparison.Ordinal);
+        Assert.Null(diagnostic.InnerException);
+    }
+
     private void WorkerAnswers(bool reachable)
     {
         _ai.SetupGet(a => a.IsConfigured).Returns(true);

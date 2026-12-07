@@ -68,11 +68,6 @@ public static class ToothTextParser
         ["premiere"] = 1, ["premier"] = 1, ["deuxieme"] = 2, ["seconde"] = 2, ["second"] = 2, ["troisieme"] = 3,
     };
 
-    private static readonly HashSet<string> OrdinalSuffixes = new(StringComparer.Ordinal)
-    {
-        "ere", "er", "re", "e", "eme", "ieme", "nd", "nde",
-    };
-
     private static readonly HashSet<string> UpperWords = new(StringComparer.Ordinal)
     {
         "haut", "superieure", "superieur", "sup", "maxillaire", "maxillaires",
@@ -248,6 +243,12 @@ public static class ToothTextParser
                 {
                     cursor++;
                 }
+            }
+
+            // « de la 11 à la 13 »
+            while (cursor < t.Count && (t[cursor].Is("la") || t[cursor].Is("le") || t[cursor].Is("l") || t[cursor].Is("'")))
+            {
+                cursor++;
             }
         }
         else
@@ -523,7 +524,7 @@ public static class ToothTextParser
                 return ordinal;
             }
 
-            if (t[k].IsWord && OrdinalSuffixes.Contains(t[k].Text) && k >= 1 && t[k - 1].IsNumber
+            if (t[k].IsWord && FicheLexicon.OrdinalSuffixes.Contains(t[k].Text) && k >= 1 && t[k - 1].IsNumber
                 && t[k - 1].Value is >= 1 and <= 3)
             {
                 used.Add(k);

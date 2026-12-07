@@ -531,7 +531,9 @@ server itself is (see `features/fiche-from-text/blueprint.md` § Docs).
   ⚠️ **One rewrite at a time** (a `SemaphoreSlim(1, 1)`): two prompts read in parallel on two cores are both slower
   than two in a row. A second doctor waits `QueueWaitSeconds`, then gets `Busy` → `fiche_ai_busy`.
 - **`FicheAiAvailability : IFicheAiAvailability`** (Singleton) — configured = `WorkerUrl` parses; reachable =
-  `GET health` answers 2xx within 2 s (llama-server answers 503 while the model loads), cached 15 s.
+  `GET health` answers 2xx within 2 s (llama-server answers 503 while the model loads), cached 15 s — through the
+  shared **`WorkerProbe`** (`Services/WorkerProbe.cs`), which also serves `DictationAvailability`: one probe in flight
+  per worker however many requests ask, under its own timeout, so a caller that leaves ends only its own wait.
   `ReadFicheTextQuery` turns it into `FicheReadingDto.AiAvailable`, the only thing that makes the browser ask.
 - ⚠️ **The named client `fiche-ai` is NOT behind `PublicEgressGuard`, deliberately**: `FicheAi:WorkerUrl` is the
   operator's configuration, never a clinic's, and `http://fiche-ai:8080` is a private address the guard would refuse
@@ -542,7 +544,7 @@ server itself is (see `features/fiche-from-text/blueprint.md` § Docs).
   trailing « / », so a worker mounted under a path is reached under it.
 
 ### Speech — our own worker (`Services/Speech/`, `features/seance-dictation`)
-`WhisperServerTranscriber` (`ISpeechTranscriber`) posts one recording to whisper.cpp's `whisper-server` (`POST /inference`, multipart, `language` + a `prompt`, temperature 0) and throws `SpeechWorkerException` on anything but a `{text}` answer. The prompt is `DictationConfig.Prompt`: an operator's `Dictation:Prompt` wins (empty sends none), else the cabinet's own act and drug names the job passes in, else `DefaultPrompt`. `DictationAvailability` answers « configured? » from `DictationConfig` and « reachable? » with a 3 s `GET /` cached 15 s. ⚠️ **This is not the AI that was removed above**: the worker is a container on the same deployment (`deploy/docker-compose.hosted.yml` `speech`, behind the `dictation` profile), so the audio goes nowhere the patient record is not already. Do not point `Dictation:WorkerUrl` at a hosted endpoint — the paragraph above applies to it in full.
+`WhisperServerTranscriber` (`ISpeechTranscriber`) posts one recording to whisper.cpp's `whisper-server` (`POST /inference`, multipart, `language` + a `prompt`, temperature 0) and throws `SpeechWorkerException` on anything but a `{text}` answer. The prompt is `DictationConfig.Prompt`: an operator's `Dictation:Prompt` wins (empty sends none), else the cabinet's own act and drug names the job passes in, else `DefaultPrompt`. `DictationAvailability` answers « configured? » from `DictationConfig` and « reachable? » with a 3 s `GET /` cached 15 s (the shared `WorkerProbe`). ⚠️ **This is not the AI that was removed above**: the worker is a container on the same deployment (`deploy/docker-compose.hosted.yml` `speech`, behind the `dictation` profile), so the audio goes nowhere the patient record is not already. Do not point `Dictation:WorkerUrl` at a hosted endpoint — the paragraph above applies to it in full.
 
 ### OS push notifications (`mobile-native-shells` P6)
 - **`OsPushAvailability`** (`IOsPushAvailability`, **Singleton**) — the one « can this install push to this

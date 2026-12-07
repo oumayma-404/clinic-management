@@ -86,6 +86,49 @@ public class FicheAiAvailabilityTests
         Assert.Equal(1, _handler.Calls);
     }
 
+    // Callers arriving while a probe is out wait for it rather than each sending their own.
+    [Fact]
+    public async Task Fills_Arriving_Together_Share_One_Probe()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _handler.Answer = async _ =>
+        {
+            await release.Task;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        };
+        var availability = Availability();
+
+        var asks = Enumerable.Range(0, 5).Select(_ => availability.IsReachableAsync(default)).ToArray();
+        release.SetResult();
+        var answers = await Task.WhenAll(asks).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.All(answers, Assert.True);
+        Assert.Equal(1, _handler.Calls);
+    }
+
+    // One fill leaving does not cancel the answer another is waiting for.
+    [Fact]
+    public async Task A_Caller_That_Leaves_Ends_Only_Its_Own_Wait()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _handler.Answer = async _ =>
+        {
+            await release.Task;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        };
+        var availability = Availability();
+        using var leaving = new CancellationTokenSource();
+
+        var left = availability.IsReachableAsync(leaving.Token);
+        var stayed = availability.IsReachableAsync(default);
+        leaving.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => left);
+        release.SetResult();
+
+        Assert.True(await stayed.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Equal(1, _handler.Calls);
+    }
+
     private FicheAiAvailability Availability(string? worker = "http://fiche-ai:8080")
     {
         var configuration = new ConfigurationBuilder()
