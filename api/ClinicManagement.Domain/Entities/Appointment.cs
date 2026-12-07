@@ -436,7 +436,9 @@ public class Appointment : AggregateRoot<Guid>
 
     /// <summary>
     /// The statuses that state a fact about the <b>clock</b> rather than a decision anybody makes, and are
-    /// therefore written by <c>AppointmentProgressJob</c> alone.
+    /// therefore never offered as a choice: <c>AppointmentProgressJob</c> writes them, and so does the salle d'attente
+    /// when it puts a patient whose slot has already ended back to wait (<see cref="WaitingStatus"/>) — the clock
+    /// deciding again, not a person.
     /// <para>
     /// ⚠️ These stay in <see cref="AllowedTransitions"/> — the job itself asks
     /// <see cref="CanTransition"/> and <see cref="MarkAwaitingClosure"/> re-checks it, so removing the row would
@@ -1078,6 +1080,12 @@ public class Appointment : AggregateRoot<Guid>
     /// <summary>The motif a « Parti sans être vu » cancellation carries. Read for display, never branched on.</summary>
     public const string LeftWithoutBeingSeenReason = "Parti sans être vu";
 
+    /// <summary>
+    /// The shortest stay in the chair that makes the RDV take the real chair time (Q1). Anything shorter is two
+    /// clicks, not a séance — see <see cref="SettleChairTime"/>.
+    /// </summary>
+    public static readonly TimeSpan ShortestRealChairTime = TimeSpan.FromMinutes(5);
+
     /// <summary>The refusal for moving a walk-in back to « À venir ».</summary>
     public const string WalkInHasNoSlotMessage =
         "Un patient venu sans rendez-vous n'a pas de créneau où revenir : utilisez « Annuler » ou « Parti sans être vu ».";
@@ -1215,7 +1223,8 @@ public class Appointment : AggregateRoot<Guid>
                 CalledInAtUtc = null;
                 LeftChairAtUtc = null;
                 LeftUnseenAtUtc = null;
-                SetStatusFromWaitingRoom(AppointmentStatus.Scheduled);
+                LateArrivalMinutes = null;
+                SetStatusFromWaitingRoom(WaitingStatus(nowUtc));
                 break;
 
             case WaitingRoomLane.InChair:
@@ -1267,7 +1276,8 @@ public class Appointment : AggregateRoot<Guid>
         CalledInAtUtc = null;
         LeftChairAtUtc = null;
         CallSkippedAtUtc = nowUtc;
-        SetStatusFromWaitingRoom(AppointmentStatus.Scheduled);
+        LateArrivalMinutes = null;
+        SetStatusFromWaitingRoom(WaitingStatus(nowUtc));
     }
 
     /// <summary>
@@ -1352,8 +1362,15 @@ public class Appointment : AggregateRoot<Guid>
         switch (state.Lane)
         {
             case WaitingRoomLane.Upcoming:
-            case WaitingRoomLane.Waiting:
                 SetStatusFromWaitingRoom(AppointmentStatus.Scheduled);
+                break;
+            case WaitingRoomLane.Waiting:
+                // Judged on the booking the snapshot restores, not on the times this row holds right now.
+                LateArrivalMinutes = null;
+                SetStatusFromWaitingRoom(
+                    BookedEndOf(state.PlannedStartUtc ?? state.AppointmentDateTime, state.PlannedDuration ?? state.Duration) <= nowUtc
+                        ? AppointmentStatus.AwaitingClosure
+                        : AppointmentStatus.Scheduled);
                 break;
             case WaitingRoomLane.InChair:
                 SetStatusFromWaitingRoom(AppointmentStatus.InProgress);
@@ -1416,6 +1433,22 @@ public class Appointment : AggregateRoot<Guid>
         return true;
     }
 
+    /// <summary>
+    /// The status of a patient the board puts in the salle d'attente (« Arrivé », back from the chair, « Pas là »):
+    /// « Prévu » while his booked slot is ahead or running, « Séance passée » once it has ended. Owner, 2026-12-07:
+    /// a patient who came is « Séance passée » when his slot ends, like everyone else — the secretary who marked him
+    /// arrived simply had no time to press « Terminer ». It used to be « Prévu » whatever the hour, so an « Arrivé »
+    /// pressed after the slot moved a « Séance passée » back to « Prévu » until midnight. Judged on the BOOKED slot:
+    /// a visit coming back from « Terminé » still holds the real chair time until the status write gives it back.
+    /// </summary>
+    private AppointmentStatus WaitingStatus(DateTime nowUtc) =>
+        BookedEndOf(PlannedStartUtc ?? AppointmentDateTime, PlannedDuration ?? Duration) <= nowUtc
+            ? AppointmentStatus.AwaitingClosure
+            : AppointmentStatus.Scheduled;
+
+    /// <summary>The end of a booked slot, with no retard — on the board the arrival time answers « en retard ».</summary>
+    private static DateTime BookedEndOf(DateTime startUtc, TimeSpan duration) => ExpectedEnd(startUtc, duration, null);
+
     /// <summary>The board's presence facts, all forgotten — a RDV that has not happened yet.</summary>
     private void ClearPresence()
     {
@@ -1457,6 +1490,11 @@ public class Appointment : AggregateRoot<Guid>
     /// <para><b>Only when both ends are known</b> — a call and a departure the board recorded. A visit completed by
     /// its fiche alone, or dragged to « Terminé » from the waiting room, keeps its booked time (C8).</para>
     ///
+    /// <para>⚠️ <b>And only when he was in the chair for at least <see cref="ShortestRealChairTime"/></b> (owner,
+    /// 2026-12-07). Under that the two clicks were bookkeeping — a card pushed through « Au fauteuil » to
+    /// « Terminé » after the fact — not a séance: measured on prod, 7 s and 3 s, which cut a 09:00–10:00 RDV to
+    /// 09:43–09:44 and a 10:00–11:00 one to 10:44–10:45. Such a visit keeps its booking.</para>
+    ///
     /// <para>⚠️ <b>The real interval is an acknowledged overlap</b>, and that is load-bearing: a séance that started
     /// late overlaps the next booked RDV of the same dentist, and without it the double-booking constraint would
     /// refuse « Patient suivant » with a 409. It is never cleared when the booking comes back either — the visit
@@ -1465,7 +1503,8 @@ public class Appointment : AggregateRoot<Guid>
     /// </summary>
     private void SettleChairTime()
     {
-        if (Status == AppointmentStatus.Completed && CalledInAtUtc is { } called && LeftChairAtUtc is { } left)
+        if (Status == AppointmentStatus.Completed && CalledInAtUtc is { } called && LeftChairAtUtc is { } left
+            && left - called >= ShortestRealChairTime)
         {
             if (PlannedStartUtc is null)
             {
@@ -1475,11 +1514,6 @@ public class Appointment : AggregateRoot<Guid>
 
             var start = ToMinute(called);
             var end = CeilToMinute(left);
-            if (end <= start)
-            {
-                end = start.AddMinutes(1);
-            }
-
             AppointmentDateTime = start;
             Duration = end - start;
             BookedWithOverlap = true;

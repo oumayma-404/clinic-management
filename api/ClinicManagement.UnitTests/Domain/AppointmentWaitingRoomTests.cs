@@ -93,6 +93,91 @@ public class AppointmentWaitingRoomTests
         Assert.Null(appointment.LateArrivalMinutes);
     }
 
+    // Owner, 2026-12-07 — « Arrivé » pressed after the slot ended keeps « Séance passée ». It used to move the visit
+    // back to « Prévu » until midnight (Rawand's 08:30 and 09:30 on 05/12, marked arrived at 11:28).
+    [Fact]
+    public void Arriving_After_The_Slot_Has_Ended_Keeps_Seance_Passee()
+    {
+        var appointment = Booked();
+        appointment.Start();
+        appointment.MarkAwaitingClosure();
+        appointment.RecordLateArrival(10);
+
+        appointment.MoveInWaitingRoom(WaitingRoomLane.Waiting, Slot.AddHours(2));
+
+        Assert.Equal(WaitingRoomLane.Waiting, appointment.WaitingRoomLane);
+        Assert.Equal(AppointmentStatus.AwaitingClosure, appointment.Status);
+        Assert.Null(appointment.LateArrivalMinutes);
+    }
+
+    // The booked end is the line: one minute before it he is « Prévu », at it « Séance passée ».
+    [Theory]
+    [InlineData(29, AppointmentStatus.Scheduled)]
+    [InlineData(30, AppointmentStatus.AwaitingClosure)]
+    public void A_Waiting_Patient_Reads_Seance_Passee_From_The_End_Of_His_Booked_Slot(int minutes, AppointmentStatus expected)
+    {
+        var appointment = Booked();
+
+        appointment.MoveInWaitingRoom(WaitingRoomLane.Waiting, Slot.AddMinutes(minutes));
+
+        Assert.Equal(expected, appointment.Status);
+    }
+
+    [Fact]
+    public void Pas_La_After_The_Slot_Has_Ended_Sends_Him_Back_To_Wait_On_Seance_Passee()
+    {
+        var appointment = At(WaitingRoomLane.Waiting);
+        appointment.MoveInWaitingRoom(WaitingRoomLane.InChair, Slot.AddMinutes(40));
+
+        appointment.SkipCall(Slot.AddMinutes(41));
+
+        Assert.Equal(WaitingRoomLane.Waiting, appointment.WaitingRoomLane);
+        Assert.Equal(AppointmentStatus.AwaitingClosure, appointment.Status);
+    }
+
+    // Judged on the BOOKING: a visit back from « Terminé » still holds the real chair time (09:06–09:12) when the
+    // status is decided, and that interval has ended while the booked 09:00–09:30 has not.
+    [Fact]
+    public void Back_From_Termine_Inside_The_Booked_Slot_Is_Prevu_And_Gets_Its_Booking_Back()
+    {
+        var appointment = At(WaitingRoomLane.Waiting);
+        appointment.MoveInWaitingRoom(WaitingRoomLane.InChair, Slot.AddMinutes(6));
+        appointment.MoveInWaitingRoom(WaitingRoomLane.Done, Slot.AddMinutes(12));
+        Assert.Equal(Slot.AddMinutes(6), appointment.AppointmentDateTime);
+
+        appointment.MoveInWaitingRoom(WaitingRoomLane.Waiting, Slot.AddMinutes(15));
+
+        Assert.Equal(AppointmentStatus.Scheduled, appointment.Status);
+        Assert.Equal(Slot, appointment.AppointmentDateTime);
+        Assert.Null(appointment.PlannedStartUtc);
+    }
+
+    // « Annuler » of a « Faire entrer » made after the slot ended puts him back to wait on « Séance passée ».
+    [Fact]
+    public void Undoing_A_Call_After_The_Slot_Has_Ended_Restores_Seance_Passee()
+    {
+        var appointment = At(WaitingRoomLane.Waiting);
+        var before = appointment.CaptureWaitingRoomState();
+        appointment.MoveInWaitingRoom(WaitingRoomLane.InChair, Slot.AddMinutes(40));
+
+        appointment.RestoreWaitingRoom(before, Slot.AddMinutes(41));
+
+        Assert.Equal(WaitingRoomLane.Waiting, appointment.WaitingRoomLane);
+        Assert.Equal(AppointmentStatus.AwaitingClosure, appointment.Status);
+    }
+
+    [Fact]
+    public void Undoing_A_Call_Inside_The_Slot_Restores_Prevu()
+    {
+        var appointment = At(WaitingRoomLane.Waiting);
+        var before = appointment.CaptureWaitingRoomState();
+        appointment.MoveInWaitingRoom(WaitingRoomLane.InChair, Slot.AddMinutes(10));
+
+        appointment.RestoreWaitingRoom(before, Slot.AddMinutes(11));
+
+        Assert.Equal(AppointmentStatus.Scheduled, appointment.Status);
+    }
+
     [Fact]
     public void Calling_In_Starts_The_Visit_And_Ending_The_Chair_Completes_It()
     {
@@ -321,6 +406,55 @@ public class AppointmentWaitingRoomTests
         Assert.Equal(TimeSpan.FromMinutes(30), appointment.PlannedDuration);
         // A late séance overlaps the next booked RDV: the double-booking constraint must not refuse « Patient suivant ».
         Assert.True(appointment.BookedWithOverlap);
+    }
+
+    // Owner, 2026-12-07 — under five minutes in the chair the two clicks were bookkeeping, not a séance. Measured on
+    // prod: 7 s cut a 09:00–10:00 RDV to 09:43–09:44, and 3 s cut a 10:00–11:00 one to 10:44–10:45.
+    [Theory]
+    [InlineData(3)]
+    [InlineData(7)]
+    [InlineData(299)]
+    public void A_Chair_Under_Five_Minutes_Keeps_The_Booked_Time(int seconds)
+    {
+        var appointment = At(WaitingRoomLane.Waiting);
+        appointment.MoveInWaitingRoom(WaitingRoomLane.InChair, Slot.AddMinutes(10));
+
+        appointment.MoveInWaitingRoom(WaitingRoomLane.Done, Slot.AddMinutes(10).AddSeconds(seconds));
+
+        Assert.Equal(AppointmentStatus.Completed, appointment.Status);
+        Assert.Equal(Slot.AddMinutes(10).AddSeconds(seconds), appointment.LeftChairAtUtc);
+        Assert.Equal(Slot, appointment.AppointmentDateTime);
+        Assert.Equal(TimeSpan.FromMinutes(30), appointment.Duration);
+        Assert.Null(appointment.PlannedStartUtc);
+        Assert.Null(appointment.PlannedDuration);
+        Assert.False(appointment.BookedWithOverlap);
+    }
+
+    [Fact]
+    public void Five_Minutes_In_The_Chair_Is_A_Seance_And_Takes_The_Real_Time()
+    {
+        var appointment = At(WaitingRoomLane.Waiting);
+        appointment.MoveInWaitingRoom(WaitingRoomLane.InChair, Slot.AddMinutes(10));
+
+        appointment.MoveInWaitingRoom(WaitingRoomLane.Done, Slot.AddMinutes(10) + Appointment.ShortestRealChairTime);
+
+        Assert.Equal(Slot.AddMinutes(10), appointment.AppointmentDateTime);
+        Assert.Equal(Appointment.ShortestRealChairTime, appointment.Duration);
+        Assert.Equal(Slot, appointment.PlannedStartUtc);
+    }
+
+    // The other three doors that end a chair (fiche, RDV window, payment) go through the same rule.
+    [Fact]
+    public void A_Fiche_Ending_A_Short_Chair_Also_Keeps_The_Booked_Time()
+    {
+        var appointment = At(WaitingRoomLane.Waiting);
+        appointment.MoveInWaitingRoom(WaitingRoomLane.InChair, Slot.AddMinutes(2));
+        appointment.StampLeftChairIfOpen(Slot.AddMinutes(3));
+
+        appointment.MarkVisitCompleted();
+
+        Assert.Equal(Slot, appointment.AppointmentDateTime);
+        Assert.Null(appointment.PlannedStartUtc);
     }
 
     [Fact]

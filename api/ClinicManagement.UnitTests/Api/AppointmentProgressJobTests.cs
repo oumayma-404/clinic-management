@@ -398,4 +398,19 @@ public class AppointmentProgressJobTests
         Assert.Equal(AppointmentStatus.Completed, called.Status);
         Assert.Null(called.LeftChairAtUtc);
     }
+
+    // Owner, 2026-12-07: a patient merely WAITING becomes « Séance passée » when his slot ends — not « Terminé »
+    // (nobody has said the visit happened) and not left on « Prévu », which is what he used to read until midnight.
+    [Fact]
+    public async Task A_Patient_Still_Waiting_When_His_Slot_Ends_Reads_Seance_Passee()
+    {
+        var waiting = Elapsed(ClinicA, Guid.NewGuid(), AppointmentStatus.Scheduled);
+        waiting.MoveInWaitingRoom(WaitingRoomLane.Waiting, new DateTime(2026, 8, 14, 13, 55, 0, DateTimeKind.Utc));
+        var harness = ClosingHarness(waiting);
+
+        await harness.Job().CloseElapsedAppointments(AfterTheSlot);
+
+        Assert.Equal(AppointmentStatus.AwaitingClosure, waiting.Status);
+        Assert.Equal(WaitingRoomLane.Waiting, waiting.WaitingRoomLane);
+    }
 }

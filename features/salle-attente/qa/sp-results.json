@@ -1,0 +1,120 @@
+{
+  "T": "2026-12-07T09:26:00.000Z",
+  "RUN": "G757",
+  "results": [
+    {
+      "id": "B2",
+      "r": "pass",
+      "m": "« Pas là » after the slot → back in the waiting room, « Séance passée »"
+    },
+    {
+      "id": "A1a",
+      "r": "pass",
+      "m": "« Arrivé » inside the slot → « Prévu », in the waiting room"
+    },
+    {
+      "id": "B1",
+      "r": "pass",
+      "m": "« Arrivé » before the slot → « Prévu »"
+    },
+    {
+      "id": "A3",
+      "r": "pass",
+      "m": "3 s in the chair → « Terminé », booking kept 09:42 for 60 min"
+    },
+    {
+      "id": "B3",
+      "r": "pass",
+      "m": "back from « Terminé » after the slot → « Séance passée »"
+    },
+    {
+      "id": "B3b",
+      "r": "pass",
+      "m": "back from « Terminé » inside the slot → « Prévu », booking unchanged"
+    },
+    {
+      "id": "B4",
+      "r": "pass",
+      "m": "« Annuler » the call → AwaitingClosure, back in the waiting room"
+    },
+    {
+      "id": "B4b",
+      "r": "pass",
+      "m": "« Annuler » the call → Scheduled, back in the waiting room"
+    },
+    {
+      "id": "A2a",
+      "r": "pass",
+      "m": "robot: ended visit not arrived → « Séance passée »"
+    },
+    {
+      "id": "A2",
+      "r": "pass",
+      "m": "« Arrivé » after the slot keeps « Séance passée » (Rawand's case)"
+    },
+    {
+      "id": "A1",
+      "r": "pass",
+      "m": "robot: waiting patient → « Séance passée » at slot end, still in the waiting room"
+    },
+    {
+      "id": "B5",
+      "r": "pass",
+      "m": "robot leaves a patient in the chair alone after his slot (status InProgress)"
+    },
+    {
+      "id": "A4",
+      "r": "pass",
+      "m": "≥ 5 min in the chair → real time 10:26 for 7 min, « prévu 09:29 » kept"
+    },
+    {
+      "id": "D3",
+      "r": "fail",
+      "m": "A2 missing from « À clôturer » keys="
+    },
+    {
+      "id": "D1-1440",
+      "r": "pass",
+      "m": "A1/A2 (« Séance passée ») shown in « En salle d'attente », A3 in « Terminé », no sideways scroll"
+    },
+    {
+      "id": "D1-390",
+      "r": "pass",
+      "m": "A1/A2 (« Séance passée ») shown in « En salle d'attente », A3 in « Terminé », no sideways scroll"
+    },
+    {
+      "id": "D2",
+      "r": "fail",
+      "m": "threw locator.waitFor: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByText('QaA3').visible().first() to be visible\u001b[22m\n"
+    },
+    {
+      "id": "D3b",
+      "r": "pass",
+      "m": "« À clôturer » screen shows A2"
+    }
+  ],
+  "findings": [
+    {
+      "id": "D3",
+      "m": "A2 missing from « À clôturer »",
+      "d": "keys="
+    },
+    {
+      "id": "D2",
+      "m": "threw",
+      "d": "locator.waitFor: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByText('QaA3').visible().first() to be visible\u001b[22m\n"
+    }
+  ],
+  "ids": {
+    "A1": "af53690f-4a87-4041-84c1-2223d876693e",
+    "A2": "803ae423-ea5c-48eb-a26a-054eb20a90bc",
+    "A3": "074c2b22-f2f3-448d-a126-631980c422b6",
+    "A4": "5bd06a33-f3af-4424-a67d-84a60c0e024f",
+    "B1": "0c264ccc-e345-4768-a8a6-7ae42bdfa9fd",
+    "B2": "eed0b76b-2d24-43b5-862b-74fd496ad356",
+    "B3": "2a96b07e-3a1f-4ca5-bf30-bfb7ec90e132",
+    "B3b": "c6cb17af-9096-4dec-9b6f-345b05aac4d0",
+    "B4": "dfef307b-f3fd-40ac-9ff7-fdd8310bbe53",
+    "B4b": "d49eb137-7d91-4675-aa41-dafdc23da69f"
+  }
+}

@@ -297,12 +297,13 @@ public class AppointmentRepository : IAppointmentRepository
                          || a.Status == AppointmentStatus.InProgress)
                         && a.AppointmentDateTime <= nowUtc
                         && a.AppointmentDateTime > earliestStart
-                        // Salle d'attente: a patient still waiting, or still in the chair, has not had his séance
-                        // « passée » — the slot ending says nothing while reception says he is here. Only on his own
-                        // day: tomorrow the leftovers are closed by the ordinary rule, with no invented time.
-                        // Round 2: « on the board » is an arrival OR a call — a patient seated straight from « À venir »
-                        // has no arrival, and this pass would otherwise close him the minute his slot ended (C1).
-                        && ((a.ArrivedAtUtc == null && a.CalledInAtUtc == null)
+                        // Salle d'attente: a patient still in the chair is not closed by the clock — he came, so this
+                        // pass would mark him « Terminé » while he is still being seen (C1: a call with no arrival
+                        // counts). Only on his own day: tomorrow the leftovers are closed by the ordinary rule.
+                        // ⚠️ A patient merely WAITING is not exempt (owner, 2026-12-07): he becomes « Séance passée »
+                        // when his slot ends like everyone else, and stays in « En salle d'attente » on the board,
+                        // whose lanes are read from the times. He used to stay « Prévu » until midnight.
+                        && (a.CalledInAtUtc == null
                             || a.LeftChairAtUtc != null
                             || a.AppointmentDateTime < startOfToday))
             .OrderBy(a => a.AppointmentDateTime)
