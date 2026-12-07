@@ -2,8 +2,50 @@ using System.Globalization;
 
 namespace ClinicManagement.Application.Features.Patients.FicheReading;
 
-/// <summary>An act's name cut into folded words, with the ones that make it a specialisation.</summary>
-internal sealed record PreparedAct(VocabularyAct Act, string[] Words, HashSet<string> Qualifiers);
+/// <summary>An act's name cut into folded words, with the ones that make it a specialisation, and its séances.</summary>
+internal sealed record PreparedAct(VocabularyAct Act, string[] Words, HashSet<string> Qualifiers)
+{
+    /// <summary>The steps whose name says more than the act's own name: « Bilan pré-implantaire », never
+    /// « Gingivectomie » for the act « Gingivectomie » — naming the act is not naming a séance.</summary>
+    public IReadOnlyList<PreparedStep> Steps { get; init; } = Array.Empty<PreparedStep>();
+}
+
+/// <summary>
+/// One step of an act, as the words to find in the text: folded, little words dropped, an ordinal written as
+/// « #N » (« 1er », « premier » → « #1 ») so « surfaçage du premier quadrant » finds « Surfaçage 1er quadrant ».
+/// </summary>
+internal sealed record PreparedStep(int Rank, string Label, string[] Units)
+{
+    public static string[] UnitsOf(string label)
+    {
+        var tokens = FicheText.Tokenize(label);
+        var units = new List<string>();
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var token = tokens[i];
+            if (token.IsNumber && i + 1 < tokens.Count && tokens[i + 1].IsWord
+                && FicheLexicon.OrdinalSuffixes.Contains(tokens[i + 1].Text) && token.Value > 0)
+            {
+                units.Add("#" + token.Value.ToString(CultureInfo.InvariantCulture));
+                i++;
+            }
+            else if (token.IsWord && FicheLexicon.SeanceOrdinals.TryGetValue(token.Text, out var rank))
+            {
+                units.Add("#" + rank.ToString(CultureInfo.InvariantCulture));
+            }
+            else if (token.IsWord && token.Text.Length > 1 && !FicheLexicon.StopWords.Contains(token.Text))
+            {
+                units.Add(token.Text);
+            }
+            else if (token.IsNumber)
+            {
+                units.Add(token.Text);
+            }
+        }
+
+        return units.ToArray();
+    }
+}
 
 /// <summary>A strength as a comparable amount: milligrams, or (M)UI for the drugs dosed that way.</summary>
 internal readonly record struct DrugStrength(double Amount, string Unit)
@@ -94,8 +136,16 @@ internal sealed class FicheVocabularyIndex
             .Select(a =>
             {
                 var words = Words(a.Name).Where(w => !FicheLexicon.StopWords.Contains(w) && w.Length > 1).Distinct().ToArray();
+                var steps = (a.Steps ?? Array.Empty<string>())
+                    .Select((label, i) => new PreparedStep(i + 1, label, PreparedStep.UnitsOf(label)))
+                    .Where(step => step.Units.Length > 0
+                                   && step.Units.Any(u => !words.Any(w => FicheTextReader.SameWord(u, w))))
+                    .ToList();
                 return new PreparedAct(a, words,
-                    new HashSet<string>(words.Where(FicheLexicon.Qualifiers.Contains), StringComparer.Ordinal));
+                    new HashSet<string>(words.Where(FicheLexicon.Qualifiers.Contains), StringComparer.Ordinal))
+                {
+                    Steps = steps,
+                };
             })
             .Where(a => a.Words.Length > 0)
             .ToList();

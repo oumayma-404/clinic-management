@@ -107,13 +107,15 @@ internal sealed partial class FicheTextRun
             }
         }
 
+        var money = DecideMoney();
         return new FicheTextReading(
             _acts.OrderBy(a => a.Position).Select(a => a.Act).ToList(),
             _medications.OrderBy(m => m.Position).Select(m => m.Line).ToList(),
             _examens.OrderBy(e => e.Position).Select(e => e.Text).ToList(),
             _notes.OrderBy(n => n.Position).Select(n => n.Text).ToList(),
             _important.OrderBy(n => n.Position).Select(n => n.Text).ToList(),
-            _notes.Where(n => n.Unread).OrderBy(n => n.Position).Select(n => n.Text).ToList());
+            _notes.Where(n => n.Unread).OrderBy(n => n.Position).Select(n => n.Text).ToList(),
+            money);
     }
 
     // ── Sentences and clauses ───────────────────────────────────────────────────────────────────────────────
@@ -281,7 +283,9 @@ internal sealed partial class FicheTextRun
     {
         var (slice, local) = Slice(clause.From, clause.To);
         var items = ToothTextParser.Scan(slice, local);
-        var markers = FindPhrases(clause.From, clause.To, FicheLexicon.UnfinishedMarkers);
+        var markers = FindPhrases(clause.From, clause.To, FicheLexicon.UnfinishedMarkers)
+            .Concat(SeanceOrdinals(clause.From, clause.To).Select(o => new Span(o.Start, o.End)))
+            .ToList();
         foreach (var marker in markers)
         {
             for (var k = marker.Start; k < marker.End; k++)
@@ -367,6 +371,7 @@ internal sealed partial class FicheTextRun
 
     private void ReadSentence(int from, int to)
     {
+        MarkStepLabels(from, to);
         var state = new SentenceState();
         var firstAct = _acts.Count;
         foreach (var clause in Merge(Clauses(from, to)))
@@ -482,7 +487,7 @@ internal sealed partial class FicheTextRun
                 ReadBody(from, start, state);
             }
 
-            AddNote(start, to);
+            ReadMoneyPart(start, to);
             return true;
         }
 

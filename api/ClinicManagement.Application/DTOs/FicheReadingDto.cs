@@ -21,6 +21,9 @@ public class FicheReadingDto
     /// <summary>The notes the reader could not place: each one is also in <see cref="Notes"/>.</summary>
     public List<string> Unread { get; set; } = new();
 
+    /// <summary>« total 1500 », « il a payé 500 »; null when no amount was read.</summary>
+    public FicheReadMoneyDto? Money { get; set; }
+
     /// <summary>
     /// There is something unread AND this installation's own model answers now: the browser may ask
     /// <c>…/dental-records/suggest</c>. False on every installation without one, which is not a fault.
@@ -63,6 +66,22 @@ public class FicheReadActDto
     public bool IsUnfinished { get; set; }
 
     /// <summary>The doctor's words this act was read from.</summary>
+    public string Evidence { get; set; } = string.Empty;
+
+    /// <summary>The séance of the act (« 2e séance », or the rank of the step named); null when none was said.</summary>
+    public int? StepRank { get; set; }
+
+    /// <summary>The catalogue step named (« Bilan pré-implantaire »); null when none was.</summary>
+    public string? StepLabel { get; set; }
+}
+
+public class FicheReadMoneyDto
+{
+    public decimal? Total { get; set; }
+
+    public decimal? Paid { get; set; }
+
+    /// <summary>The doctor's words the amounts were read from.</summary>
     public string Evidence { get; set; } = string.Empty;
 }
 

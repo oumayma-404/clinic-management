@@ -169,7 +169,74 @@ internal static class FicheText
         return result;
     }
 
+    /// <summary>« mille cinq cents » → 1500, « deux cents » → 200: amounts and strengths are dictated too.</summary>
     private static bool TryReadNumber(List<FicheToken> tokens, int at, out int value, out int next)
+    {
+        if (tokens[at].Is("mille"))
+        {
+            value = 1000;
+            next = at + 1;
+            if (NextWord(tokens, next, out var restAt) && TryReadHundreds(tokens, restAt, out var rest, out var restNext))
+            {
+                value += rest;
+                next = restNext;
+            }
+
+            return true;
+        }
+
+        if (!TryReadHundreds(tokens, at, out value, out next))
+        {
+            return false;
+        }
+
+        if (value is >= 2 and <= 999 && NextWord(tokens, next, out var milleAt) && tokens[milleAt].Is("mille"))
+        {
+            value *= 1000;
+            next = milleAt + 1;
+            if (NextWord(tokens, next, out var restAt) && TryReadHundreds(tokens, restAt, out var rest, out var restNext))
+            {
+                value += rest;
+                next = restNext;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsCent(FicheToken token) => token.Is("cent") || token.Is("cents");
+
+    private static bool TryReadHundreds(List<FicheToken> tokens, int at, out int value, out int next)
+    {
+        if (IsCent(tokens[at]))
+        {
+            value = 100;
+            next = at + 1;
+        }
+        else if (!TryReadBelowHundred(tokens, at, out value, out next))
+        {
+            return false;
+        }
+        else if (value is >= 2 and <= 9 && NextWord(tokens, next, out var centAt) && IsCent(tokens[centAt]))
+        {
+            value *= 100;
+            next = centAt + 1;
+        }
+        else
+        {
+            return true;
+        }
+
+        if (NextWord(tokens, next, out var restAt) && TryReadBelowHundred(tokens, restAt, out var rest, out var restNext))
+        {
+            value += rest;
+            next = restNext;
+        }
+
+        return true;
+    }
+
+    private static bool TryReadBelowHundred(List<FicheToken> tokens, int at, out int value, out int next)
     {
         value = 0;
         next = at;

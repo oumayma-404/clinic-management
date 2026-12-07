@@ -103,6 +103,7 @@ public class ReadFicheTextQueryHandler : IRequestHandler<ReadFicheTextQuery, Res
         Notes = reading.Notes.ToList(),
         ImportantNotes = reading.ImportantNotes.ToList(),
         Unread = reading.Unread.ToList(),
+        Money = FicheReadingRequest.ToDto(reading.Money),
         AiAvailable = aiAvailable,
     };
 }

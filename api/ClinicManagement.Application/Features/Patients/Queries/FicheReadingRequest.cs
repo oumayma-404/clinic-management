@@ -43,7 +43,7 @@ public static class FicheReadingRequest
         return new FicheVocabulary(
             acts.Items
                 .Where(a => a.IsActive && a.ClinicId == clinicId)
-                .Select(a => new VocabularyAct(a.Id, a.Name))
+                .Select(a => new VocabularyAct(a.Id, a.Name, a.DefaultSteps.Select(s => s.Label).ToList()))
                 .ToList(),
             drugs.Items
                 .Where(d => d.IsActive && d.ClinicId == clinicId)
@@ -61,7 +61,13 @@ public static class FicheReadingRequest
         Surfaces = act.Surfaces,
         IsUnfinished = act.IsUnfinished,
         Evidence = act.Evidence,
+        StepRank = act.StepRank,
+        StepLabel = act.StepLabel,
     };
+
+    public static FicheReadMoneyDto? ToDto(ReadMoney? money) => money is null
+        ? null
+        : new FicheReadMoneyDto { Total = money.Total, Paid = money.Paid, Evidence = money.Evidence };
 
     public static FicheReadPrescriptionLineDto ToDto(ReadPrescriptionLine line) => new()
     {

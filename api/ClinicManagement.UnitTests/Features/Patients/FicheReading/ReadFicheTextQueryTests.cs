@@ -77,6 +77,29 @@ public class ReadFicheTextQueryTests
     }
 
     [Fact]
+    public async Task The_Acts_Own_Steps_Name_The_Seance_And_Money_Reaches_The_Wire()
+    {
+        var implantId = Guid.Parse("55555555-5555-5555-5555-555555555555");
+        _actRows.Add(new ProcedureType(implantId, ClinicId, "Implant dentaire", 60, ColorHex.FromString("#2A9D8F"),
+            defaultSteps: new[]
+            {
+                new ProcedureStepTemplate("Bilan pré-implantaire", 45),
+                new ProcedureStepTemplate("Pose de l'implant", 90, 7),
+            }));
+
+        var result = await Send("Pose de l'implant sur la 36, payé 500");
+
+        Assert.True(result.IsSuccess, result.Error);
+        var act = Assert.Single(result.Value!.Acts);
+        Assert.Equal(implantId, act.ProcedureTypeId);
+        Assert.Equal(2, act.StepRank);
+        Assert.Equal("Pose de l'implant", act.StepLabel);
+        Assert.NotNull(result.Value.Money);
+        Assert.Equal(500m, result.Value.Money!.Paid);
+        Assert.Null(result.Value.Money.Total);
+    }
+
+    [Fact]
     public async Task Unsaid_Posology_Is_Empty_Text_Never_Null()
     {
         var result = await Send("Doliprane");

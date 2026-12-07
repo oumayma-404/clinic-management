@@ -134,7 +134,10 @@ public class SuggestFromFicheTextQueryHandler : IRequestHandler<SuggestFromFiche
                     suggestions.Add(new FicheSuggestionDto
                     {
                         Source = suggestion.Source,
-                        Acts = suggestion.Acts.Select(FicheReadingRequest.ToDto).ToList(),
+                        // A model's rewrite never picks a séance: the doctor's own words do, in the reading.
+                        Acts = suggestion.Acts
+                            .Select(a => FicheReadingRequest.ToDto(a with { StepRank = null, StepLabel = null }))
+                            .ToList(),
                         Medications = suggestion.Medications.Select(FicheReadingRequest.ToDto).ToList(),
                         ReplacesSource = suggestion.ReplacesSource,
                     });

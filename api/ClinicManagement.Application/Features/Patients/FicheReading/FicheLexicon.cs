@@ -163,6 +163,39 @@ public static class FicheLexicon
         + "|dinars|millimes|verse|versee|versement|encaisse|encaissee|solde|gratuit|gratuite|offert|offerte|cheque"
         + "|especes|cash|honoraires|facture|facturer|facturee|reste a payer");
 
+    /// <summary>The séance's total: « le total c'est 120 », « 1500 au total ».</summary>
+    internal static readonly string[][] TotalMarkers = Phrases("total|montant|montant total");
+
+    /// <summary>Money handed over TODAY: past participles only — « à payer », « payer » are still owed.</summary>
+    internal static readonly string[][] PaidMarkers = Phrases(
+        "paye|payee|payes|payees|regle|reglee|regles|reglees|verse|versee|verses|versees|encaisse|encaissee|acompte"
+        + "|avance");
+
+    /// <summary>Money words that make an amount something else than a total or a payment: it stays a note.</summary>
+    internal static readonly string[][] MoneyBlockers = Phrases(
+        "reste a payer|reste|restant|a payer|payer|regler|solde|gratuit|gratuite|offert|offerte|prix|tarif|millimes"
+        + "|honoraires|facture|facturer|facturee|doit|dette|credit|rembourse|remboursee|rembourser|remise");
+
+    /// <summary>The currency after an amount.</summary>
+    internal static readonly HashSet<string> MoneyUnits = Set("dt dinar dinars tnd");
+
+    /// <summary>Said around an amount and carrying nothing: « le total c'est », « il a payé cette fois-ci ».</summary>
+    internal static readonly HashSet<string> MoneyFillers = Set("c est etait sont fois ci cette donc soit somme");
+
+    /// <summary>« pas payé », « rien réglé »: no money was handed over.</summary>
+    internal static readonly HashSet<string> MoneyNegations = Set("pas rien non ne n jamais");
+
+    /// <summary>« première séance », « 2e séance »: which séance of a multi-séance act this is.</summary>
+    internal static readonly Dictionary<string, int> SeanceOrdinals = new(StringComparer.Ordinal)
+    {
+        ["premiere"] = 1, ["premier"] = 1, ["deuxieme"] = 2, ["seconde"] = 2, ["second"] = 2, ["troisieme"] = 3,
+        ["quatrieme"] = 4, ["cinquieme"] = 5, ["sixieme"] = 6, ["septieme"] = 7, ["huitieme"] = 8, ["neuvieme"] = 9,
+        ["dixieme"] = 10,
+    };
+
+    /// <summary>« 1re », « 2e », « 3ème »: the letters after a number that make it an ordinal.</summary>
+    internal static readonly HashSet<string> OrdinalSuffixes = Set("er ere re e eme ieme nd nde");
+
     internal static readonly string[][] NegationMarkers = Phrases(
         "pas de|pas d|sans|arret|arreter|arrete|arretee|stop|stopper|eviter|evite|suspendre|suspendu|interrompre"
         + "|interrompu");

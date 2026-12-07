@@ -36,6 +36,9 @@ public static class ToothTextParser
         ["mesiale"] = 'M', ["mesial"] = 'M', ["occlusale"] = 'O', ["occlusal"] = 'O', ["distale"] = 'D',
         ["distal"] = 'D', ["vestibulaire"] = 'V', ["vestibulaires"] = 'V', ["linguale"] = 'L', ["lingual"] = 'L',
         ["palatine"] = 'L', ["palatin"] = 'L', ["palatale"] = 'L', ["palatal"] = 'L',
+
+        // « mésio-occlusale », « disto-vestibulaire »: the first half of a compound face.
+        ["mesio"] = 'M', ["disto"] = 'D', ["occluso"] = 'O', ["vestibulo"] = 'V', ["linguo"] = 'L', ["palato"] = 'L',
     };
 
     private static readonly HashSet<string> PonticWords = new(StringComparer.Ordinal)

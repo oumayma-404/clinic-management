@@ -5,6 +5,7 @@ using System.Text.Json;
 using ClinicManagement.Application.Features.Patients.FicheReading;
 using ClinicManagement.Application.Features.ProcedureTypes;
 using ClinicManagement.Domain.Common;
+using ClinicManagement.Domain.ValueObjects;
 using ClinicManagement.Infrastructure.Persistence;
 
 namespace ClinicManagement.UnitTests.Features.Patients.FicheReading;
@@ -18,7 +19,11 @@ namespace ClinicManagement.UnitTests.Features.Patients.FicheReading;
 /// </summary>
 public class FicheTextReaderCorpusTests
 {
-    private sealed record ExpectedAct(string Act, int[] Teeth, int[] Pontics, string? Surfaces, bool Unfinished);
+    private sealed record ExpectedAct(
+        string Act, int[] Teeth, int[] Pontics, string? Surfaces, bool Unfinished, int? Step = null,
+        string? StepLabel = null);
+
+    private sealed record ExpectedMoney(decimal? Total, decimal? Paid);
 
     private sealed record ExpectedLine(
         string Name, bool Catalogue, string Dosage, string? Dose, string? Times, string? Duration, string? Unit,
@@ -26,14 +31,16 @@ public class FicheTextReaderCorpusTests
 
     private sealed record Case(
         string Id, string Text, DateOnly Day, List<ExpectedAct> Acts, List<ExpectedLine> Medications,
-        List<string> Examens, List<string> Notes, List<string> Important, List<string> Unread);
+        List<string> Examens, List<string> Notes, List<string> Important, List<string> Unread,
+        ExpectedMoney? Money);
 
     private static readonly Lazy<List<Case>> Cases = new(() => Load());
 
     /// <summary>The seeded catalogue, ids derived from the act names (the seed carries none).</summary>
     internal static FicheVocabulary SeededVocabulary { get; } = new(
         ProcedureTypeCatalogSeed.Rows
-            .Select(r => new VocabularyAct(MedicationCatalogSeed.DeterministicGuid($"act:{r.Name}"), r.Name))
+            .Select(r => new VocabularyAct(MedicationCatalogSeed.DeterministicGuid($"act:{r.Name}"), r.Name,
+                (r.DefaultSteps ?? Array.Empty<ProcedureStepTemplate>()).Select(s => s.Label).ToList()))
             .ToList(),
         MedicationCatalogSeed.Medications
             .Select(m => new VocabularyDrug(m.Id, m.BrandName, m.Form, m.Strength, m.Dcis))
@@ -71,6 +78,10 @@ public class FicheTextReaderCorpusTests
         Assert.Contains(cases, c => c.Examens.Count > 0);
         Assert.Contains(cases, c => c.Important.Count > 0);
         Assert.Contains(cases, c => c.Unread.Count > 0);
+        Assert.Contains(cases, c => c.Acts.Any(a => a.Step is not null && a.StepLabel is null));
+        Assert.Contains(cases, c => c.Acts.Any(a => a.StepLabel is not null));
+        Assert.Contains(cases, c => c.Money?.Total is not null);
+        Assert.Contains(cases, c => c.Money?.Paid is not null);
         Assert.Equal(cases.Count, cases.Select(c => c.Id).Distinct().Count());
     }
 
@@ -182,23 +193,25 @@ public class FicheTextReaderCorpusTests
         Assert.Empty(reading.Notes);
         Assert.Empty(reading.ImportantNotes);
         Assert.Empty(reading.Unread);
+        Assert.Null(reading.Money);
     }
 
     // ── rendering ───────────────────────────────────────────────────────────────────────────────────────────
 
     private static string Render(FicheTextReading reading) => Render(
         reading.Acts.Select(a => new ExpectedAct(a.ProcedureName, a.Teeth.ToArray(), a.PonticTeeth.ToArray(),
-            a.Surfaces, a.IsUnfinished)),
+            a.Surfaces, a.IsUnfinished, a.StepRank, a.StepLabel)),
         reading.Medications.Select(m => new ExpectedLine(m.Name, m.MedicationId is not null, m.Dosage, m.Dose,
             m.TimesPerDay, m.Duration, m.DurationUnit, m.Route)),
-        reading.Examens, reading.Notes, reading.ImportantNotes, reading.Unread);
+        reading.Examens, reading.Notes, reading.ImportantNotes, reading.Unread,
+        reading.Money is null ? null : new ExpectedMoney(reading.Money.Total, reading.Money.Paid));
 
     private static string Render(Case c) =>
-        Render(c.Acts, c.Medications, c.Examens, c.Notes, c.Important, c.Unread);
+        Render(c.Acts, c.Medications, c.Examens, c.Notes, c.Important, c.Unread, c.Money);
 
     private static string Render(
         IEnumerable<ExpectedAct> acts, IEnumerable<ExpectedLine> lines, IEnumerable<string> examens,
-        IEnumerable<string> notes, IEnumerable<string> important, IEnumerable<string> unread)
+        IEnumerable<string> notes, IEnumerable<string> important, IEnumerable<string> unread, ExpectedMoney? money)
     {
         static string Or(string? value) => string.IsNullOrEmpty(value) ? "-" : value;
         static string Teeth(int[] teeth) => teeth.Length == 0 ? "-" : string.Join(" ", teeth);
@@ -208,7 +221,9 @@ public class FicheTextReaderCorpusTests
         {
             builder.Append(CultureInfo.InvariantCulture,
                 $"     acte  {a.Act} · dents {Teeth(a.Teeth)} · pontiques {Teeth(a.Pontics)} · faces {Or(a.Surfaces)}"
-                + $"{(a.Unfinished ? " · non terminé" : string.Empty)}\n");
+                + $"{(a.Unfinished ? " · non terminé" : string.Empty)}"
+                + $"{(a.Step is null ? string.Empty : $" · séance {a.Step}")}"
+                + $"{(a.StepLabel is null ? string.Empty : $" « {a.StepLabel} »")}\n");
         }
 
         foreach (var m in lines)
@@ -227,6 +242,13 @@ public class FicheTextReaderCorpusTests
             {
                 builder.Append(CultureInfo.InvariantCulture, $"     {label}  {item}\n");
             }
+        }
+
+        if (money is not null)
+        {
+            builder.Append(CultureInfo.InvariantCulture,
+                $"     argent total {money.Total?.ToString(CultureInfo.InvariantCulture) ?? "-"}"
+                + $" · payé {money.Paid?.ToString(CultureInfo.InvariantCulture) ?? "-"}\n");
         }
 
         return builder.ToString();
@@ -273,7 +295,9 @@ public class FicheTextReaderCorpusTests
                     Numbers(a, "teeth"),
                     Numbers(a, "pontics"),
                     Text(a, "surfaces"),
-                    a.TryGetProperty("unfinished", out var u) && u.GetBoolean())).ToList(),
+                    a.TryGetProperty("unfinished", out var u) && u.GetBoolean(),
+                    a.TryGetProperty("step", out var step) ? step.GetInt32() : null,
+                    Text(a, "stepLabel"))).ToList(),
                 List(c, "medications").Select(m => new ExpectedLine(
                     m.GetProperty("name").GetString()!,
                     m.TryGetProperty("catalogue", out var cat) && cat.GetBoolean(),
@@ -286,7 +310,10 @@ public class FicheTextReaderCorpusTests
                 Strings(c, "examens"),
                 Strings(c, "notes"),
                 Strings(c, "important"),
-                Strings(c, "unread")))
+                Strings(c, "unread"),
+                c.TryGetProperty("money", out var money)
+                    ? new ExpectedMoney(Amount(money, "total"), Amount(money, "paid"))
+                    : null))
             .ToList();
     }
 
@@ -298,6 +325,11 @@ public class FicheTextReaderCorpusTests
 
     private static int[] Numbers(JsonElement element, string name) =>
         List(element, name).Select(n => n.GetInt32()).ToArray();
+
+    private static decimal? Amount(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
+            ? value.GetDecimal()
+            : null;
 
     private static string? Text(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

@@ -3,7 +3,8 @@ namespace ClinicManagement.Application.Features.Patients.FicheReading;
 /// <summary>The clinic's own words: its ACTIVE acts and drugs. Nothing outside these is ever proposed as one.</summary>
 public sealed record FicheVocabulary(IReadOnlyList<VocabularyAct> Acts, IReadOnlyList<VocabularyDrug> Drugs);
 
-public sealed record VocabularyAct(Guid Id, string Name);
+/// <param name="Steps">The act's séances, in order (the catalogue's protocol); null or empty for a one-séance act.</param>
+public sealed record VocabularyAct(Guid Id, string Name, IReadOnlyList<string>? Steps = null);
 
 public sealed record VocabularyDrug(Guid Id, string BrandName, string Form, string Strength, IReadOnlyList<string> Dcis);
 
@@ -22,9 +23,21 @@ public sealed record FicheTextReading(
     IReadOnlyList<string> Examens,
     IReadOnlyList<string> Notes,
     IReadOnlyList<string> ImportantNotes,
-    IReadOnlyList<string> Unread);
+    IReadOnlyList<string> Unread,
+    ReadMoney? Money = null);
+
+/// <summary>
+/// « total 1500 », « il a payé 500 »: one amount each, said once (or said again the same). Two different totals, or
+/// a remainder (« reste à payer »), are not read: they stay notes.
+/// </summary>
+/// <param name="Evidence">The doctor's words the amounts were read from.</param>
+public sealed record ReadMoney(decimal? Total, decimal? Paid, string Evidence);
 
 /// <param name="Evidence">The doctor's words this act was read from.</param>
+/// <param name="StepRank">The séance of the act: the number said (« 2e séance »), else the rank of the step whose
+/// name was said. Null when neither was said.</param>
+/// <param name="StepLabel">The catalogue step whose name was said (« Bilan pré-implantaire »), when it agrees with
+/// the number said, if any.</param>
 public sealed record ReadAct(
     Guid ProcedureTypeId,
     string ProcedureName,
@@ -32,7 +45,9 @@ public sealed record ReadAct(
     IReadOnlyList<int> PonticTeeth,
     string? Surfaces,
     bool IsUnfinished,
-    string Evidence);
+    string Evidence,
+    int? StepRank = null,
+    string? StepLabel = null);
 
 /// <summary>
 /// One médicament line, in the fields of the fiche's prescription line. <see cref="MedicationId"/> is set only

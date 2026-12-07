@@ -11,8 +11,9 @@ namespace ClinicManagement.Application.Features.Patients.FicheReading;
 /// </summary>
 internal sealed partial class FicheTextRun
 {
-    /// <summary>An act word, or a phrase standing for one (« faux moignon »), at [Start, End).</summary>
-    private sealed record ActHit(int Start, int End, ActWordMatch Match);
+    /// <summary>An act word, or a phrase standing for one (« faux moignon »), at [Start, End). <see cref="Step"/>: the
+    /// words are the name of one of the act's séances.</summary>
+    private sealed record ActHit(int Start, int End, ActWordMatch Match, StepSaid? Step = null);
 
     /// <summary>Something the tooth scan found: a tooth (or a run of them), a pontique or a face, and its tokens.</summary>
     private sealed record ToothFound(ToothTextParser.ToothItemKind Kind, int Position, IReadOnlyList<int> Teeth,
@@ -42,6 +43,10 @@ internal sealed partial class FicheTextRun
         public List<int> Pontics { get; } = new();
         public List<string> Faces { get; } = new();
         public bool Unfinished { get; set; }
+
+        /// <summary>« 2e séance »: the séance said for this act.</summary>
+        public int? Ordinal { get; set; }
+
         public PreparedAct? Act { get; set; }
 
         public int Start => Hits[0].Start;
@@ -85,6 +90,7 @@ internal sealed partial class FicheTextRun
             Pontics.AddRange(other.Pontics);
             Faces.AddRange(other.Faces);
             Unfinished |= other.Unfinished;
+            Ordinal ??= other.Ordinal;
         }
     }
 
@@ -174,6 +180,13 @@ internal sealed partial class FicheTextRun
     /// <summary>Reads the acts of a range; true when at least one act was read.</summary>
     private bool ReadActPart(int from, int to, SentenceState state)
     {
+        // « 2e séance » is the act's séance, never a tooth nor the word of « Séance orthodontique ».
+        var ordinals = SeanceOrdinals(from, to);
+        foreach (var ordinal in ordinals)
+        {
+            Use(ordinal.Start, ordinal.End);
+        }
+
         // Taken before the tooth scan, which may consume « dent de sagesse … » as a tooth and still be the act's words.
         var hits = ActHitsIn(from, to);
         var found = ReadTeeth(from, to);
@@ -245,6 +258,13 @@ internal sealed partial class FicheTextRun
             target.Own(marker.Start, marker.End);
         }
 
+        foreach (var ordinal in ordinals)
+        {
+            var target = Target(mentions, ordinal.Start, teethFirst: false);
+            target.Ordinal ??= ordinal.Rank;
+            target.Own(ordinal.Start, ordinal.End);
+        }
+
         // Every other word of the part goes to the note of the act it was written after.
         for (var k = from; k < to; k++)
         {
@@ -276,6 +296,7 @@ internal sealed partial class FicheTextRun
 
             var actTeeth = mention.Teeth.Distinct().Order().ToList();
             var surfaces = actTeeth.Count > 0 ? ToothTextParser.MergeFaces(mention.Faces) : null;
+            var (stepRank, stepLabel) = StepOf(mention.Act, mention.Ordinal, mention.Hits);
             _acts.Add((mention.Owned.Min, new ReadAct(
                 mention.Act.Act.Id,
                 mention.Act.Act.Name,
@@ -283,7 +304,9 @@ internal sealed partial class FicheTextRun
                 mention.Pontics.Distinct().Order().ToList(),
                 surfaces,
                 mention.Unfinished,
-                evidence)));
+                evidence,
+                stepRank,
+                stepLabel)));
             readAny = true;
 
             if (mention.Leftovers.Count > 0)
@@ -552,8 +575,11 @@ internal sealed partial class FicheTextRun
             }
 
             var teeth = previous.Teeth.Concat(current.Teeth).Distinct().Order().ToList();
+            var (stepRank, stepLabel) = MergeSteps(previous, current);
             _acts[i - 1] = (position, previous with
             {
+                StepRank = stepRank,
+                StepLabel = stepLabel,
                 Teeth = teeth,
                 PonticTeeth = previous.PonticTeeth.Concat(current.PonticTeeth).Distinct().Order().ToList(),
                 Surfaces = teeth.Count > 0
