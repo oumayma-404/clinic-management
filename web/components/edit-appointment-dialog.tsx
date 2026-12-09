@@ -261,7 +261,6 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
   const conflict = useConflict()
   const { error, setError, clearMessage: clearBanner, reset: resetConflict } = conflict
   const [showCancelDialog, setShowCancelDialog] = useState(false)
-  const arrival = useArrivalAction(appointment, open, () => {})
   /**
    * « Supprimer (créé par erreur) » — deliberately NOT a second door to « Annulé ». A séance nobody ever booked
    * on purpose is not an absence, and `Cancelled` counts in the « taux d'absence », so tidying the agenda that
@@ -469,6 +468,29 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
       .catch(() => { /* keep the prop — see above */ })
     return () => { cancelled = true }
   }, [open, appointment?.id])
+
+  /**
+   * « Signaler l'arrivée » here also writes THIS visit (it enters the salle d'attente and its statut may move), which
+   * spends the version the form holds: the next « Enregistrer » was refused as « modifié par quelqu'un d'autre » —
+   * 4 times at one cabinet, 2026-12-07 and 12-09. So the row is re-read and reconciled as on open: what only the
+   * server changed is taken, the typing is kept, and the statut the arrival moved is never named as « quelqu'un
+   * d'autre ». Dropped if the window has moved on, or it would hydrate the next visit.
+   */
+  const openVisitIdRef = useRef<string | null>(null)
+  openVisitIdRef.current = open ? (appointment?.id ?? null) : null
+  const rereadAfterArrival = useCallback(async () => {
+    const id = openVisitIdRef.current
+    if (!id) return
+    try {
+      const fresh = await appointmentsApi.get(id)
+      if (openVisitIdRef.current !== id) return
+      reconcileRef.current(fresh, ["status"])
+      setRefreshed(fresh)
+    } catch {
+      /* the save's own 409 and « Recharger » remain the backstop */
+    }
+  }, [])
+  const arrival = useArrivalAction(appointment, open, () => {}, rereadAfterArrival)
 
   /**
    * « Recharger » — the way out of a real conflict, and the only one this dialog had been missing.
@@ -778,8 +800,11 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
   /** What a colleague's save replaced over typing, named until the next save. */
   const [takenOver, setTakenOver] = useState<AppointmentSection[]>([])
 
-  /** Takes, section by section, what only the server changed — and names what both changed (`form-merge.ts`). */
-  const reconcileWith = (server: AppointmentDto) => {
+  /**
+   * Takes, section by section, what only the server changed — and names what both changed (`form-merge.ts`).
+   * `ownWrite`: the sections this window's own action just wrote — taken, never named as « quelqu'un d'autre ».
+   */
+  const reconcileWith = (server: AppointmentDto, ownWrite: readonly AppointmentSection[] = []) => {
     const opened = openedRef.current
     if (!opened) return
     const { take, takenOver: named } = mergeSections(APPOINTMENT_SECTIONS, storedSnapshot(opened), screenSnapshot(), storedSnapshot(server))
@@ -788,7 +813,8 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
     setHydratedStatus(server.status.toLowerCase())
     setHydratedLateArrival(server.lateArrivalMinutes ?? null)
     openedRef.current = server
-    if (named.length > 0) setTakenOver((prev) => [...new Set([...prev, ...named])])
+    const others = named.filter((section) => !ownWrite.includes(section))
+    if (others.length > 0) setTakenOver((prev) => [...new Set([...prev, ...others])])
   }
   const reconcileRef = useRef(reconcileWith)
   reconcileRef.current = reconcileWith
