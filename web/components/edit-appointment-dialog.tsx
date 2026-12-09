@@ -491,6 +491,8 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
     }
   }, [])
   const arrival = useArrivalAction(appointment, open, () => {}, rereadAfterArrival)
+  /** Until the arrival and its re-read are done, a save would still carry the old version (QA F-1, 2026-12-09). */
+  const arrivalInFlight = arrival.control?.sending === true
 
   /**
    * « Recharger » — the way out of a real conflict, and the only one this dialog had been missing.
@@ -1092,6 +1094,8 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault()
+    // Enter in a field submits too, past the disabled button: wait for the arrival's re-read like the button does.
+    if (arrivalInFlight) return
     // AC-3.2: the first save after the app switched server is refused once; « Recharger » keeps the typing.
     if (carried.consumeSwitch()) {
       conflict.raise(carried.switchRefusal)
@@ -1710,7 +1714,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
                     variant="outline"
                     size="icon"
                     className="me-auto min-w-9 bg-card coarse:size-11 coarse:min-w-11"
-                    disabled={loading}
+                    disabled={loading || arrivalInFlight}
                     aria-label="Autres actions sur le rendez-vous"
                   >
                     <MoreHorizontal className="h-4 w-4" />
@@ -1738,7 +1742,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
               </Button>
               {/* Not disabled on an overlap: the collision is advisory and the server offers the override. */}
               {/* One label in flight too — « Enregistrement… » pushed the row past 320 px on a coarse pointer. */}
-              <Button type="submit" className="flex-1 md:flex-none" disabled={loading} aria-busy={loading}>
+              <Button type="submit" className="flex-1 md:flex-none" disabled={loading || arrivalInFlight} aria-busy={loading}>
                 {loading ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
