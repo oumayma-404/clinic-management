@@ -490,6 +490,13 @@ public class PatientRepository : IPatientRepository
             .CountAsync(p => p.ClinicId == clinicId, cancellationToken);
     }
 
+    public async Task<bool> NumberTakenAsync(Guid clinicId, int number, CancellationToken cancellationToken = default)
+    {
+        // `IX_Patients_ClinicId_Number` serves this; the unique constraint behind it still decides a race.
+        return await _context.Patients
+            .AnyAsync(p => p.ClinicId == clinicId && p.Number == number, cancellationToken);
+    }
+
     public async Task<Patient> AddAsync(Patient patient, CancellationToken cancellationToken = default)
     {
         await _context.Patients.AddAsync(patient, cancellationToken);

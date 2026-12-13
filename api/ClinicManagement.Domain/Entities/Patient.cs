@@ -10,9 +10,14 @@ public class Patient : AggregateRoot<Guid>
     public Guid ClinicId { get; private set; }
 
     /// <summary>« N° patient » — 1, 2, 3… per cabinet, never changed, never given twice.</summary>
-    /// <remarks>⚠️ No C# writes it: the database trigger <c>trg_patients_assign_number</c> gives it at insert, so every
-    /// insert path (form, import, archive restore, PC de secours) gets one. 0 until the first save.</remarks>
+    /// <remarks>⚠️ The database trigger <c>trg_patients_assign_number</c> gives it at insert, so every insert path
+    /// (form, import, archive restore, PC de secours) gets one; 0 until the first save. The one C# writer is
+    /// <see cref="AdoptImportedNumber"/>: the trigger keeps a number it is handed and moves the counter past it.</remarks>
     public int Number { get; private set; }
+
+    /// <summary>The highest number <see cref="AdoptImportedNumber"/> takes — <c>SearchTerm</c> reads six digits, so a
+    /// bigger one could never be found by its N°.</summary>
+    public const int MaxImportedNumber = 999_999;
 
     public string FirstName { get; private set; }
     public string LastName { get; private set; }
@@ -302,6 +307,25 @@ public class Patient : AggregateRoot<Guid>
         {
             CreatedAt = registeredAtUtc;
         }
+    }
+
+    /// <summary>
+    /// Keeps the dossier number the practice's PREVIOUS software gave this patient, as his N° here — so the number
+    /// on the paper file and the one on the screen stay the same. Before the first save only: a saved N° never changes.
+    /// </summary>
+    public void AdoptImportedNumber(int number)
+    {
+        if (Number != 0)
+        {
+            throw new InvalidOperationException("A patient's N° is given once and never changed.");
+        }
+
+        if (number is < 1 or > MaxImportedNumber)
+        {
+            throw new ArgumentOutOfRangeException(nameof(number), number, $"A patient's N° runs from 1 to {MaxImportedNumber}.");
+        }
+
+        Number = number;
     }
 
     public void UpdatePersonalInfo(

@@ -260,6 +260,9 @@ public interface IPatientRepository
     Task<PatientArchiveBlockers> GetArchiveBlockersAsync(Guid patientId, DateTime asOfUtc, CancellationToken cancellationToken = default);
     Task<int> CountByClinicIdAsync(Guid clinicId, CancellationToken cancellationToken = default);
 
+    /// <summary>Whether a patient of this clinic — archived ones included — already holds this N°.</summary>
+    Task<bool> NumberTakenAsync(Guid clinicId, int number, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// How many patients the clinic registered in <c>[from, toInclusive]</c> — the dashboard's « Nouveaux
     /// patients ». Archived patients are excluded by default for the same reason they are excluded from the list:
