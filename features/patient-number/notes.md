@@ -69,7 +69,20 @@ clears `LastDigestAtUtc`: the next tick compares digests at once instead of an h
   with the rail open gains no width.
 - Screen readers hear « Numéro de patient »; the eye reads « N° ».
 
+## The old software's dossier number (2026-12, `features/opendental-migration`)
+
+A cabinet moving from another software keeps its dossier numbers: an imported patient's N° **is** his old number
+(12388 stays 12388), and new patients continue after the highest. One door, gated:
+
+- `CreatePatientCommand.ImportedNumber` — admin or gestionnaire only, 1–999 999, refused with `patient_number_taken`
+  when a patient of the cabinet (archived included) holds it; a race on the unique constraint answers the same code.
+- `Patient.AdoptImportedNumber` is the only C# writer of `Number`, and only before the insert.
+- No migration: the trigger already keeps a positive value and lifts `PatientNumberCounters.LastNumber` to it.
+- ⚠️ Not in `PatientFromRequest`, not in the CSV import, not on update. `PatientNumberInputTests` holds that.
+- ⚠️ A cabinet's existing patients may already hold the low numbers — the import plan renumbers them first (prod SQL,
+  with the owner's OK), or they collide.
+
 ## Not done, on purpose
 
-Documents and PDFs, the agenda, the pickers, the CSV export, editing the number, a per-year format, sorting by number,
-and the old software's dossier number — see `spec.md` § Out of Scope.
+Documents and PDFs, the agenda, the pickers, the CSV export, editing the number, a per-year format, sorting by number
+— see `spec.md` § Out of Scope.
