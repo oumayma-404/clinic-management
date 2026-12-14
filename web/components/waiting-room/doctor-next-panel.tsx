@@ -23,8 +23,8 @@ import { boardTime, formatWait, minutesBetween, waitToneMinutes } from "@/lib/wa
  * <p>The queue is the server's order, never re-sorted here: a visit with no dentist joins every dentist's queue in a
  * cabinet de groupe, and the first to call him takes him (the server refuses the second press by name).</p>
  *
- * <p>Round 2: <b>« 2 fauteuils »</b> (Q3) — a dentist who leaves a patient in one chair while the anaesthesia works
- * sets it here, and then « Patient suivant » ends nobody: each seated patient has his own « Terminer ».
+ * <p>Round 2: <b>« Plusieurs fauteuils »</b> (Q3, no limit since 2026-12-14) — a dentist working several chairs sets it
+ * here, and then « Patient suivant » ends nobody: each seated patient has his own « Terminer ».
  * <b>« Pas là »</b> (E1) sits on a patient just called, for when nobody walks in.</p>
  */
 
@@ -36,7 +36,7 @@ export function myQueue(board: WaitingRoomDto, dentistId: string | null | undefi
   return board.waiting.filter((visit) => !visit.chairDoctorId || visit.chairDoctorId === dentistId)
 }
 
-/** Everyone in this dentist's chairs — one, or two with « 2 fauteuils ». */
+/** Everyone in this dentist's chairs — one, or any number with « Plusieurs fauteuils ». */
 export function myChairs(board: WaitingRoomDto, dentistId: string | null | undefined): WaitingRoomVisitDto[] {
   if (!dentistId) return []
   return board.inChair.filter((visit) => visit.chairDoctorId === dentistId)
@@ -44,12 +44,6 @@ export function myChairs(board: WaitingRoomDto, dentistId: string | null | undef
 
 export function myChair(board: WaitingRoomDto, dentistId: string | null | undefined): WaitingRoomVisitDto | null {
   return myChairs(board, dentistId)[0] ?? null
-}
-
-/** « 2 fauteuils » and both taken: « Patient suivant » would be refused, so it is not offered. */
-export function chairsFull(board: WaitingRoomDto, dentistId: string | null | undefined): boolean {
-  const twoChairs = board.dentists.find((dentist) => dentist.doctorId === dentistId)?.worksTwoChairs ?? false
-  return twoChairs && myChairs(board, dentistId).length >= 2
 }
 
 interface DoctorNextPanelProps {
@@ -64,8 +58,7 @@ export function DoctorNextPanel({ board, nowMs, reload, onNotHere }: DoctorNextP
   const switchId = useId()
   const queue = useMemo(() => myQueue(board, me), [board, me])
   const chairs = useMemo(() => myChairs(board, me), [board, me])
-  const twoChairs = board.dentists.find((dentist) => dentist.doctorId === me)?.worksTwoChairs ?? false
-  const full = twoChairs && chairs.length >= 2
+  const severalChairs = board.dentists.find((dentist) => dentist.doctorId === me)?.worksTwoChairs ?? false
   const next = queue[0] ?? null
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -96,7 +89,7 @@ export function DoctorNextPanel({ board, nowMs, reload, onNotHere }: DoctorNextP
     try {
       await waitingRoomApi.setTwoChairs(value)
       await reload()
-      toast.success(value ? "2 fauteuils : « Patient suivant » ne termine plus personne" : "1 fauteuil")
+      toast.success(value ? "Plusieurs fauteuils : « Patient suivant » ne termine plus personne" : "Un seul fauteuil")
     } catch (err) {
       showErrorToast(err, "Le réglage n'a pas pu être enregistré.")
     } finally {
@@ -116,17 +109,17 @@ export function DoctorNextPanel({ board, nowMs, reload, onNotHere }: DoctorNextP
               <Armchair className="size-5" aria-hidden="true" />
             </span>
             <span className="min-w-0 flex-1 text-xs font-semibold text-muted-foreground">
-              {twoChairs ? "Mes 2 fauteuils" : "Au fauteuil"}
+              {severalChairs ? "Mes fauteuils" : "Au fauteuil"}
             </span>
             <span className="flex items-center gap-2">
               <Switch
                 id={switchId}
-                checked={twoChairs}
+                checked={severalChairs}
                 disabled={busy !== null}
                 onCheckedChange={(value) => void setChairs(value)}
               />
               <Label htmlFor={switchId} className="text-xs font-medium">
-                2 fauteuils
+                Plusieurs fauteuils
               </Label>
             </span>
           </div>
@@ -156,7 +149,7 @@ export function DoctorNextPanel({ board, nowMs, reload, onNotHere }: DoctorNextP
                         Pas là
                       </Button>
                     )}
-                    {twoChairs && (
+                    {severalChairs && (
                       <Button
                         type="button"
                         size="sm"
@@ -181,7 +174,7 @@ export function DoctorNextPanel({ board, nowMs, reload, onNotHere }: DoctorNextP
           )}
         </div>
 
-        {next && !full ? (
+        {next ? (
           <Button
             type="button"
             className="h-auto min-h-16 w-full min-w-0 justify-between gap-3 whitespace-normal px-4 py-3 text-start"
@@ -203,12 +196,7 @@ export function DoctorNextPanel({ board, nowMs, reload, onNotHere }: DoctorNextP
               </span>
             </span>
           </Button>
-        ) : next && full ? (
-          <Button type="button" variant="outline" className="min-h-14 w-full gap-2 whitespace-normal text-base" disabled>
-            <Armchair className="size-5" aria-hidden="true" />
-            Les deux fauteuils sont occupés
-          </Button>
-        ) : chairs.length > 0 && !twoChairs ? (
+        ) : chairs.length > 0 && !severalChairs ? (
           <Button
             type="button"
             variant="outline"
@@ -272,7 +260,7 @@ export function DoctorNextPanel({ board, nowMs, reload, onNotHere }: DoctorNextP
                   minutes={minutesBetween(visit.arrivedAtUtc, nowMs)}
                   toneMinutes={waitToneMinutes(visit, nowMs)}
                 />
-                {index > 0 && !full && (
+                {index > 0 && (
                   <Button
                     type="button"
                     size="sm"

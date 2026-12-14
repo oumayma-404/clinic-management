@@ -86,8 +86,11 @@ columns + `Doctors.WorksTwoChairs`, no default — same reason as `IsWalkIn`).
 - **« Annuler » compares before it restores** (C9): every change carries `After`; a card that moved since refuses
   with `waiting-room-moved-since` (409). `WaitingRoomState.SameAs` compares to the millisecond and on the LANE, not
   the status — PostgreSQL keeps microseconds and the job may write « En cours » on a card nobody moved.
-- **« 2 fauteuils »** (owner, Q3) on `Doctor`: « Patient suivant » ends nobody, a third patient is refused
-  (`waiting-room-chairs-full`); set by the dentist on his panel (an admin may set anyone's).
+- **« Plusieurs fauteuils »** (owner, Q3) on `Doctor`: « Patient suivant » ends nobody and seating ends nobody;
+  set by the dentist on his panel (an admin may set anyone's). ⚠️ **No limit since 2026-12-14** (owner's call: some
+  cabinets seat up to 4 patients for one dentist) — the « third patient refused » rule (`waiting-room-chairs-full`)
+  and « Les deux fauteuils sont occupés » are gone. Switch off, the one-chair rule is unchanged. The column and
+  the wire keep their old names (`WorksTwoChairs`, `twoChairs`) — no migration.
 - **« Attente moyenne »** (owner, Q2) is the server's `AverageWaitMinutes`: arrival → called in, today's called-in.
 - **Extras** (owner: all): « Pas là » (E1 — the banner, the card menu, the dentist's chair, AND the staff-chat
   call-in notice, which is where the desk answers and which sits on top of the banner), « Passer en premier » (E2,

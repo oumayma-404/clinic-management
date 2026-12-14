@@ -360,7 +360,7 @@ public class AppointmentsController : ApiControllerBase
         public Guid DoctorId { get; set; }
     }
 
-    /// <summary>« 2 fauteuils » — set by the dentist for himself, or by an administrator for any dentist.</summary>
+    /// <summary>« Plusieurs fauteuils » — set by the dentist for himself, or by an administrator for any dentist.</summary>
     [HttpPut("waiting-room/chairs")]
     public async Task<ActionResult<WaitingRoomDentistDto>> SetDentistChairs([FromBody] SetDentistChairsCommand command)
     {

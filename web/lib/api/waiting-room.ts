@@ -58,7 +58,7 @@ export const waitingRoomApi = {
   setDentist: (appointmentId: string, doctorId: string) =>
     apiPost<WaitingRoomChangeDto>(`/appointments/${appointmentId}/waiting-room/dentist`, { doctorId }),
 
-  /** « 2 fauteuils » — for the caller's own chair, or (an administrator) any dentist's. */
+  /** « Plusieurs fauteuils » — for the caller's own chairs, or (an administrator) any dentist's. */
   setTwoChairs: (twoChairs: boolean, doctorId?: string | null) =>
     apiPut<WaitingRoomDentistDto>('/appointments/waiting-room/chairs', { doctorId: doctorId ?? null, twoChairs }),
 

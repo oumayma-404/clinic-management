@@ -2554,7 +2554,7 @@ export interface WaitingRoomDentistDto {
   name: string;
   /** On congé today: no « quel praticien ? » offers him (round 2, C10). */
   absentToday?: boolean;
-  /** « 2 fauteuils » (round 2, Q3): « Patient suivant » ends nobody. */
+  /** « Plusieurs fauteuils » (round 2, Q3): « Patient suivant » ends nobody, any number may be seated. */
   worksTwoChairs?: boolean;
 }
 
