@@ -35,9 +35,10 @@ public class Doctor : AggregateRoot<Guid>
     public bool IsActive { get; private set; } = true;
 
     /// <summary>
-    /// « 2 fauteuils » (`salle-attente` round 2, Q3): this dentist leaves a patient in one chair — the anaesthesia
-    /// working — and takes the next in the other. « Patient suivant » then ends nobody: each visit ends with
-    /// « Terminer », the fiche or a payment. False for everyone else, which is the ordinary one-chair practice.
+    /// « Plusieurs fauteuils » (`salle-attente` round 2, Q3; the name is historical — no limit since 2026-12-14): this
+    /// dentist leaves a patient in one chair — the anaesthesia working — and takes the next in another. « Patient
+    /// suivant » then ends nobody: each visit ends with « Terminer », the fiche or a payment. False for everyone else,
+    /// which is the ordinary one-chair practice.
     /// </summary>
     public bool WorksTwoChairs { get; private set; }
 
@@ -170,7 +171,7 @@ public class Doctor : AggregateRoot<Guid>
         UpdatedAt = DateTime.UtcNow;
     }
 
-    /// <summary>Turn « 2 fauteuils » on or off. Returns whether anything changed.</summary>
+    /// <summary>Turn « Plusieurs fauteuils » on or off. Returns whether anything changed.</summary>
     public bool SetWorksTwoChairs(bool twoChairs)
     {
         if (WorksTwoChairs == twoChairs)

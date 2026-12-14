@@ -19,9 +19,9 @@ namespace ClinicManagement.Application.Features.Appointments.Commands;
 /// named with « Appeler » — and, after the commit, rings reception with a <c>call-in</c> message in his secrétariat.
 /// With nobody waiting it only ends the chair (« Terminer la séance »).
 ///
-/// <para><b>« 2 fauteuils »</b> (round 2, Q3): for a dentist who works two chairs it ends <b>nobody</b> — patient A
-/// stays in chair 1 while the anaesthesia works, B goes into chair 2 — and a third is refused while both are taken.
-/// Each of those visits ends with « Terminer », the fiche or a payment.</para>
+/// <para><b>« Plusieurs fauteuils »</b> (round 2, Q3; no limit since 2026-12-14): it ends <b>nobody</b> — A stays in
+/// one chair while the anaesthesia works, B, C… go into the others. Each visit ends with « Terminer », the fiche or a
+/// payment.</para>
 ///
 /// <para><b>Two devices, or a double tap, call one patient.</b> The button sends the id it was showing
 /// (<see cref="ExpectedNextId"/>); a patient no longer waiting is refused by code and the screen refreshes, and the
@@ -157,7 +157,7 @@ public class CallNextPatientCommandHandler : IRequestHandler<CallNextPatientComm
             {
                 change.Before.Add(WaitingRoomDay.Snapshot(called));
                 touched.Add(called);
-                // The seat rule is the board's own: one chair ends whoever sits in it, « 2 fauteuils » ends nobody.
+                // The seat rule is the board's own: one chair ends whoever sits in it, « Plusieurs fauteuils » ends nobody.
                 var refused = await WaitingRoomSeating.SeatAsync(
                     day, called, dentist.Id, change, touched, _appointments, cancellationToken);
                 if (refused is { } refusal)

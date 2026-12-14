@@ -4,6 +4,7 @@ using ClinicManagement.Application.Common;
 using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
+using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
 
 namespace ClinicManagement.Application.Features.Appointments.Commands;
@@ -146,9 +147,10 @@ public class DisregardVisitsCommandHandler
             var userId = _clinicContext.GetUserId() ?? string.Empty;
             var nowUtc = DateTime.UtcNow;
             var result = new DisregardVisitsResultDto();
+            var restored = new List<Appointment>();
 
             // Only when RETIRING. Putting a row back is always allowed — the guard exists to stop a séance leaving
-            // the figures, never to strand one outside them.
+            // the figures, never to strand one outside them; a slot taken since is kept as a deliberate overlap below.
             var carriesWork = request.Disregard
                 ? await FindVisitsCarryingWorkAsync(clinicResult.Value, ids, cancellationToken)
                 : new HashSet<Guid>();
@@ -180,6 +182,13 @@ public class DisregardVisitsCommandHandler
                 else
                 {
                     appointment.RestoreToWorklist();
+
+                    // Back in EX_Appointments_NoDoubleBooking's predicate: a slot booked since would refuse the save.
+                    if (before && AppointmentScheduling.OccupiesSlot(appointment)
+                        && await TakesATakenSlotAsync(appointment, clinicResult.Value, restored, cancellationToken))
+                    {
+                        appointment.MarkBookedWithOverlap();
+                    }
                 }
 
                 if (appointment.IsDisregarded == before)
@@ -193,6 +202,10 @@ public class DisregardVisitsCommandHandler
 
                 await _appointmentRepository.UpdateAsync(appointment, cancellationToken);
                 result.Changed++;
+                if (!request.Disregard)
+                {
+                    restored.Add(appointment);
+                }
             }
 
             // One save for the whole selection: the rows are independent, but a half-applied bulk action leaves
@@ -211,6 +224,32 @@ public class DisregardVisitsCommandHandler
                 ex, "Failed to set the disregarded mark on {Count} appointment(s)", request.AppointmentIds.Count);
             return Result<DisregardVisitsResultDto>.Failure(ErrorMessages.Generic);
         }
+    }
+
+    /// <summary>
+    /// Whether a séance being put back now collides with a slot booked since — « Créer quand même »'s question, so it
+    /// is answered by <see cref="AppointmentScheduling.FindCollisionAsync"/>, plus the rows this same call restored:
+    /// they are not saved yet, so the read may still see them as set aside.
+    /// </summary>
+    private async Task<bool> TakesATakenSlotAsync(
+        Appointment appointment, Guid clinicId, IReadOnlyCollection<Appointment> restoredInThisCall,
+        CancellationToken cancellationToken)
+    {
+        var collision = await AppointmentScheduling.FindCollisionAsync(
+            _appointmentRepository, clinicId, appointment.DoctorId, appointment.AppointmentDateTime,
+            appointment.Duration, excludeAppointmentId: appointment.Id, cancellationToken);
+        if (collision is not null)
+        {
+            return true;
+        }
+
+        var start = AppointmentScheduling.NormalizeUtc(appointment.AppointmentDateTime);
+        return restoredInThisCall.Any(other =>
+            other.Id != appointment.Id
+            && AppointmentScheduling.OccupiesSlot(other)
+            && AppointmentScheduling.CompetesFor(appointment.DoctorId, other.DoctorId)
+            && AppointmentScheduling.Overlaps(
+                AppointmentScheduling.NormalizeUtc(other.AppointmentDateTime), other.Duration, start, appointment.Duration));
     }
 
     /// <summary>

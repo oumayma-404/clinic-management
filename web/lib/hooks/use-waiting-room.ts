@@ -22,7 +22,6 @@ const STALE_CODES = new Set([
   "waiting-room-already-called",
   "waiting-room-already-here",
   "waiting-room-moved-since",
-  "waiting-room-chairs-full",
   "waiting-room-not-in-chair",
   "waiting-room-not-waiting",
   "waiting-room-not-other-day",

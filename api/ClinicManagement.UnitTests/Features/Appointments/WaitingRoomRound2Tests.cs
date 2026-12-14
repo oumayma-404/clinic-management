@@ -19,7 +19,7 @@ namespace ClinicManagement.UnitTests.Features.Appointments;
 /// <summary>
 /// `salle-attente` round 2 (`features/salle-attente/round-2.md`) — the cases a real clinic day found: one live card
 /// per patient (C4), « Quel praticien ? » before seating an unassigned patient (C7), « Annuler » refused once the card
-/// moved (C9), « 2 fauteuils » (Q3), « Pas là » (E1), « Passer en premier » (E2), « Changer de praticien » (C10),
+/// moved (C9), « Plusieurs fauteuils » (Q3), « Pas là » (E1), « Passer en premier » (E2), « Changer de praticien » (C10),
 /// « Le recevoir aujourd'hui » (C6), the average wait (Q2) and the fiche that must not end a seated visit (C1).
 /// Fixtures are anchored on the real clock, like <see cref="WaitingRoomCommandsTests"/>, because the handlers read
 /// « today » from it.
@@ -132,10 +132,10 @@ public class WaitingRoomRound2Tests
             Appointments.Object, Doctors.Object, ClinicResolver.Object, Context.Object, Leaves.Object);
     }
 
-    private static Doctor Dentist(string name, bool twoChairs = false)
+    private static Doctor Dentist(string name, bool severalChairs = false)
     {
         var dentist = new Doctor(Guid.NewGuid(), ClinicId, name, "Dentiste", "General");
-        dentist.SetWorksTwoChairs(twoChairs);
+        dentist.SetWorksTwoChairs(severalChairs);
         return dentist;
     }
 
@@ -185,30 +185,32 @@ public class WaitingRoomRound2Tests
         Assert.Equal(WaitingRoomLane.InChair, otherUnassignedSeated.WaitingRoomLane);
     }
 
-    // ── Q3 — « 2 fauteuils » ─────────────────────────────────────────────────────────────────────────────────
+    // ── Q3 — « Plusieurs fauteuils » ────────────────────────────────────────────────────────────────────────────
 
+    // No limit since 2026-12-14: some cabinets keep four patients in chairs for one dentist.
     [Fact]
-    public async Task With_Two_Chairs_Seating_A_Second_Patient_Ends_Nobody_And_A_Third_Is_Refused()
+    public async Task With_Several_Chairs_Four_Patients_Are_Seated_And_Nobody_Is_Ended()
     {
-        var sami = Dentist("Sami", twoChairs: true);
+        var sami = Dentist("Sami", severalChairs: true);
         var harness = new Harness(sami);
         var first = harness.At(WaitingRoomLane.InChair, sami);
-        var second = harness.At(WaitingRoomLane.Waiting, sami);
-        var third = harness.At(WaitingRoomLane.Waiting, sami);
+        var others = new[]
+        {
+            harness.At(WaitingRoomLane.Waiting, sami),
+            harness.At(WaitingRoomLane.Waiting, sami),
+            harness.At(WaitingRoomLane.Waiting, sami),
+        };
 
-        Assert.True((await MoveAsync(harness, second, "InChair")).IsSuccess);
-        Assert.Equal(WaitingRoomLane.InChair, first.WaitingRoomLane);
-        Assert.Equal(WaitingRoomLane.InChair, second.WaitingRoomLane);
+        foreach (var visit in others)
+            Assert.True((await MoveAsync(harness, visit, "InChair")).IsSuccess);
 
-        var refused = await MoveAsync(harness, third, "InChair");
-        Assert.Equal(WaitingRoomRefusals.ChairsFullCode, refused.Code);
-        Assert.Equal(WaitingRoomLane.Waiting, third.WaitingRoomLane);
+        Assert.All(others.Prepend(first), visit => Assert.Equal(WaitingRoomLane.InChair, visit.WaitingRoomLane));
     }
 
     [Fact]
-    public async Task With_Two_Chairs_Patient_Suivant_Calls_The_Next_And_Ends_Nobody()
+    public async Task With_Several_Chairs_Patient_Suivant_Calls_The_Next_And_Ends_Nobody()
     {
-        var sami = Dentist("Sami", twoChairs: true);
+        var sami = Dentist("Sami", severalChairs: true);
         var harness = new Harness(sami);
         harness.SignedInAs(User.RoleDoctor, sami);
         var anaesthetised = harness.At(WaitingRoomLane.InChair, sami);
@@ -222,9 +224,9 @@ public class WaitingRoomRound2Tests
     }
 
     [Fact]
-    public async Task With_Two_Chairs_And_Nobody_Waiting_Patient_Suivant_Ends_Nobody()
+    public async Task With_Several_Chairs_And_Nobody_Waiting_Patient_Suivant_Ends_Nobody()
     {
-        var sami = Dentist("Sami", twoChairs: true);
+        var sami = Dentist("Sami", severalChairs: true);
         var harness = new Harness(sami);
         harness.SignedInAs(User.RoleDoctor, sami);
         var seated = harness.At(WaitingRoomLane.InChair, sami);

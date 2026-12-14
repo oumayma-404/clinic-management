@@ -45,7 +45,7 @@ public class WaitingRoomDentistDto
     /// <summary>On congé today: offered by no « quel praticien ? », and his cards say so (round 2, C10).</summary>
     public bool AbsentToday { get; set; }
 
-    /// <summary>« 2 fauteuils » (round 2, Q3): « Patient suivant » ends nobody, two patients may be seated.</summary>
+    /// <summary>« Plusieurs fauteuils » (round 2, Q3): « Patient suivant » ends nobody, any number may be seated.</summary>
     public bool WorksTwoChairs { get; set; }
 }
 
