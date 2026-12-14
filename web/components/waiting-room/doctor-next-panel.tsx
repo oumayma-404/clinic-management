@@ -108,7 +108,7 @@ export function DoctorNextPanel({ board, nowMs, reload, onNotHere }: DoctorNextP
             <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-success text-white">
               <Armchair className="size-5" aria-hidden="true" />
             </span>
-            <span className="min-w-0 flex-1 text-xs font-semibold text-muted-foreground">
+            <span className="min-w-0 grow basis-24 text-xs font-semibold text-muted-foreground">
               {severalChairs ? "Mes fauteuils" : "Au fauteuil"}
             </span>
             <span className="flex items-center gap-2">
@@ -131,8 +131,9 @@ export function DoctorNextPanel({ board, nowMs, reload, onNotHere }: DoctorNextP
                 const since = minutesBetween(visit.calledInAtUtc, nowMs)
                 return (
                   <li key={visit.appointmentId} className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="grid min-w-0 flex-1">
-                      <PatientNameLink patientId={visit.patientId} name={visit.patientName} className="text-base font-semibold" />
+                    {/* A basis, not flex-1: at 320 px the buttons wrap below the name instead of running over it. */}
+                    <span className="grid min-w-0 grow basis-28">
+                      <PatientNameLink patientId={visit.patientId} name={visit.patientName} className="min-w-0 text-base font-semibold" />
                       <span className="text-xs text-muted-foreground">depuis {formatWait(since)}</span>
                     </span>
                     {since < NOT_HERE_MINUTES && (
@@ -247,8 +248,8 @@ export function DoctorNextPanel({ board, nowMs, reload, onNotHere }: DoctorNextP
                 >
                   {index + 1}
                 </span>
-                <span className="grid min-w-0 flex-1">
-                  <PatientNameLink patientId={visit.patientId} name={visit.patientName} className="text-sm" />
+                <span className="grid min-w-0 grow basis-28">
+                  <PatientNameLink patientId={visit.patientId} name={visit.patientName} className="min-w-0 text-sm" />
                   <span className="text-xs text-muted-foreground">
                     {visit.urgentAtUtc ? "Urgent · " : ""}
                     {visit.isWalkIn ? "Sans RDV" : `RDV ${boardTime(visit.appointmentDateTime)}`}
