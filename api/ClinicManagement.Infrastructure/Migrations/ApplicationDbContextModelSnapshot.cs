@@ -1762,6 +1762,9 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<bool>("IsAdultTeeth")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Notes")
                         .IsRequired()
                         .HasColumnType("text");

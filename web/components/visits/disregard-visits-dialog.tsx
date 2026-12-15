@@ -36,7 +36,7 @@ import type { VisitToCloseDto } from "@/lib/api/types"
 
 interface DisregardVisitsDialogProps {
   /** The séances to set aside; `null` closes the dialog. One row, or every row on screen. */
-  visits: VisitToCloseDto[] | null
+  visits: Pick<VisitToCloseDto, "appointmentId" | "patientName" | "appointmentDateTime">[] | null
   onOpenChange: (open: boolean) => void
   onDone: () => void
 }

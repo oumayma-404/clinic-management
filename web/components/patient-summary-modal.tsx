@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { PatientDto, DentalRecordDto } from "@/lib/api/types"
+import { recordTitle } from "@/lib/dental-records/libre"
 import { formatDT, formatDate } from "@/lib/format"
 import type { BilledNoteFigures } from "@/lib/fiche-note-figures"
 import { User, Phone, Mail, Calendar, MapPin, CreditCard, FileText, ChevronDown, ChevronUp, ClipboardList, Cigarette } from "lucide-react"
@@ -357,7 +358,7 @@ export function PatientSummaryModal({
                     ariaLabel="Actes dentaires du patient"
                     items={dentalRecords}
                     getKey={(r) => r.id}
-                    title={(r) => r.procedureType}
+                    title={(r) => recordTitle(r)}
                     subtitle={(r) => formatDate(r.interventionDate)}
                     status={(r) =>
                       r.toothNumbers.length > 0 ? (

@@ -1372,6 +1372,9 @@ export interface UnfinishedActDto {
   nextAppointmentAt: string | null;
 }
 
+/** Fiche de soins or saisie libre (`DentalRecordKind` on the server — `SaisieLibreTests` holds the pair). */
+export type DentalRecordKind = "Fiche" | "Libre";
+
 export interface DentalRecordDto {
   /**
    * Optimistic-concurrency token (PostgreSQL `xmin`). Send it back on the matching update so the save is
@@ -1389,6 +1392,8 @@ export interface DentalRecordDto {
   interventionDate: string;
   /** Derived summary string over the acts (read-only). */
   procedureType: string;
+  /** A libre has no act: its total is what was collected, and it prints as « Soins dentaires ». */
+  kind: DentalRecordKind;
   /** Derived sum of act costs (read-only). */
   cost: number;
   amountPaid: number;
