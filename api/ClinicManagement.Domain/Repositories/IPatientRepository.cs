@@ -126,6 +126,14 @@ public interface IPatientRepository
         Guid clinicId,
         IReadOnlyCollection<Guid> ids,
         CancellationToken cancellationToken = default);
+    /// <summary>
+    /// The ids of this clinic's patients a free-text term finds — the patients page's rule (name either order, any phone,
+    /// N°). Archived patients included: a list row of theirs must still be findable.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetIdsMatchingSearchAsync(
+        Guid clinicId,
+        string searchTerm,
+        CancellationToken cancellationToken = default);
     Task<Patient?> GetByIdWithAppointmentsAsync(Guid id, CancellationToken cancellationToken = default);
     Task<IEnumerable<Patient>> GetAllAsync(CancellationToken cancellationToken = default);
 

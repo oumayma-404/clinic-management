@@ -163,9 +163,14 @@ public class GetPatientsToRecallQueryHandler : IRequestHandler<GetPatientsToReca
             // applied here. Which patients are actually due, and in what order, is therefore not known until this
             // point, so there is no query to put a LIMIT on. The SQL read is already bounded by the candidate
             // predicate, not by the clinic's whole patient list.
-            var filtered = string.IsNullOrWhiteSpace(request.SearchTerm)
+            // The patient half is the patients page's own rule (name either order, any phone, N°).
+            var patientIds = string.IsNullOrWhiteSpace(request.SearchTerm)
+                ? null
+                : await _patientRepository.GetIdsMatchingSearchAsync(clinicId, request.SearchTerm, cancellationToken);
+            var filtered = patientIds is null
                 ? sorted
-                : sorted.Where(r => SearchTerm.Matches(request.SearchTerm, r.PatientName, r.PhoneNumber)).ToList();
+                : sorted.Where(r => SearchTerm.Matches(request.SearchTerm, r.PatientName, r.PhoneNumber)
+                                    || patientIds.Contains(r.PatientId)).ToList();
 
             return Result<PagedResult<RecallDto>>.Success(
                 PagedResult<RecallDto>.FromSource(filtered, PageRequest.From(request.Page, request.PageSize)));

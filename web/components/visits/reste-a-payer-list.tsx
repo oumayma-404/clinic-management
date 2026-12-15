@@ -24,6 +24,7 @@ import { getErrorMessage } from "@/lib/errors"
 import { RealtimeResource } from "@/lib/realtime/clinic-hub"
 import { useClinicRealtime } from "@/lib/realtime/use-clinic-realtime"
 import { cn } from "@/lib/utils"
+import { PATIENT_SEARCH_PLACEHOLDER } from "@/lib/patient-search"
 
 type List = "due" | "running"
 type Sort = "age" | "amount"
@@ -150,7 +151,7 @@ export function ResteAPayerList({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher un patient…"
+            placeholder={PATIENT_SEARCH_PLACEHOLDER}
             className="ps-9"
           />
         </div>

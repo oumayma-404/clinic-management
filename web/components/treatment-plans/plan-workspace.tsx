@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation"
 import { patientOutstandingHref } from "@/components/patient/patient-outstanding-strip"
 import { paymentMethodLabel } from "@/components/factures/invoice-labels"
 import { cn } from "@/lib/utils"
+import { isPatientSearchable, PATIENT_SEARCH_PLACEHOLDER, patientResultDetail } from "@/lib/patient-search"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -434,7 +435,7 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
   useEffect(() => {
     if (!reassignOpen) return
     const term = patientQuery.trim()
-    if (term.length < 2) {
+    if (!isPatientSearchable(term)) {
       setPatientResults(null)
       return
     }
@@ -3547,7 +3548,7 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
                   setPatientQuery(e.target.value)
                   setPatientDraft(null)
                 }}
-                placeholder="Nom ou prénom…"
+                placeholder={PATIENT_SEARCH_PLACEHOLDER}
                 disabled={busy}
                 autoComplete="off"
               />
@@ -3556,7 +3557,7 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
               </p>
             </div>
 
-            {patientQuery.trim().length >= 2 && (
+            {isPatientSearchable(patientQuery) && (
               <div className="max-h-56 space-y-1 overflow-y-auto rounded-md border p-1">
                 {patientResults === null ? (
                   <p className="p-2 text-xs text-muted-foreground">Recherche…</p>
@@ -3577,6 +3578,11 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
                     >
                       <span className="min-w-0 [overflow-wrap:anywhere]">
                         {candidate.firstName} {candidate.lastName}
+                        {patientResultDetail(candidate) && (
+                          <span className="block text-xs tabular-nums text-muted-foreground">
+                            {patientResultDetail(candidate)}
+                          </span>
+                        )}
                       </span>
                       {candidate.id === plan.patientId && (
                         <span className="shrink-0 text-2xs text-muted-foreground">patient actuel</span>

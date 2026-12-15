@@ -62,6 +62,7 @@ import {
 } from "./plan-next-action"
 import { PatientNameLink } from "@/components/patient-name-link"
 import { replaceUrl } from "@/lib/history"
+import { listSearchPlaceholder } from "@/lib/patient-search"
 
 /**
  * What « Reste à payer » may honestly say about one devis, in both trees.
@@ -589,7 +590,7 @@ export function TreatmentPlansTable({
                 id="plans-search"
                 value={ownSearch}
                 onChange={(e) => setOwnSearch(e.target.value)}
-                placeholder="Rechercher un devis (numéro, titre, patient)…"
+                placeholder={listSearchPlaceholder("N° de devis", "titre")}
                 className="min-w-[200px] flex-1 sm:max-w-sm"
               />
             </>
