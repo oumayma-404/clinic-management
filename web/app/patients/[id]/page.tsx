@@ -93,7 +93,10 @@ import { PatientHealthCard } from "@/components/patient/patient-health-card"
 import { PatientTabSection } from "@/components/patient/patient-tab-section"
 import { dentitionLabel } from "@/lib/dentition"
 import { splitHealthList } from "@/lib/health-list"
-import { PatientUndocumentedVisits } from "@/components/patient/patient-undocumented-visits"
+import { PatientHistory } from "@/components/patient/patient-history"
+import { recordTitle } from "@/lib/dental-records/libre"
+import { SaisieLibreSheet } from "@/components/record/saisie-libre-sheet"
+import { afterDialogGuardReleased } from "@/lib/hooks/use-dirty-guard"
 import { isActiveSmoker, tobaccoSummary } from "@/lib/tobacco"
 import { cn } from "@/lib/utils"
 import { activateOnKey, FOCUS_CLASSES } from "@/lib/a11y"
@@ -778,6 +781,10 @@ export default function PatientDetailsPage() {
   // Appointment carried by the post-visit "record the visit" deep-link, threaded into the record modal so
   // saving the dental record closes that appointment's post-visit prompt (findings #4 + #10).
   const [reviewAppointmentId, setReviewAppointmentId] = useState<string | null>(null)
+  // « Saisie libre »: the sheet, the entry being edited (null = new), and the visit a new one is opened for.
+  const [libreOpen, setLibreOpen] = useState(false)
+  const [editingLibre, setEditingLibre] = useState<DentalRecordDto | null>(null)
+  const [libreAppointmentId, setLibreAppointmentId] = useState<string | null>(null)
   const [expandedNotes, setExpandedNotes] = useState<Set<string>>(new Set())
   /**
    * Open a saved medical document. The « honoraires » type is retired (the PDF endpoint now rejects it), so
@@ -866,11 +873,52 @@ export default function PatientDetailsPage() {
    */
   const openVisitRecord = (appointmentId: string) => {
     const existing = ficheForVisit(appointmentId)
-    setEditingRecord(existing)
-    // Cleared on the edit branch: `recordAppointment` and the modal's `appointmentId` prop both key on it, and
-    // an edit must never be re-proposed from the booking.
-    setReviewAppointmentId(existing ? null : appointmentId)
+    if (existing) {
+      openRecord(existing)
+      return
+    }
+    setEditingRecord(null)
+    setReviewAppointmentId(appointmentId)
     setRecordModalOpen(true)
+  }
+
+  /**
+   * Opens a saved record on its OWN editor: a saisie libre on its sheet, a fiche on the fiche modal.
+   *
+   * ⚠️ The one door. A libre opened in the fiche modal would be completed into a fiche by its next save, so every
+   * « open this record » goes through here (`check:responsive` N62).
+   */
+  const openRecord = (record: DentalRecordDto, options?: { focusNotes?: boolean }) => {
+    if (record.kind === "Libre") {
+      setEditingLibre(record)
+      setLibreAppointmentId(null)
+      setLibreOpen(true)
+      return
+    }
+    setEditingRecord(record)
+    setReviewAppointmentId(null)
+    setRecordFocusNotes(options?.focusNotes ?? false)
+    setRecordModalOpen(true)
+  }
+
+  /** « Compléter en fiche » — the fiche modal on a saisie libre, which its save turns into a fiche. */
+  const completeLibreAsFiche = (record: DentalRecordDto) => {
+    setEditingRecord(record)
+    setReviewAppointmentId(null)
+    setRecordFocusNotes(false)
+    setRecordModalOpen(true)
+  }
+
+  /** A new saisie libre, for a visit or for none — or the record that visit already has. */
+  const openNewLibre = (appointmentId: string | null) => {
+    const existing = appointmentId ? ficheForVisit(appointmentId) : null
+    if (existing) {
+      openRecord(existing)
+      return
+    }
+    setEditingLibre(null)
+    setLibreAppointmentId(appointmentId)
+    setLibreOpen(true)
   }
 
   /** One expansion set behind both the dossiers table and its card list — expanding on a phone must stick. */
@@ -1438,9 +1486,42 @@ export default function PatientDetailsPage() {
     if (!recordModalOpen || editingRecord || !reviewAppointmentId) return
     const existing = dentalRecords.find((r) => r.appointmentId === reviewAppointmentId)
     if (!existing) return
-    setEditingRecord(existing)
     setReviewAppointmentId(null)
+    if (existing.kind === "Libre") {
+      // Its own editor — once the fiche modal's history entry is gone, or that step would close the sheet.
+      setRecordModalOpen(false)
+      afterDialogGuardReleased(() => openRecord(existing))
+      return
+    }
+    openRecord(existing)
   }, [recordModalOpen, editingRecord, reviewAppointmentId, dentalRecords])
+
+  /*
+   * `?addLibre=1&appointmentId=…` — « Saisie libre » on a row of « À clôturer » (`libreHref`). Same two steps as
+   * `?addRecord`: open now, then hand over to the visit's existing record once the records have landed.
+   */
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search)
+    if (query.get("addLibre") === "1") {
+      setEditingLibre(null)
+      setLibreAppointmentId(query.get("appointmentId"))
+      setLibreOpen(true)
+      replaceUrl(`/patients/${patientId}`)
+    }
+  }, [patientId])
+
+  useEffect(() => {
+    if (!libreOpen || editingLibre || !libreAppointmentId) return
+    const existing = dentalRecords.find((r) => r.appointmentId === libreAppointmentId)
+    if (!existing) return
+    setLibreAppointmentId(null)
+    if (existing.kind === "Libre") {
+      openRecord(existing)
+      return
+    }
+    setLibreOpen(false)
+    afterDialogGuardReleased(() => openRecord(existing))
+  }, [libreOpen, editingLibre, libreAppointmentId, dentalRecords])
 
   // Deep-link from « Corriger cette note » on /factures (?editRecord=<ficheId>): open that fiche's editor, which
   // is the only door where the correction is expressible — the price is changed on the acts, and the note follows.
@@ -1498,8 +1579,7 @@ export default function PatientDetailsPage() {
       toast.error("Cette fiche de soins est introuvable : elle a peut-être été supprimée.")
       return
     }
-    setEditingRecord(record)
-    setRecordModalOpen(true)
+    openRecord(record)
   }, [pendingEditRecordId, detailsLoading, dentalRecords])
 
   /*
@@ -2370,20 +2450,23 @@ procedureTypeId: it.procedureTypeId ?? null,
           onEdit={() => { setEditSection("medical"); setEditDialogOpen(true) }}
         />
 
-        {/* Past visits with no fiche yet. Renders nothing when there are none, so it costs no space in the
-            steady state — and when it does appear it is the most actionable thing on the page, which is why it
-            sits above the notes rather than below them. */}
-        <PatientUndocumentedVisits
+        {/* « Historique »: every séance newest first, and in amber the past visits nothing is recorded for — each
+            with both ways to record it. Directly under the identity because it is where a séance is added. */}
+        <PatientHistory
           appointments={appointments}
           records={dentalRecords}
-          onRecord={(appointmentId) => {
-            // Exactly the state the `?addRecord=1&appointmentId=…` deep-link sets: thread the visit so the
-            // editor proposes its booked acts and saving closes that visit's post-visit prompt. `editingRecord`
-            // must be cleared first — a stale edit target forces `recordAppointment` to null.
+          noteFigures={noteFiguresByRecordId}
+          recordsFailed={sectionFailed("dentalRecords")}
+          onRetry={retrySections}
+          onAddFiche={() => {
             setEditingRecord(null)
-            setReviewAppointmentId(appointmentId)
+            setReviewAppointmentId(null)
             setRecordModalOpen(true)
           }}
+          onAddLibre={() => openNewLibre(null)}
+          onFicheForVisit={openVisitRecord}
+          onLibreForVisit={openNewLibre}
+          onOpenRecord={(record) => openRecord(record)}
         />
 
         {/* Notes own this row now — alerts on the left, ordinary notes on the right. Files moved to a button in
@@ -2398,9 +2481,7 @@ procedureTypeId: it.procedureTypeId ?? null,
           onEditRecord={(recordId) => {
             const record = dentalRecords.find((r) => r.id === recordId)
             if (!record) return
-            setEditingRecord(record)
-            setRecordFocusNotes(true)
-            setRecordModalOpen(true)
+            openRecord(record, { focusNotes: true })
           }}
         />
 
@@ -2665,7 +2746,7 @@ procedureTypeId: it.procedureTypeId ?? null,
                       ariaLabel="Fiches de soins"
                       items={recordsPage.items}
                       getKey={(record) => record.id}
-                      title={(record) => record.procedureType}
+                      title={(record) => recordTitle(record)}
                       subtitle={(record) => formatDate(record.interventionDate)}
                       fields={(record) => {
                         const invoiced = invoicedDentalRecordIds.has(record.id)
@@ -2804,13 +2885,8 @@ procedureTypeId: it.procedureTypeId ?? null,
                                 Ouvrir la demande d&apos;examens
                               </DropdownMenuItem>
                             )}
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                setEditingRecord(record)
-                                setRecordModalOpen(true)
-                              }}
-                            >
-                              Modifier la fiche
+                            <DropdownMenuItem onSelect={() => openRecord(record)}>
+                              {record.kind === "Libre" ? "Modifier la saisie libre" : "Modifier la fiche"}
                             </DropdownMenuItem>
                             {canDeleteClinicalRecords && (
                               <DropdownMenuItem
@@ -2930,12 +3006,9 @@ procedureTypeId: it.procedureTypeId ?? null,
                                   variant="ghost"
                                   size="sm"
                                   className="h-8 w-8 p-0 coarse:size-11"
-                                  onClick={() => {
-                                    setEditingRecord(record)
-                                    setRecordModalOpen(true)
-                                  }}
-                                  title="Modifier la fiche"
-                                  aria-label={`Modifier la fiche du ${formatDate(record.interventionDate)}`}
+                                  onClick={() => openRecord(record)}
+                                  title={record.kind === "Libre" ? "Modifier la saisie libre" : "Modifier la fiche"}
+                                  aria-label={`${record.kind === "Libre" ? "Modifier la saisie libre" : "Modifier la fiche"} du ${formatDate(record.interventionDate)}`}
                                 >
                                   <Pencil className="h-4 w-4" />
                                 </Button>
@@ -4094,6 +4167,28 @@ procedureTypeId: it.procedureTypeId ?? null,
         onSuccess={handleEditSuccess}
       />
 
+      <SaisieLibreSheet
+        open={libreOpen}
+        onOpenChange={(open) => {
+          setLibreOpen(open)
+          if (!open) {
+            setEditingLibre(null)
+            setLibreAppointmentId(null)
+          }
+        }}
+        patientId={patient.id}
+        patientName={patientName}
+        record={editingLibre}
+        appointmentId={editingLibre ? null : libreAppointmentId}
+        appointments={appointments}
+        records={dentalRecords}
+        treatmentPlans={treatmentPlans}
+        billedNote={editingLibre ? noteFiguresByRecordId.get(editingLibre.id) : undefined}
+        onSuccess={handleEditSuccess}
+        onCompleteAsFiche={completeLibreAsFiche}
+        onDelete={canDeleteClinicalRecords ? (record) => setRecordToDelete(record) : undefined}
+      />
+
       {/* Create a plan pre-filled from charted diagnoses ("Créer un plan depuis l'odontogramme"). */}
       <TreatmentPlanFormModal
         open={seededPlanOpen}
@@ -4154,12 +4249,14 @@ procedureTypeId: it.procedureTypeId ?? null,
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Supprimer cette fiche de soins ?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {recordToDelete?.kind === "Libre" ? "Supprimer cette saisie libre ?" : "Supprimer cette fiche de soins ?"}
+            </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2">
                 <p>
                   {recordToDelete
-                    ? `Fiche du ${formatDate(recordToDelete.interventionDate)} — ${recordToDelete.procedureType}. Cette action est irréversible.`
+                    ? `${recordToDelete.kind === "Libre" ? "Saisie libre" : "Fiche"} du ${formatDate(recordToDelete.interventionDate)}${recordToDelete.kind === "Libre" ? "" : ` — ${recordToDelete.procedureType}`}. Cette action est irréversible.`
                     : "Cette action est irréversible."}
                 </p>
                 {/*
@@ -4342,8 +4439,7 @@ procedureTypeId: it.procedureTypeId ?? null,
             toast.error("La fiche de cette séance n'est pas dans la liste affichée.")
             return
           }
-          setEditingRecord(owner)
-          setRecordModalOpen(true)
+          openRecord(owner)
         }}
         onEditInEditor={(doc) => {
           setPreviewTarget(null)

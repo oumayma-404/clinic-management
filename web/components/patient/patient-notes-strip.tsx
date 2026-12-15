@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { LoadFailureNotice } from "@/components/ui/load-failure"
 import { cn } from "@/lib/utils"
+import { recordTitle } from "@/lib/dental-records/libre"
 import { formatDate } from "@/lib/format"
 import type { PatientDto, DentalRecordDto } from "@/lib/api/types"
 
@@ -68,8 +69,9 @@ interface SessionNote {
   key: string
   recordId: string
   date: string
-  /** The séance's derived act summary — « Traitement de canal (dévitalisation) ». */
+  /** The séance's derived act summary — « Traitement de canal (dévitalisation) », or « Saisie libre ». */
   procedure: string
+  libre: boolean
   text: string
 }
 
@@ -84,7 +86,8 @@ function sessionNotesOf(records: DentalRecordDto[], kind: "importantNotes" | "no
         key: `${record.id}-${i}`,
         recordId: record.id,
         date: formatDate(record.interventionDate),
-        procedure: record.procedureType,
+        procedure: recordTitle(record),
+        libre: record.kind === "Libre",
         text,
       })),
     )
@@ -259,7 +262,7 @@ export function PatientNotesStrip({
           variant="ghost"
           size="icon"
           onClick={() => onEditRecord(item.recordId)}
-          aria-label={`Modifier la note de la fiche du ${item.date}`}
+          aria-label={`Modifier la note de ${item.libre ? "la saisie libre" : "la fiche"} du ${item.date}`}
           className={cn(
             "size-6 shrink-0 coarse:size-11",
             alert

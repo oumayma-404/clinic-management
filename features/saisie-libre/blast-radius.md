@@ -16,5 +16,6 @@ Written before the first edit (`regression-safety.md` § 1). Greps run on `origi
 | 10 | `patient-undocumented-visits.tsx` → `patient-history.tsx` | band | patient page only (+ a comment in `patient-outstanding-strip.tsx`) | must change the comment; eye pass 320–1440 + 730 tall |
 | 11 | `visit-closure-list.tsx` RowActions fiche step | button row | « À clôturer » | must re-test fiche path unchanged |
 | 12 | `example-fiche-host.tsx` mounts `<PatientRecordModal>` with no record | guide demo | — | unaffected — no record, nothing to route |
+| 13 | `DentalRecordDto.procedureType` on a libre (« Soins dentaires ») | display of a record | `patient-notes-strip` (dated note line), `patient-summary-modal` (fiches list title), `bill-dental-record-dialog` | must re-test — found while writing the QA plan, missed by the first pass |
 
 § 2 shapes hit: 1 (replace-whole-list setter) · 2 (tri-state DTO) · 8 (migration).

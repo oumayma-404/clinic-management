@@ -3,7 +3,7 @@
 import { Fragment, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { CalendarClock, Check, ClipboardCheck, EyeOff, FileText, MoreHorizontal, Receipt, Undo2, UserCheck, UserX } from "lucide-react"
+import { CalendarClock, Check, ClipboardCheck, EyeOff, FileText, MoreHorizontal, NotebookPen, Receipt, Undo2, UserCheck, UserX } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -30,7 +30,7 @@ import { useSeanceCollection } from "./use-seance-collection"
 import { visitClosureDayGroups, type VisitClosureDayGroup } from "./visit-closure-days"
 import { PatientNameLink } from "@/components/patient-name-link"
 import { visitActsLine } from "@/components/appointment-labels"
-import { ficheHref } from "@/lib/visits/fiche-door"
+import { ficheHref, libreHref } from "@/lib/visits/fiche-door"
 
 /**
  * « À clôturer » — the séances still owing a presence, a fiche or a money document.
@@ -161,6 +161,12 @@ export function VisitClosureList({
   const openFiche = (visit: VisitToCloseDto) => {
     if (!visit.patientId) return
     router.push(ficheHref(visit.patientId, visit.appointmentId))
+  }
+
+  /** « Saisie libre » — the short form on the patient page: a note, a date, an amount; it closes the séance too. */
+  const openLibre = (visit: VisitToCloseDto) => {
+    if (!visit.patientId) return
+    router.push(libreHref(visit.patientId, visit.appointmentId))
   }
 
   /**
@@ -329,6 +335,7 @@ export function VisitClosureList({
                               onLate={answerLate}
                               onPostpone={setPostponing}
                               onFiche={openFiche}
+                              onLibre={openLibre}
                               onBilling={openBilling}
                               onBillDraft={billDraft}
                               onNothingToBill={setNothingToBillFor}
@@ -385,6 +392,7 @@ export function VisitClosureList({
                           onLate={answerLate}
                           onPostpone={setPostponing}
                           onFiche={openFiche}
+                          onLibre={openLibre}
                           onBilling={openBilling}
                           onBillDraft={billDraft}
                           onNothingToBill={setNothingToBillFor}
@@ -666,6 +674,7 @@ function RowActions({
   onLate,
   onPostpone,
   onFiche,
+  onLibre,
   onBilling,
   onBillDraft,
   onNothingToBill,
@@ -679,6 +688,7 @@ function RowActions({
   onLate: (visit: VisitToCloseDto, minutes: number) => void | Promise<void>
   onPostpone: (visit: VisitToCloseDto) => void
   onFiche: (visit: VisitToCloseDto) => void
+  onLibre: (visit: VisitToCloseDto) => void
   onBilling: (visit: VisitToCloseDto) => void | Promise<void>
   onBillDraft: (visit: VisitToCloseDto) => void | Promise<void>
   onNothingToBill: (visit: VisitToCloseDto) => void
@@ -781,6 +791,18 @@ function RowActions({
           <FileText aria-hidden="true" className="me-1.5 size-4" />
           Remplir la fiche de soins
         </Button>
+        {visit.patientId && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => onLibre(visit)}
+            aria-label={`Saisie libre pour la séance de ${visit.patientName}`}
+          >
+            <NotebookPen aria-hidden="true" className="me-1.5 size-4" />
+            Saisie libre
+          </Button>
+        )}
         {setAside}
       </>
     )
