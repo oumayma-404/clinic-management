@@ -121,7 +121,7 @@ public class DoctorLeaveBookingGuardTests
             _appointments.Object, patients.Object, _doctors.Object, _leaves.Object, _clinics.Object,
             new Mock<IProcedureTypeRepository>().Object, new Mock<ITreatmentPlanRepository>().Object, users.Object,
             context.Object, _uow.Object, new Mock<INotificationGenerator>().Object, new Mock<IReminderScheduler>().Object,
-            new Mock<IAppointmentGoogleSyncDispatcher>().Object, NullLogger<CreateAppointmentCommandHandler>.Instance);
+            new Mock<IAppointmentGoogleSyncDispatcher>().Object, NoLabOrders.Repository(), NullLogger<CreateAppointmentCommandHandler>.Instance);
     }
 
     private static CreateAppointmentCommand Booking(Guid doctorId, bool allowOutsideWorkingHours = false) => new()
@@ -155,7 +155,7 @@ public class DoctorLeaveBookingGuardTests
             _appointments.Object, new Mock<IProcedureTypeRepository>().Object, _doctors.Object, _leaves.Object,
             _clinics.Object, new Mock<ITreatmentPlanRepository>().Object, resolver.Object, new Mock<IClinicContext>().Object,
             _uow.Object, new Mock<IAppointmentGoogleSyncDispatcher>().Object, new Mock<INotificationGenerator>().Object,
-            new Mock<IReminderScheduler>().Object, NullLogger<UpdateAppointmentCommandHandler>.Instance);
+            new Mock<IReminderScheduler>().Object, NoLabOrders.Repository(), NullLogger<UpdateAppointmentCommandHandler>.Instance);
     }
 
     private Appointment Booked(DateTime at)

@@ -39,19 +39,22 @@ public class GetAppointmentsQueryHandler : IRequestHandler<GetAppointmentsQuery,
     private readonly IUserRepository _userRepository;
     private readonly IDoctorRepository _doctorRepository;
     private readonly IClinicContext _clinicContext;
+    private readonly ILabWorkOrderRepository _labWorkOrderRepository;
 
     public GetAppointmentsQueryHandler(
         IAppointmentRepository appointmentRepository,
         IInvoiceRepository invoiceRepository,
         IUserRepository userRepository,
         IDoctorRepository doctorRepository,
-        IClinicContext clinicContext)
+        IClinicContext clinicContext,
+        ILabWorkOrderRepository labWorkOrderRepository)
     {
         _appointmentRepository = appointmentRepository;
         _invoiceRepository = invoiceRepository;
         _userRepository = userRepository;
         _doctorRepository = doctorRepository;
         _clinicContext = clinicContext;
+        _labWorkOrderRepository = labWorkOrderRepository;
     }
 
     public async Task<Result<IEnumerable<AppointmentDto>>> Handle(GetAppointmentsQuery request, CancellationToken cancellationToken)
@@ -105,6 +108,8 @@ public class GetAppointmentsQueryHandler : IRequestHandler<GetAppointmentsQuery,
             var appointmentList = appointments.Where(a => !a.IsDisregarded).ToList();
             var invoiceLinks = await AppointmentInvoiceLinks.ResolveAsync(
                 _invoiceRepository, clinicId, appointmentList.Select(a => a.Id).ToList(), cancellationToken);
+            var labOrders = await AppointmentLabOrderLinks.ResolveAsync(
+                _labWorkOrderRepository, clinicId, appointmentList.Select(a => a.Id).ToList(), cancellationToken);
 
             // The practitioner's name comes from `DoctorId`; `DoctorName` is an unpopulated snapshot kept only
             // as a fallback for rows that carry one — see `AppointmentDoctorNames`.
@@ -133,6 +138,7 @@ public class GetAppointmentsQueryHandler : IRequestHandler<GetAppointmentsQuery,
                 InvoiceNumber = invoiceLinks.GetValueOrDefault(a.Id)?.Number,
                 LateArrivalMinutes = a.LateArrivalMinutes,
                 WaitingRoom = a.ToWaitingRoomDto(),
+                LabOrders = labOrders.For(a.Id),
                 CreatedAt = a.CreatedAt,
                 Version = a.Version,
                 IsSyncedToGoogle = a.GoogleCalendarEventId != null

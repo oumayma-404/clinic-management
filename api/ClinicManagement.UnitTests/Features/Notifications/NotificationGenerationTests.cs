@@ -371,7 +371,7 @@ public class NotificationGenerationTests
             new Mock<ITreatmentPlanRepository>().Object, clinicResolver.Object,
             context.Object, uow.Object, new Mock<IAppointmentGoogleSyncDispatcher>().Object, gen.Object,
             new Mock<IReminderScheduler>().Object,
-            NullLogger<UpdateAppointmentCommandHandler>.Instance);
+            NoLabOrders.Repository(), NullLogger<UpdateAppointmentCommandHandler>.Instance);
         return (handler, gen);
     }
 
@@ -641,7 +641,7 @@ public class NotificationGenerationTests
             new Mock<IClinicRepository>().Object, procedures.Object,
             new Mock<ITreatmentPlanRepository>().Object, users.Object,
             context.Object, uow.Object, gen.Object,
-            new Mock<IReminderScheduler>().Object, new Mock<IAppointmentGoogleSyncDispatcher>().Object, NullLogger<CreateAppointmentCommandHandler>.Instance);
+            new Mock<IReminderScheduler>().Object, new Mock<IAppointmentGoogleSyncDispatcher>().Object, NoLabOrders.Repository(), NullLogger<CreateAppointmentCommandHandler>.Instance);
         return (handler, gen);
     }
 

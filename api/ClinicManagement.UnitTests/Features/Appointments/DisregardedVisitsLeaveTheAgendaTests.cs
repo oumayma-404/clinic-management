@@ -61,6 +61,6 @@ public class DisregardedVisitsLeaveTheAgendaTests
             .ReturnsAsync(Array.Empty<Doctor>());
 
         return new GetAppointmentsQueryHandler(
-            repo.Object, invoices.Object, users.Object, doctors.Object, context.Object);
+            repo.Object, invoices.Object, users.Object, doctors.Object, context.Object, NoLabOrders.Repository());
     }
 }

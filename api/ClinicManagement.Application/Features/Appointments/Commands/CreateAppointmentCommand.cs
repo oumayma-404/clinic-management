@@ -56,6 +56,13 @@ public class CreateAppointmentCommand : IRequest<Result<AppointmentDto>>
     /// act carries its own link on <see cref="Procedures"/>.
     /// </summary>
     public Guid? TreatmentPlanItemId { get; set; }
+
+    /// <summary>
+    /// The bons de prothèse this visit is the « RDV de pose » of (<c>lab-order-fitting-booking</c>) — pointed at
+    /// it in the <b>same</b> save, so a refused booking links nothing and a « créer quand même » retry links once.
+    /// Create-only and additive: every other caller omits it.
+    /// </summary>
+    public List<Guid>? LabWorkOrderIds { get; set; }
 }
 
 public class CreateAppointmentCommandHandler : IRequestHandler<CreateAppointmentCommand, Result<AppointmentDto>>
@@ -73,6 +80,7 @@ public class CreateAppointmentCommandHandler : IRequestHandler<CreateAppointment
     private readonly INotificationGenerator _notificationGenerator;
     private readonly IReminderScheduler _reminderScheduler;
     private readonly IAppointmentGoogleSyncDispatcher _googleSyncDispatcher;
+    private readonly ILabWorkOrderRepository _labWorkOrderRepository;
     private readonly ILogger<CreateAppointmentCommandHandler> _logger;
 
     public CreateAppointmentCommandHandler(
@@ -89,6 +97,7 @@ public class CreateAppointmentCommandHandler : IRequestHandler<CreateAppointment
         INotificationGenerator notificationGenerator,
         IReminderScheduler reminderScheduler,
         IAppointmentGoogleSyncDispatcher googleSyncDispatcher,
+        ILabWorkOrderRepository labWorkOrderRepository,
         ILogger<CreateAppointmentCommandHandler> logger)
     {
         _appointmentRepository = appointmentRepository;
@@ -104,6 +113,7 @@ public class CreateAppointmentCommandHandler : IRequestHandler<CreateAppointment
         _notificationGenerator = notificationGenerator;
         _reminderScheduler = reminderScheduler;
         _googleSyncDispatcher = googleSyncDispatcher;
+        _labWorkOrderRepository = labWorkOrderRepository;
         _logger = logger;
     }
 
@@ -196,6 +206,16 @@ public class CreateAppointmentCommandHandler : IRequestHandler<CreateAppointment
             }
 
             var duration = TimeSpan.FromMinutes(request.DurationMinutes);
+            var appointmentId = Guid.NewGuid();
+
+            // The bons this visit fits — refused BEFORE the slot checks, so « Continuer quand même » is never
+            // offered for a booking the bon would then refuse (lab-order-fitting-booking).
+            var fittingOrders = await ResolveFittingOrdersAsync(
+                request, clinicId, appointmentId, duration, cancellationToken);
+            if (fittingOrders.IsFailure)
+            {
+                return Result<AppointmentDto>.FailureFrom(fittingOrders);
+            }
 
             // Double-booking guard. Now one shared helper (AC-P1.39) rather than the third of three drifted
             // copies, and its scan window no longer misses an appointment that started >24 h earlier (A-3).
@@ -231,7 +251,7 @@ public class CreateAppointmentCommandHandler : IRequestHandler<CreateAppointment
             }
 
             var appointment = new Appointment(
-                Guid.NewGuid(),
+                appointmentId,
                 clinicId,
                 request.PatientId,
                 doctorId,
@@ -262,6 +282,14 @@ public class CreateAppointmentCommandHandler : IRequestHandler<CreateAppointment
             }
 
             await _appointmentRepository.AddAsync(appointment, cancellationToken);
+
+            // Same transaction as the visit: a bon must never point at a booking that was not saved.
+            foreach (var order in fittingOrders.Value!)
+            {
+                order.ScheduleFitting(appointment.Id);
+                await _labWorkOrderRepository.UpdateAsync(order, cancellationToken);
+            }
+
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             // Real-time "appointments changed" is broadcast centrally by RealtimeBroadcastBehavior after
@@ -311,6 +339,7 @@ public class CreateAppointmentCommandHandler : IRequestHandler<CreateAppointment
                 TreatmentPlanItemId = appointment.TreatmentPlanItemId,
                 LateArrivalMinutes = appointment.LateArrivalMinutes,
                 WaitingRoom = appointment.ToWaitingRoomDto(),
+                LabOrders = AppointmentLabOrderLinks.ToDtos(fittingOrders.Value!),
                 CreatedAt = appointment.CreatedAt,
                 Version = appointment.Version,
                 IsSyncedToGoogle = appointment.GoogleCalendarEventId != null
@@ -328,6 +357,56 @@ public class CreateAppointmentCommandHandler : IRequestHandler<CreateAppointment
             _logger.LogError(ex, "Unhandled failure creating appointment");
             return Result<AppointmentDto>.Failure("Erreur lors de la création du rendez-vous. Veuillez réessayer.");
         }
+    }
+
+    /// <summary>
+    /// Loads and checks each bon of <see cref="CreateAppointmentCommand.LabWorkOrderIds"/>: this clinic, this
+    /// patient (<see cref="LabOrders.LabOrderAppointmentLink"/>'s two halves), then <c>LabOrderFitting.CanSchedule</c>.
+    /// </summary>
+    private async Task<Result<IReadOnlyList<LabWorkOrder>>> ResolveFittingOrdersAsync(
+        CreateAppointmentCommand request, Guid clinicId, Guid appointmentId, TimeSpan duration, CancellationToken cancellationToken)
+    {
+        var ids = request.LabWorkOrderIds?.Where(id => id != Guid.Empty).Distinct().ToList() ?? [];
+        if (ids.Count == 0)
+        {
+            return Result<IReadOnlyList<LabWorkOrder>>.Success(Array.Empty<LabWorkOrder>());
+        }
+
+        var target = new LabOrders.LinkedVisit(
+            appointmentId, request.PatientId, AppointmentStatus.Scheduled,
+            request.AppointmentDateTime, request.AppointmentDateTime + duration);
+        var nowUtc = DateTime.UtcNow;
+        var orders = new List<LabWorkOrder>();
+
+        foreach (var id in ids)
+        {
+            var order = await _labWorkOrderRepository.GetByIdAsync(id, cancellationToken);
+            if (order == null || order.ClinicId != clinicId)
+            {
+                return Result<IReadOnlyList<LabWorkOrder>>.Failure(
+                    "Bon de prothèse introuvable.", LabOrders.LabOrderAppointmentLink.OrderNotFoundCode);
+            }
+
+            if (request.PatientId.HasValue && order.PatientId != request.PatientId.Value)
+            {
+                return Result<IReadOnlyList<LabWorkOrder>>.Failure(
+                    LabOrders.LabOrderAppointmentLink.OtherPatientMessage, LabOrders.LabOrderAppointmentLink.OtherPatientCode);
+            }
+
+            var current = order.AppointmentId is { } currentId
+                ? await _appointmentRepository.GetByIdAsync(currentId, cancellationToken)
+                : null;
+            var check = LabOrders.LabOrderFitting.CanSchedule(
+                order, target, current is null ? null : LabOrders.LinkedVisit.Of(current), nowUtc);
+            if (check.IsFailure)
+            {
+                return Result<IReadOnlyList<LabWorkOrder>>.FailureFrom(check);
+            }
+
+            orders.Add(order);
+        }
+
+        return Result<IReadOnlyList<LabWorkOrder>>.Success(orders);
     }
 
     private static bool Overlaps(DateTime aStart, TimeSpan aDuration, DateTime bStart, TimeSpan bDuration) =>
