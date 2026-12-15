@@ -14,6 +14,9 @@ public class DentalRecordDto
     public DateTime InterventionDate { get; set; }
     /// <summary>Derived summary of the acts' procedure names (read-only).</summary>
     public string ProcedureType { get; set; } = string.Empty;
+
+    /// <summary>« Fiche » or « Libre » (a saisie libre: date · note · encaissé, no act).</summary>
+    public string Kind { get; set; } = nameof(Domain.Enums.DentalRecordKind.Fiche);
     /// <summary>Derived total = sum of act costs (read-only).</summary>
     public decimal Cost { get; set; }
     public decimal AmountPaid { get; set; }

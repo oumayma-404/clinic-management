@@ -121,6 +121,18 @@ public class CreateDentalRecordCommand : IRequest<Result<DentalRecordDto>>
     /// <see cref="FicheVisitCompletion"/>.
     /// </summary>
     public bool FinishSeance { get; set; }
+
+    /// <summary>
+    /// « Fiche » (default) or « Libre » — a saisie libre: date, notes and encaissé, no act. See
+    /// <see cref="SaisieLibreRules"/>.
+    /// </summary>
+    public string? Kind { get; set; }
+
+    /// <summary>
+    /// « Aucun » RDV, said explicitly: skip the server's inference of the day's visit. Without it the patient's
+    /// only visit that day is linked — and closed — although the user chose none.
+    /// </summary>
+    public bool NoVisit { get; set; }
 }
 
 public class CreateDentalRecordCommandHandler : IRequestHandler<CreateDentalRecordCommand, Result<DentalRecordDto>>
@@ -188,9 +200,39 @@ public class CreateDentalRecordCommandHandler : IRequestHandler<CreateDentalReco
     {
         try
         {
-            if (request.Acts.Count == 0)
+            var kind = SaisieLibreRules.ParseKind(request.Kind);
+            if (kind.IsFailure)
+            {
+                return Result<DentalRecordDto>.Failure(kind.Error!, kind.Code);
+            }
+            var isLibre = kind.Value == DentalRecordKind.Libre;
+
+            if (isLibre)
+            {
+                var libre = SaisieLibreRules.Check(
+                    request.Acts.Count,
+                    carriesPrescription: request.Prescription is not null,
+                    carriesPlanAct: request.TreatmentPlanItemId is not null
+                        || request.TreatmentPlanItemStepId is not null
+                        || request.AdditionalTreatmentPlanItems.Count > 0
+                        || request.PlanActAdditions.Count > 0,
+                    request.AmountPaid,
+                    request.AmountCollectedOnPlan,
+                    request.TreatmentPlanId);
+                if (libre.IsFailure)
+                {
+                    return Result<DentalRecordDto>.FailureFrom(libre);
+                }
+            }
+            else if (request.Acts.Count == 0)
             {
                 return Result<DentalRecordDto>.Failure("Au moins un acte est requis.");
+            }
+
+            if (request.NoVisit && request.AppointmentId is not null)
+            {
+                return Result<DentalRecordDto>.Failure(
+                    "Choisissez un rendez-vous ou « Aucun », pas les deux.", SaisieLibreRules.VisitChoiceConflictCode);
             }
 
             var clinicResult = await _clinicResolver.GetClinicIdAsync(cancellationToken);
@@ -258,13 +300,16 @@ public class CreateDentalRecordCommandHandler : IRequestHandler<CreateDentalReco
             // de fiche ? » — the exact question DentalRecord.AppointmentId's own docstring says it exists to
             // answer — reported « pas de fiche » for the majority of visits that have one. See
             // DentalRecordVisitLink for why ambiguity is left unresolved rather than guessed.
-            var appointmentId = await DentalRecordVisitLink.ResolveAsync(
-                request.AppointmentId,
-                request.PatientId,
-                patient.ClinicId,
-                request.InterventionDate,
-                _appointmentRepository,
-                cancellationToken);
+            // « Aucun » is honoured: no inference, no link, so that day's RDV stays in « À clôturer ».
+            var appointmentId = request.NoVisit
+                ? null
+                : await DentalRecordVisitLink.ResolveAsync(
+                    request.AppointmentId,
+                    request.PatientId,
+                    patient.ClinicId,
+                    request.InterventionDate,
+                    _appointmentRepository,
+                    cancellationToken);
 
             // The appointment id is now STORED on the record, not only used for the post-commit side effect below.
             // It reached this handler from the first version and was thrown away, which is why no screen could tell
@@ -285,7 +330,16 @@ public class CreateDentalRecordCommandHandler : IRequestHandler<CreateDentalReco
                 return Result<DentalRecordDto>.Failure("Mode de paiement invalide.");
             }
 
-            record.SetActs(acts);
+            // A libre has no act and its total is what was collected; everything below stays one pipeline (the
+            // act-only steps above are no-ops on zero acts).
+            if (isLibre)
+            {
+                record.MarkAsLibre();
+            }
+            else
+            {
+                record.SetActs(acts);
+            }
 
             // Only now is `Cost` known — it is derived in `SetActs`, not passed to the ctor.
             var withinCost = DentalRecordBillingGuard.CheckPaymentWithinCost(record.Cost, record.AmountPaid);
