@@ -61,7 +61,7 @@ public class DevisFicheRdvFlexibilityWave4Tests
             new Mock<IClinicContext>().Object, (unitOfWork ?? new Mock<IUnitOfWork>()).Object,
             new Mock<IAppointmentGoogleSyncDispatcher>().Object,
             new Mock<INotificationGenerator>().Object, new Mock<IReminderScheduler>().Object,
-            NullLogger<UpdateAppointmentCommandHandler>.Instance);
+            NoLabOrders.Repository(), NullLogger<UpdateAppointmentCommandHandler>.Instance);
     }
 
     [Fact]

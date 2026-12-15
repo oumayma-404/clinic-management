@@ -125,7 +125,10 @@ public class UpdateLabWorkOrderCommandHandler : IRequestHandler<UpdateLabWorkOrd
             await _labWorkOrderRepository.UpdateAsync(order, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-            return Result<LabWorkOrderDto>.Success(order.ToDto(supplier: supplier.Value, isOverdue: LabOrderOverdue.Evaluator(LabOrderOverdue.CutoffUtc())(order)));
+            return Result<LabWorkOrderDto>.Success(await LabOrderFittingProjection.ApplyAsync(
+                order,
+                order.ToDto(supplier: supplier.Value, isOverdue: LabOrderOverdue.Evaluator(LabOrderOverdue.CutoffUtc())(order)),
+                clinic.Value, _appointmentRepository, DateTime.UtcNow, cancellationToken));
         }
         catch (ArgumentException ex)
         {
