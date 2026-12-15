@@ -125,9 +125,14 @@ public class GetResteAPayerQueryHandler : IRequestHandler<GetResteAPayerQuery, R
                 }
             }
 
-            var filtered = string.IsNullOrWhiteSpace(request.SearchTerm)
+            // The patient half is the patients page's own rule (name either order, any phone, N°).
+            var patientIds = string.IsNullOrWhiteSpace(request.SearchTerm)
+                ? null
+                : await _patientRepository.GetIdsMatchingSearchAsync(clinicId, request.SearchTerm, cancellationToken);
+            var filtered = patientIds is null
                 ? rows
-                : rows.Where(r => SearchTerm.Matches(request.SearchTerm, r.PatientName)).ToList();
+                : rows.Where(r => SearchTerm.Matches(request.SearchTerm, r.PatientName)
+                                    || patientIds.Contains(r.PatientId)).ToList();
             var due = filtered.Where(r => r.DueAmount > 0m).ToList();
             var running = filtered.Where(r => r.RunningAmount > 0m).ToList();
 

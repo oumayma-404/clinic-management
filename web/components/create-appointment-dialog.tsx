@@ -29,14 +29,13 @@ import { useDirtyGuard } from "@/lib/hooks/use-dirty-guard"
 import { DiscardChangesDialog } from "@/components/ui/discard-changes-dialog"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { TimeField } from "@/components/ui/time-field"
 import { format, parseISO } from "date-fns"
-import { CalendarIcon, Stethoscope, FileText, Check, ChevronsUpDown, ChevronDown, FlaskConical, History } from "lucide-react"
+import { CalendarIcon, Stethoscope, FileText, ChevronDown, FlaskConical, History } from "lucide-react"
 import { FreeDayPicker, FreeDayTimes, isoDay } from "@/components/free-slot-picker"
 import { LoadFailureNotice } from "@/components/ui/load-failure"
 import { useBookingFreeSlots } from "@/lib/hooks/use-free-slots"
@@ -50,7 +49,7 @@ import {
 } from "@/components/appointment-recap"
 import { ModeSegmented } from "@/components/ui/mode-segmented"
 import { appointmentsApi } from "@/lib/api/appointments"
-import { patientsApi } from "@/lib/api/patients"
+import { patientFullName, usePatientName } from "@/lib/patient-search"
 import { useAddProcedureTypeToCache, useProcedureTypes } from "@/lib/hooks/use-catalogues"
 import {
   AppointmentActsPicker, actLabelsOf, continuationToSelectedAct, hasInvalidAgreedCost, negotiatedTotalOf,
@@ -63,7 +62,7 @@ import type { PresetPlanAct } from "@/components/appointment-acts-picker"
 // Re-exported for the callers that have always imported it from this module. Its home is now
 // `appointment-acts-picker`, beside `SelectedAct`.
 export type { PresetPlanAct }
-import type { ContinuableActDto, PatientDto, ProcedureTypeDto, TreatmentPlanDto } from "@/lib/api/types"
+import type { ContinuableActDto, ProcedureTypeDto, TreatmentPlanDto } from "@/lib/api/types"
 import { ApiError } from "@/lib/api/client"
 import { planItemToPreset } from "@/components/treatment-plans/plan-next-action"
 import type { PlanStepSuggestion } from "@/components/treatment-plans/plan-next-action"
@@ -91,6 +90,7 @@ import {
 } from "@/lib/hooks/use-inline-new-patient"
 import { NewPatientFields } from "@/components/patients/new-patient-fields"
 import { DuplicatePatientDialog } from "@/components/patients/duplicate-patient-dialog"
+import { PatientPicker } from "@/components/patients/patient-picker"
 import { specialtyLabel } from "@/lib/specialties"
 import {
   CABINET_WIDE,
@@ -314,8 +314,8 @@ export function CreateAppointmentDialog({
   const [selectedPatientId, setSelectedPatientId] = useState("")
   /** « Nouveau patient »: the fields, their check and the create-once memory — shared with the devis form. */
   const newPatient = useInlineNewPatient()
-  const [patients, setPatients] = useState<PatientDto[]>([])
-  const [loadingPatients, setLoadingPatients] = useState(false)
+  /** The patient chosen in the picker, so its name needs no read. */
+  const [pickedPatient, setPickedPatient] = useState<{ id: string; name: string } | null>(null)
 
   // Procedure type state
   // The tab's shared act catalogue — cached, so a reopened dialog no longer re-reads it.
@@ -569,7 +569,6 @@ export function CreateAppointmentDialog({
   const [showNotes, setShowNotes] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [patientPickerOpen, setPatientPickerOpen] = useState(false)
   const [showPastTimeConfirm, setShowPastTimeConfirm] = useState(false)
   // The server's out-of-hours reason (« Dr X : Le cabinet est fermé le samedi. ») while the confirm is open,
   // or null. Holds the message rather than a boolean so the prompt can name the closed period the server
@@ -601,13 +600,6 @@ export function CreateAppointmentDialog({
    */
   const patientAlreadyCreated = newPatient.alreadyCreated
 
-
-  // Load patients when the dialog opens (the act catalogue is the shared cached read above).
-  useEffect(() => {
-    if (open) {
-      loadPatients()
-    }
-  }, [open])
 
   // When opened to schedule a plan step, fix the patient. The act name no longer goes into the notes
   // (AC-P1.51) — the effect below preselects `procedureTypeId`, which is where the act belongs.
@@ -764,7 +756,6 @@ export function CreateAppointmentDialog({
       setNotes("")
       setShowNotes(false)
       setError(null)
-      setPatientPickerOpen(false)
       setShowPastTimeConfirm(false)
       setSlotTakenPrompt(null)
       setOutsideHoursPrompt(null)
@@ -781,24 +772,6 @@ export function CreateAppointmentDialog({
       setDate(defaultDate || defaultDay || new Date())
     }
   }, [open])
-
-  const loadPatients = async () => {
-    try {
-      setLoadingPatients(true)
-      const data = await patientsApi.list()
-      setPatients(data)
-    } catch (err) {
-      console.error("Failed to load patients:", err)
-      if (err instanceof ApiError) {
-        setError(`Échec du chargement des patients : ${err.message}`)
-      } else {
-        setError("Échec du chargement des patients. Veuillez réessayer.")
-      }
-    } finally {
-      setLoadingPatients(false)
-    }
-  }
-
 
   // Calculate duration from end time
   const calculatedDuration = useMemo(() => {
@@ -866,11 +839,9 @@ export function CreateAppointmentDialog({
     if (!open) setSlotWindowFrom(undefined)
   }, [open])
 
-  // Display name of the currently-selected patient (for the searchable picker trigger).
-  const selectedPatientName = useMemo(() => {
-    const patient = patients.find((p) => p.id === selectedPatientId)
-    return patient ? `${patient.firstName} ${patient.lastName}` : ""
-  }, [patients, selectedPatientId])
+  // The chosen patient's name — for the picker's trigger and the récapitulatif; read once for a preset id.
+  const selectedPatientName =
+    usePatientName(selectedPatientId, pickedPatient?.id === selectedPatientId ? pickedPatient.name : null) ?? ""
 
   // Overlap detection: a same-practitioner clash blocks Save (mirrors the server guard); an
   // other-practitioner overlap stays an advisory amber hint.
@@ -1412,69 +1383,19 @@ export function CreateAppointmentDialog({
                     <Label htmlFor="patient" className="sr-only">
                       Sélectionner un patient
                     </Label>
-                    {/* Searchable patient picker (AC-5): type to filter patients by name. */}
-                    {/* modal: the parent Dialog is modal and disables pointer events outside its
-                        content; a non-modal Popover portals its list to <body> and inherits
-                        pointer-events:none, so suggestions can't be clicked (only keyboard-selected).
-                        modal makes the Popover manage its own pointer layer so clicks work. */}
-                    <Popover open={patientPickerOpen} onOpenChange={setPatientPickerOpen} modal>
-                      <PopoverTrigger asChild>
-                        <Button
-                          id="patient"
-                          type="button"
-                          variant="outline"
-                          role="combobox"
-                          aria-expanded={patientPickerOpen}
-                          disabled={loadingPatients || loading}
-                          /* Radix focuses the first tabbable element in the dialog, which was the « Créneau
-                             occupé » switch — so booking always started with a reach for the mouse. The
-                             patient is the first decision in this form, so it gets the focus. */
-                          autoFocus
-                          className="w-full h-10 justify-between bg-card font-normal"
-                        >
-                          <span className={cn("truncate", !selectedPatientId && "text-muted-foreground")}>
-                            {selectedPatientName ||
-                              (loadingPatients
-                                ? "Chargement des patients…"
-                                : patients.length === 0
-                                  ? "Aucun patient ne correspond"
-                                  : "Choisir un patient…")}
-                          </span>
-                          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="p-0" align="start" style={{ width: "var(--radix-popover-trigger-width)" }}>
-                        <Command>
-                          <CommandInput placeholder="Rechercher un patient…" />
-                          <CommandList>
-                            <CommandEmpty>Aucun patient ne correspond.</CommandEmpty>
-                            <CommandGroup>
-                              {patients.map((patient) => {
-                                const fullName = `${patient.firstName} ${patient.lastName}`
-                                return (
-                                  <CommandItem
-                                    key={patient.id}
-                                    value={fullName}
-                                    onSelect={() => {
-                                      setSelectedPatientId(patient.id)
-                                      setPatientPickerOpen(false)
-                                    }}
-                                  >
-                                    <Check
-                                      className={cn(
-                                        "mr-2 h-4 w-4",
-                                        selectedPatientId === patient.id ? "opacity-100" : "opacity-0",
-                                      )}
-                                    />
-                                    {fullName}
-                                  </CommandItem>
-                                )
-                              })}
-                            </CommandGroup>
-                          </CommandList>
-                        </Command>
-                      </PopoverContent>
-                    </Popover>
+                    <PatientPicker
+                      id="patient"
+                      value={selectedPatientId}
+                      valueLabel={selectedPatientName || null}
+                      onChange={(patient) => {
+                        setPickedPatient({ id: patient.id, name: patientFullName(patient) })
+                        setSelectedPatientId(patient.id)
+                      }}
+                      disabled={loading}
+                      /* Radix focuses the first tabbable element in the dialog, which was the « Créneau occupé »
+                         switch; the patient is the first decision in this form, so it gets the focus. */
+                      autoFocus
+                    />
                   </div>
                 )}
               </>

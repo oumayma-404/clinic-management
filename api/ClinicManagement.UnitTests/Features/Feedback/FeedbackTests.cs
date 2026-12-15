@@ -372,7 +372,7 @@ public class FeedbackTests
             new FeedbackNoticeFacts("Cabinet Dr Geller", "Amel", User.RoleSecretary, "amel@cabinet.tn", declined)));
 
         Assert.Contains("amel@cabinet.tn", withAddress);
-        Assert.Contains("Secrétaire", withAddress);
+        Assert.Contains("Assistant(e) / Secrétaire", withAddress);
         Assert.DoesNotContain("amel@cabinet.tn", withoutAddress);
     }
 
@@ -413,7 +413,7 @@ public class FeedbackTests
         Assert.True(result.IsSuccess, result.Error);
         var (agreed, declined) = (result.Value!.Items[0], result.Value.Items[1]);
         Assert.Equal("amel@cabinet.tn", agreed.ContactEmail);
-        Assert.Equal("Secrétaire", agreed.AuthorRoleLabel);
+        Assert.Equal("Assistant(e) / Secrétaire", agreed.AuthorRoleLabel);
         Assert.Equal(new[] { "Agenda" }, agreed.LikedAreas);
         Assert.Null(declined.ContactEmail);
         Assert.Equal("Compte supprimé", declined.AuthorName);

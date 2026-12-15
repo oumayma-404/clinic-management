@@ -6,6 +6,7 @@ import { useState } from "react";
 import { RemindersAnnouncement } from "@/components/reminders-announcement";
 import { Button } from "@/components/ui/button";
 import type { PlatformRemindersAnnouncement, PlatformRemindersSwitched } from "@/lib/api/platform";
+import { formatDate } from "@/lib/format";
 
 /**
  * « Rappels inclus » — the vendor's switch for a cabinet's reminders option (owner, 2026-11-30). On: SMS reminders go
@@ -19,11 +20,14 @@ export function RemindersSwitch({
   clinicId,
   clinicName,
   included,
+  startsOn,
   announcement,
 }: {
   clinicId: string;
   clinicName: string;
   included: boolean;
+  /** While off: the day a paid period sold « avec rappels SMS » switches them on. */
+  startsOn: string | null;
   announcement: PlatformRemindersAnnouncement | null;
 }) {
   const router = useRouter();
@@ -75,6 +79,9 @@ export function RemindersSwitch({
         <p className="text-sm">
           <span className="font-medium">Rappels inclus :</span>{" "}
           <span className={included ? "text-foreground" : "text-muted-foreground"}>{included ? "oui" : "non"}</span>
+          {!included && startsOn ? (
+            <span className="text-muted-foreground"> · activés automatiquement le {formatDate(startsOn)}</span>
+          ) : null}
         </p>
         <Button
           type="button"

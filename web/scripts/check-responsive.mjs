@@ -4840,6 +4840,91 @@ check(
   },
 );
 
+check(
+  "role-labels-have-one-owner",
+  "N62",
+  "A role's French name is the same on both sides of the wire",
+  "A role is stored as an English key and named in French twice: `USER_ROLE_LABELS_FR` for every screen, and " +
+    "`RoleLabels.French` for what the SERVER writes — the feedback e-mail, the congé notices, the join refusal. " +
+    "Renaming « Secrétaire » to « Assistant(e) / Secrétaire » on one side only would leave the other printing the " +
+    "old name with no error. Compared in BOTH directions, keyed on the stored role.",
+  () => {
+    const TS = "lib/api/users.ts";
+    const CS = "../api/ClinicManagement.Application/Common/RoleLabels.cs";
+    const USER = "../api/ClinicManagement.Domain/Entities/User.cs";
+
+    const tsFile = ALL_FILES.find((f) => rel(f) === TS);
+    if (!tsFile) return [{ file: TS, text: "the browser's role map is gone — the pair needs retargeting" }];
+    let csSrc, userSrc;
+    try {
+      csSrc = readFileSync(join(WEB_ROOT, CS), "utf8");
+      userSrc = readFileSync(join(WEB_ROOT, USER), "utf8");
+    } catch {
+      return [{ file: TS, text: `the server's half is unreadable at ${CS} or ${USER} — the pairing would break silently` }];
+    }
+
+    const tsBody = read(tsFile).split("USER_ROLE_LABELS_FR")[1]?.split("};")[0] ?? "";
+    const tsPairs = new Map([...tsBody.matchAll(/^\s*(\w+)\s*:\s*'([^']+)'/gm)].map((m) => [m[1], m[2]]));
+
+    const roleKey = new Map([...userSrc.matchAll(/const string (Role\w+) = "([^"]+)"/g)].map((m) => [m[1], m[2]]));
+    const consts = new Map([...csSrc.matchAll(/const string (\w+) = "([^"]+)"/g)].map((m) => [m[1], m[2]]));
+    const csPairs = new Map();
+    for (const m of csSrc.matchAll(/User\.(Role\w+)\s*=>\s*(?:"([^"]+)"|(\w+))/g)) {
+      csPairs.set(roleKey.get(m[1]) ?? m[1], m[2] ?? consts.get(m[3]) ?? `<unresolved ${m[3]}>`);
+    }
+
+    if (tsPairs.size === 0 || csPairs.size === 0) {
+      return [{ file: TS, text: `one half parsed empty (browser ${tsPairs.size}, server ${csPairs.size}) — the shape changed and this check can no longer see drift` }];
+    }
+    const problems = [];
+    for (const [key, label] of tsPairs) {
+      if (!csPairs.has(key)) problems.push({ file: TS, text: `« ${key} » has no server label in RoleLabels.French` });
+      else if (csPairs.get(key) !== label) problems.push({ file: TS, text: `« ${key} » reads « ${label} » here and « ${csPairs.get(key)} » on the server` });
+    }
+    for (const [key] of csPairs) {
+      if (!tsPairs.has(key)) problems.push({ file: TS, text: `« ${key} » is named only on the server` });
+    }
+    return problems;
+  },
+);
+
+check(
+  "patient-pickers-search-the-server",
+  "N63",
+  "A patient is searched through ONE hook, and « aucun patient » names the term it answered",
+  "A patient is found by name, phone or N° through ONE rule, applied in SQL (`PatientRepository.ApplySearch`). " +
+    "Seven pickers once loaded `patientsApi.list()` and filtered in the browser; then the five searching boxes " +
+    "each kept their own effect, and four of them printed « Aucun patient pour « Mrad » » while « Mrad » was still " +
+    "being asked — the last empty answer relabelled with the new term. `usePatientSearch` (lib/patient-search.ts) " +
+    "ties every answer to the term it answers: no `.tsx` calls `patientsApi.list(`, and a screen using the hook " +
+    "that prints « Aucun patient » must gate it on the `\"answered\"` status.",
+  () => {
+    const OWNER = "lib/patient-search.ts";
+    const hits = [];
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "the shared patient search is gone — retarget this check" }];
+    const ownerCall = read(owner).match(/patientsApi\.list\(([^)]*)\)/);
+    if (!ownerCall || !/\bsearchTerm\b/.test(ownerCall[1])) {
+      hits.push({ file: OWNER, text: "`usePatientSearch` no longer asks the server with a `searchTerm`" });
+    }
+    let users = 0;
+    for (const file of ALL_FILES.filter((f) => f.endsWith(".tsx"))) {
+      const src = read(file);
+      for (const m of src.matchAll(/patientsApi\.list\(/g)) {
+        const line = src.slice(0, m.index).split(/\r?\n/).length;
+        hits.push({ file: rel(file), line, text: "searches patients by hand — use `usePatientSearch` or `PatientPicker`" });
+      }
+      if (!/\busePatientSearch\(/.test(src)) continue;
+      users++;
+      if (/Aucun patient/.test(src) && !/"answered"/.test(src)) {
+        hits.push({ file: rel(file), text: "prints « Aucun patient » without checking the answer is for the term on screen" });
+      }
+    }
+    if (users === 0) hits.push({ file: OWNER, text: "no screen uses `usePatientSearch` — this check is blind, fix it" });
+    return hits;
+  },
+);
+
 for (const c of checks) {
   if (only && c.id !== only) continue;
   const hits = c.run();

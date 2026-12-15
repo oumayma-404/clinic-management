@@ -102,7 +102,7 @@ public class CreateClinicCommandHandler : IRequestHandler<CreateClinicCommand, R
             var role = request.Role.ToLowerInvariant();
             if (role != "doctor" && role != "secretary")
             {
-                return Result<ClinicDto>.Failure("Rôle invalide. Choisissez « médecin » ou « secrétaire ».");
+                return Result<ClinicDto>.Failure("Rôle invalide. Choisissez « médecin » ou « assistant(e) / secrétaire ».");
             }
 
             // Validate doctor info if role is doctor

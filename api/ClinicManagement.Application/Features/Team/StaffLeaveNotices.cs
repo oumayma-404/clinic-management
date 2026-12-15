@@ -124,7 +124,7 @@ public static class StaffLeaveNotices
             Details =
             [
                 new("Cabinet", clinicName),
-                new("Secrétaire", requesterName),
+                new(RoleLabels.Secretary, requesterName),
                 new("Type", type),
                 new("Dates", Capitalized(Period(leave))),
                 new("Jours demandés", FrenchDayPeriod.Days(leave.RequestedDays)),
