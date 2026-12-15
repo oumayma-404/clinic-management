@@ -886,7 +886,7 @@ export default function PatientDetailsPage() {
    * Opens a saved record on its OWN editor: a saisie libre on its sheet, a fiche on the fiche modal.
    *
    * ⚠️ The one door. A libre opened in the fiche modal would be completed into a fiche by its next save, so every
-   * « open this record » goes through here (`check:responsive` N62).
+   * « open this record » goes through here (`check:responsive` N64).
    */
   const openRecord = (record: DentalRecordDto, options?: { focusNotes?: boolean }) => {
     if (record.kind === "Libre") {

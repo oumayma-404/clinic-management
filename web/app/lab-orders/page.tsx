@@ -16,8 +16,6 @@ import { fr } from "date-fns/locale"
 import { toast } from "sonner"
 import {
   AlertTriangle,
-  Check,
-  ChevronsUpDown,
   FlaskConical,
   MoreHorizontal,
   Plus,
@@ -25,15 +23,7 @@ import {
 import { CardList, CARDS_ONLY_LG, TABLE_ONLY_LG } from "@/components/ui/card-list"
 import { EmptyState } from "@/components/ui/empty-state"
 import { EmptyJoke } from "@/components/ui/empty-joke"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command"
+import { PatientPicker } from "@/components/patients/patient-picker"
 import { cn } from "@/lib/utils"
 import { SupplierPicker } from "@/components/suppliers/supplier-picker"
 import { SupplierFormDialog } from "@/components/suppliers/supplier-form-dialog"
@@ -77,13 +67,13 @@ import { FormErrorBanner } from "@/components/ui/form-error-banner"
 import { useUrlFilterSeed, useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { useFreshVersion } from "@/lib/hooks/use-fresh-version"
 import { labOrdersApi, type LabWorkOrderPayload } from "@/lib/api/lab-orders"
-import { patientsApi } from "@/lib/api/patients"
 import { ApiError } from "@/lib/api/client"
-import type { LabWorkOrderDto, PatientDto } from "@/lib/api/types"
+import type { LabWorkOrderDto } from "@/lib/api/types"
 import { isFdiTooth } from "@/components/tooth-multiselect"
 import { formatAmount, formatDT, parseAmountInput, todayLocalIso } from "@/lib/format"
 import { PatientNameLink } from "@/components/patient-name-link"
 import { showErrorToast } from "@/lib/errors"
+import { listSearchPlaceholder } from "@/lib/patient-search"
 
 // The four lifecycle stages a lab work order moves through (mirrors the backend enum).
 type LabOrderStatus = "Sent" | "InProgress" | "Received" | "Fitted"
@@ -201,11 +191,10 @@ interface LabOrderFormModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   editingOrder: LabWorkOrderDto | null
-  patients: PatientDto[]
   onSaved: () => void
 }
 
-function LabOrderFormModal({ open, onOpenChange, editingOrder, patients, onSaved }: LabOrderFormModalProps) {
+function LabOrderFormModal({ open, onOpenChange, editingOrder, onSaved }: LabOrderFormModalProps) {
   const [patientId, setPatientId] = useState("")
   const [prosthetist, setProsthetist] = useState("")
   const [workDescription, setWorkDescription] = useState("")
@@ -216,7 +205,6 @@ function LabOrderFormModal({ open, onOpenChange, editingOrder, patients, onSaved
   const [notes, setNotes] = useState("")
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
-  const [patientPickerOpen, setPatientPickerOpen] = useState(false)
   // The laboratory as a fournisseur — the number « Relancer le labo » needs. It sits BESIDE the free-text
   // prothésiste rather than replacing it: the name is what is printed on the bon, and a lab used once must be
   // recordable without first filing a contact.
@@ -236,9 +224,6 @@ function LabOrderFormModal({ open, onOpenChange, editingOrder, patients, onSaved
     editingOrder,
     async () => (await labOrdersApi.list()).find((o) => o.id === editingOrder!.id) ?? null,
   )
-
-  const selectedPatient = patients.find((p) => p.id === patientId)
-  const selectedPatientName = selectedPatient ? `${selectedPatient.firstName} ${selectedPatient.lastName}`.trim() : ""
 
   useEffect(() => {
     if (editingOrder) {
@@ -376,59 +361,12 @@ function LabOrderFormModal({ open, onOpenChange, editingOrder, patients, onSaved
             {editingOrder ? (
               <Input id="patient" value={editingOrder.patientName ?? "—"} disabled />
             ) : (
-              /*
-                A searchable Popover+Command, following `create-appointment-dialog.tsx`. It replaces a native
-                `<select>` holding the clinic's entire patient list — unfilterable, and at `h-9` under the 44px
-                touch floor, since `globals.css` raises inputs and select TRIGGERS but not a bare `<select>`.
-
-                `modal` because the parent Dialog kills pointer events outside its content; without it the
-                portalled list can only be driven by keyboard.
-              */
-              <Popover open={patientPickerOpen} onOpenChange={setPatientPickerOpen} modal>
-                <PopoverTrigger asChild>
-                  <Button
-                    id="patient"
-                    type="button"
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={patientPickerOpen}
-                    className="h-10 w-full justify-between font-normal"
-                  >
-                    <span className={cn("truncate", !patientId && "text-muted-foreground")}>
-                      {selectedPatientName || "Sélectionner un patient"}
-                    </span>
-                    <ChevronsUpDown className="ms-2 h-4 w-4 shrink-0 opacity-50" aria-hidden="true" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="p-0" align="start" style={{ width: "var(--radix-popover-trigger-width)" }}>
-                  <Command>
-                    <CommandInput placeholder="Rechercher un patient…" />
-                    <CommandList>
-                      <CommandEmpty>Aucun patient ne correspond.</CommandEmpty>
-                      <CommandGroup>
-                        {patients.map((p) => {
-                          const fullName = `${p.firstName} ${p.lastName}`.trim()
-                          return (
-                            <CommandItem
-                              key={p.id}
-                              value={fullName}
-                              onSelect={() => {
-                                setPatientId(p.id)
-                                setPatientPickerOpen(false)
-                              }}
-                            >
-                              <Check
-                                className={cn("me-2 h-4 w-4", patientId === p.id ? "opacity-100" : "opacity-0")}
-                              />
-                              {fullName}
-                            </CommandItem>
-                          )
-                        })}
-                      </CommandGroup>
-                    </CommandList>
-                  </Command>
-                </PopoverContent>
-              </Popover>
+              <PatientPicker
+                id="patient"
+                value={patientId}
+                onChange={(patient) => setPatientId(patient.id)}
+                emptyLabel="Sélectionner un patient"
+              />
             )}
             {errors.patientId && <p className="text-xs text-destructive">{errors.patientId}</p>}
             <FormErrorBanner
@@ -611,7 +549,6 @@ export default function LabOrdersPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
-  const [patients, setPatients] = useState<PatientDto[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
@@ -676,20 +613,9 @@ export default function LabOrdersPage() {
     setPage(1)
   }, [debouncedSearch, statusFilter, supplierFilter, sortBy])
 
-  // Patients back the "Nouveau bon" picker; a failure there shouldn't blank the page, just warn.
-  const loadPatients = useCallback(async () => {
-    try {
-      const data = await patientsApi.list()
-      setPatients(data)
-    } catch (err) {
-      showErrorToast(err, "Échec du chargement des patients")
-    }
-  }, [])
-
   useEffect(() => {
     loadOrders()
-    loadPatients()
-  }, [loadOrders, loadPatients])
+  }, [loadOrders])
 
   // The write half of the seed above: the stage and the search now survive F5 and can be sent to a colleague.
   // (The dashboard drill-through's `?status=Sent` is consumed by the initialiser, so the effect that used to read
@@ -931,7 +857,7 @@ export default function LabOrdersPage() {
                     id="lab-orders-search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Rechercher un bon (prothésiste, description, patient)…"
+                    placeholder={listSearchPlaceholder("Prothésiste", "description")}
                   />
                 </div>
                 {/*
@@ -1240,7 +1166,6 @@ export default function LabOrdersPage() {
           open={modalOpen}
           onOpenChange={setModalOpen}
           editingOrder={editingOrder}
-          patients={patients}
           onSaved={loadOrders}
         />
         <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

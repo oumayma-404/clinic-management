@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { endOfDay, startOfDay } from "date-fns"
 import { ArrowLeft, CalendarClock, Loader2, Search, User, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -8,11 +8,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { LoadFailureNotice } from "@/components/ui/load-failure"
 import { appointmentsApi } from "@/lib/api/appointments"
-import { patientsApi } from "@/lib/api/patients"
 import type { StaffMessageAppointmentLink, StaffMessagePatientLink } from "@/lib/api/staff-chat"
 import type { AppointmentDto, PatientDto } from "@/lib/api/types"
 import { getErrorMessage } from "@/lib/errors"
 import { formatChatTime } from "@/lib/staff-chat/format"
+import { PATIENT_SEARCH_PLACEHOLDER, patientResultDetail, usePatientSearch } from "@/lib/patient-search"
 
 export interface PickedLink {
   patient: StaffMessagePatientLink
@@ -28,45 +28,16 @@ interface PatientLinkPickerProps {
   onSkip?: () => void
 }
 
-const SEARCH_DELAY_MS = 250
 
 /** « + Patient » (AC-2.4): a patient by name, then optionally one of their appointments of today. */
 export function PatientLinkPicker({ title, onPick, onCancel, onSkip }: PatientLinkPickerProps) {
   const [term, setTerm] = useState("")
-  const [results, setResults] = useState<PatientDto[] | null>(null)
-  const [searching, setSearching] = useState(false)
-  const [searchError, setSearchError] = useState<string | null>(null)
+  const search = usePatientSearch(term, 8)
   const [patient, setPatient] = useState<PatientDto | null>(null)
   const [appointments, setAppointments] = useState<AppointmentDto[] | null>(null)
   const [appointmentsError, setAppointmentsError] = useState<string | null>(null)
-  const [retryKey, setRetryKey] = useState(0)
+  const [appointmentsRetry, setAppointmentsRetry] = useState(0)
   const inputId = useId()
-  const latest = useRef(0)
-
-  useEffect(() => {
-    const query = term.trim()
-    if (query.length < 2) {
-      setResults(null)
-      setSearchError(null)
-      return
-    }
-    const ticket = ++latest.current
-    const timer = window.setTimeout(async () => {
-      setSearching(true)
-      try {
-        const found = await patientsApi.list({ searchTerm: query, limit: 8 })
-        if (ticket === latest.current) {
-          setResults(found)
-          setSearchError(null)
-        }
-      } catch (err) {
-        if (ticket === latest.current) setSearchError(getErrorMessage(err, "La recherche n'a pas abouti."))
-      } finally {
-        if (ticket === latest.current) setSearching(false)
-      }
-    }, SEARCH_DELAY_MS)
-    return () => window.clearTimeout(timer)
-  }, [term, retryKey])
 
   useEffect(() => {
     if (!patient) return
@@ -85,7 +56,7 @@ export function PatientLinkPicker({ title, onPick, onCancel, onSkip }: PatientLi
     return () => {
       cancelled = true
     }
-  }, [patient, retryKey])
+  }, [patient, appointmentsRetry])
 
   const pickedPatient = (p: PatientDto): StaffMessagePatientLink => ({
     id: p.id,
@@ -133,26 +104,16 @@ export function PatientLinkPicker({ title, onPick, onCancel, onSkip }: PatientLi
               id={inputId}
               autoFocus
               value={term}
-              placeholder="Nom ou téléphone"
+              placeholder={PATIENT_SEARCH_PLACEHOLDER}
               onChange={(event) => setTerm(event.target.value)}
               className="ps-8"
             />
           </div>
-          {searchError ? (
-            <LoadFailureNotice variant="inline" message={searchError} onRetry={() => setRetryKey((k) => k + 1)} />
-          ) : searching && !results ? (
-            <p className="flex items-center gap-2 px-1 text-xs text-muted-foreground" role="status">
-              <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
-              Recherche…
-            </p>
-          ) : results && results.length === 0 ? (
-            <p className="px-1 text-xs text-muted-foreground" role="status">
-              Aucun patient pour cette recherche.
-            </p>
-          ) : (
-            results && (
+          {search.status === "failed" ? (
+            <LoadFailureNotice variant="inline" message={search.error ?? "La recherche n'a pas abouti."} onRetry={search.retry} />
+          ) : search.results && search.results.length > 0 ? (
               <ul className="max-h-48 overflow-y-auto" aria-label="Patients trouvés">
-                {results.map((p) => (
+                {search.results.map((p) => (
                   <li key={p.id}>
                     <button
                       type="button"
@@ -160,21 +121,31 @@ export function PatientLinkPicker({ title, onPick, onCancel, onSkip }: PatientLi
                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-start text-sm hover:bg-accent focus-visible:bg-accent coarse:min-h-11"
                     >
                       <User className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                      <span className="min-w-0 flex-1 truncate">
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                         {p.firstName} {p.lastName}
+                        {patientResultDetail(p) && (
+                          <span className="block text-xs tabular-nums text-muted-foreground">{patientResultDetail(p)}</span>
+                        )}
                       </span>
-                      {p.phoneNumber && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{p.phoneNumber}</span>}
                     </button>
                   </li>
                 ))}
               </ul>
-            )
-          )}
+          ) : search.status === "answered" ? (
+            <p className="px-1 text-xs text-muted-foreground" role="status">
+              Aucun patient pour cette recherche.
+            </p>
+          ) : search.status === "pending" ? (
+            <p className="flex items-center gap-2 px-1 text-xs text-muted-foreground" role="status">
+              <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
+              Recherche…
+            </p>
+          ) : null}
         </>
       ) : (
         <>
           {appointmentsError ? (
-            <LoadFailureNotice variant="inline" message={appointmentsError} onRetry={() => setRetryKey((k) => k + 1)} />
+            <LoadFailureNotice variant="inline" message={appointmentsError} onRetry={() => setAppointmentsRetry((k) => k + 1)} />
           ) : !appointments ? (
             <p className="flex items-center gap-2 px-1 text-xs text-muted-foreground" role="status">
               <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />

@@ -220,6 +220,11 @@ public static class PlatformReadShape
         "Announcement",
         "AnnouncementId",
         "AlreadySent",
+        // Owner, 2026-12-15: a paid period may include the reminders, which start on the day its cover begins — a
+        // boolean and two dates about the vendor's own period, nothing about a patient.
+        "IncludesReminders",
+        "RemindersStartOn",
+        "RemindersStartedAt",
         "Allowance",
         "Consumed",
         "Remaining",

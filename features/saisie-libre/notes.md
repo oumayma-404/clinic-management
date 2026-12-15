@@ -19,7 +19,7 @@ Owner's pick (2026-12-15): Option 1, « a short fiche ». Build plan: [`blueprin
 - ⚠️ **`procedureType` on a libre is a placeholder, not a name.** Title a séance through `recordTitle()`
   (`web/lib/dental-records/libre.ts`). Three screens read the field raw and called a saisie libre « Soins
   dentaires » (the notes strip, the patient summary, « Facturer ») — found by the QA pass, not by any gate.
-  `check:responsive`'s **N64** now fails any `.procedureType` read on a line that does not decide on the kind.
+  `check:responsive`'s **N66** now fails any `.procedureType` read on a line that does not decide on the kind.
 - ⚠️ **`Kind` on update is tri-state.** Absent = unchanged. `"Fiche"` on a libre = « Compléter en fiche » (≥ 1 act).
   `"Libre"` on a fiche is refused (`fiche_cannot_become_libre`) — it would drop the acts. `SetActs` throws on a
   libre, so no caller can zero its total by accident.
@@ -29,10 +29,10 @@ Owner's pick (2026-12-15): Option 1, « a short fiche ». Build plan: [`blueprin
   → « Corriger la note ». `CORRECTABLE_FICHE_CODES` (`lib/dental-records/save-outcome.ts`) is shared by the fiche
   and the sheet; branch on the code, never the sentence.
 - ⚠️ **« Payé » on a séance has one owner**: `seancePaid()` (`lib/dental-records/seance-paid.ts`) = the note's
-  collected (or `amountPaid`) **plus** `collectedOnTreatment`. A hand-written sum forgets the second half. N63.
+  collected (or `amountPaid`) **plus** `collectedOnTreatment`. A hand-written sum forgets the second half. N65.
 - ⚠️ **Which door opens which form**: a libre opens the sheet, a fiche the fiche modal — from the band, the Fiches
   tab pencil, the notes-strip pencil and `?editRecord=`. `?addLibre=1&appointmentId=` is composed by
-  `libreHref()` beside `ficheHref()` (`lib/visits/fiche-door.ts`). N62 holds the routing.
+  `libreHref()` beside `ficheHref()` (`lib/visits/fiche-door.ts`). N64 holds the routing.
 - ⚠️ **A hand-off between two guarded dialogs waits** (`afterDialogGuardReleased`): the closing dialog steps back
   over its history entry, and a dialog opened before that lands is closed by it. « Compléter en fiche » needs it.
 - ⚠️ **The sheet's visit is fixed when it arrives with one** (an amber row, « À clôturer », a deep link) and the date

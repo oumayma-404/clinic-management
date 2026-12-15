@@ -50,6 +50,7 @@ export function MessagingSection({
         clinicId={clinicId}
         clinicName={clinicName}
         included={messaging.remindersIncluded}
+        startsOn={messaging.remindersStartOn}
         announcement={messaging.announcement}
       />
 

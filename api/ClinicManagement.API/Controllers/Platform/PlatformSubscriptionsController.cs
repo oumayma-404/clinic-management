@@ -1,7 +1,9 @@
+using ClinicManagement.API.BackgroundJobs;
 using ClinicManagement.API.Models;
 using ClinicManagement.Application.Common.Authorization;
 using ClinicManagement.Application.Features.Platform.Commands;
 using ClinicManagement.Application.Features.Platform.Dtos;
+using Hangfire;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -70,17 +72,26 @@ public class PlatformSubscriptionsController : ApiControllerBase
                 Method = request.Method,
                 Reference = request.Reference,
                 Note = request.Note,
+                IncludesReminders = request.IncludesReminders,
             },
             cancellationToken);
 
         if (result.IsSuccess)
         {
+            // A period whose reminders started at once: its « rappels activés » announcement leaves now (the sweep
+            // backs it up).
+            if (result.Value!.AnnouncementId is { } announcementId)
+            {
+                BackgroundJob.Enqueue<PlatformNewsDispatchJob>(job => job.Dispatch(announcementId, CancellationToken.None));
+            }
+
             return Ok(result.Value);
         }
 
         return HandleFailure(
             result,
-            result.Code == RecordSubscriptionPeriodCommandHandler.UnknownClinicCode
+            result.Code is RecordSubscriptionPeriodCommandHandler.UnknownClinicCode
+                or SetClinicRemindersIncludedFromConsoleCommandHandler.NotSoldCode
                 ? StatusCodes.Status404NotFound
                 : StatusCodes.Status400BadRequest);
     }
