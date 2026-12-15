@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { ActivityTrend } from "@/components/activity-trend";
 import { CancelPeriodDialog } from "@/components/cancel-period-dialog";
 import { MessagingSection } from "@/components/messaging-section";
-import { RecordPaymentSheet } from "@/components/record-payment-sheet";
+import { RecordPaymentSheet, remindersLine } from "@/components/record-payment-sheet";
 import { DeleteClinicDialog } from "@/components/delete-clinic-dialog";
 import { ResetClinicPasswordDialog } from "@/components/reset-clinic-password-dialog";
 import { ResetSecondFactorDialog } from "@/components/reset-second-factor-dialog";
@@ -182,7 +182,12 @@ function Subscription({ detail }: { detail: PlatformClinicDetail }) {
         <h2 id="subscription-heading" className="text-base font-semibold">
           Abonnement et paiements
         </h2>
-        <RecordPaymentSheet clinicId={clinic.clinicId} clinicName={clinic.name} endsOn={clinic.endsOn} />
+        <RecordPaymentSheet
+          clinicId={clinic.clinicId}
+          clinicName={clinic.name}
+          endsOn={clinic.endsOn}
+          remindersOffered={detail.messaging !== null && !detail.messaging.remindersIncluded}
+        />
       </div>
 
       <dl className="mt-4 grid grid-cols-1 gap-x-4 gap-y-3 min-[380px]:grid-cols-2 lg:grid-cols-4">
@@ -223,6 +228,10 @@ function Subscription({ detail }: { detail: PlatformClinicDetail }) {
                   : "Ne couvre aucune période"}
                 {entry.reference ? ` · réf. ${entry.reference}` : ""}
               </p>
+
+              {entry.includesReminders && !entry.isCancelled ? (
+                <p className="mt-1 text-xs text-muted-foreground">{remindersLine(entry)}</p>
+              ) : null}
 
               {entry.isCancelled ? (
                 // In words, not only struck through: a strike-through is invisible to a screen reader and to a

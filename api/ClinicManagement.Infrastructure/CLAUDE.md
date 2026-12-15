@@ -430,6 +430,9 @@ documents, nullable-patient appointments, and the multi-tenant clinic/user/docto
 - **`20261202173953_AddPlatformNewsAudience`** — `PlatformNewsBroadcasts.AudienceClinicId` (nullable, no FK, not a
   tenant column) + `Topic` (int, default 0 = product news) + one index. No backfill: every existing news stays
   « every cabinet ». Verified on a DB copy: `verify-schema` diff = that index only. See `features/rappels-announcement/`.
+- **`20261215200307_AddSubscriptionPeriodReminders`** — `SubscriptionPeriods.IncludesReminders` (bool, default
+  false) + `RemindersStartedAtUtc` (nullable). No backfill: every existing period was sold without reminders. Verified
+  on a DB copy: `verify-schema` diff = nothing (no index, no FK). See `features/sms-with-abonnement/`.
 
 ## Repositories (`Repositories/`)
 Concrete EF Core impls of Domain repo interfaces. Pattern: ctor-inject `ApplicationDbContext`; `GetById*` uses

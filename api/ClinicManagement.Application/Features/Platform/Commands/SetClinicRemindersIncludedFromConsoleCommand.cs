@@ -130,25 +130,24 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
                 return Result<PlatformRemindersSwitchedDto>.Failure(NoSubscriptionError, NoSubscriptionCode);
             }
 
-            var currentMonth = ClinicClock.CurrentMonthKey();
-            var entries = await _allowances.GetEntriesAsync(clinic.Id, cancellationToken);
-            var ledger = entries.Select(e => e.ToLedgerEntry()).ToList();
-
             var accountId = PlatformAccessLedger.RequireAccountId(_session);
             var actor = AuditActor.Console(accountId).UserId;
             var now = DateTime.UtcNow;
 
-            if (!subscription.SetRemindersIncluded(request.Included, actor, now))
-            {
-                return await AnswerAsync(clinic.Id, subscription.RemindersIncluded, ledger, currentMonth, cancellationToken);
-            }
+            var staged = await RemindersOptionSwitch.StageAsync(
+                subscription,
+                request.Included,
+                actor,
+                now,
+                _policy.DefaultMessagesPerMonth,
+                _subscriptions,
+                _allowances,
+                cancellationToken);
 
-            await _subscriptions.UpdateAsync(subscription, cancellationToken);
-
-            var entry = PlanForfait(clinic.Id, request.Included, ledger, currentMonth, actor, now);
-            if (entry is not null)
+            if (!staged.Changed)
             {
-                await _allowances.AddEntryAsync(entry, cancellationToken);
+                return await AnswerAsync(
+                    clinic.Id, subscription.RemindersIncluded, staged.LedgerAfter, staged.CurrentMonth, cancellationToken);
             }
 
             await PlatformAccessLedger.RecordAsync(
@@ -159,33 +158,23 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
                 request.Included ? PlatformAccessAction.RemindersIncluded : PlatformAccessAction.RemindersExcluded,
                 now,
                 cancellationToken,
-                messagingAllowanceEntryId: entry?.Id);
+                messagingAllowanceEntryId: staged.Entry?.Id);
 
-            var after = entry is null ? ledger : ledger.Append(entry.ToLedgerEntry()).ToList();
             var announcement = request.Included
                 ? await _announcer.StageAsync(
                     clinic.Id,
-                    MessagingAllowanceLedger.StandingInForce(after, currentMonth) ?? _policy.DefaultMessagesPerMonth,
+                    RemindersOptionSwitch.MonthlyMessages(staged, _policy.DefaultMessagesPerMonth),
                     Guid.NewGuid(),
                     now,
                     cancellationToken)
                 : null;
 
-            // One save for the switch, the forfait and the journal row — through the refold when the forfait moved,
-            // since this month's counting row (and the carry chain after it) must follow the ledger.
-            if (entry is not null)
+            // One save for the switch, the forfait and the journal row.
+            var saved = await RemindersOptionSwitch.SaveAsync(
+                clinic.Id, staged, _allowances, _unitOfWork, _logger, cancellationToken);
+            if (saved.IsFailure)
             {
-                var saved = await MessagingAllowanceRefold.SaveAsync(
-                    clinic.Id, entry, currentMonth, _allowances, _unitOfWork, _logger, cancellationToken);
-
-                if (saved.IsFailure)
-                {
-                    return Result<PlatformRemindersSwitchedDto>.FailureFrom(saved);
-                }
-            }
-            else
-            {
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                return Result<PlatformRemindersSwitchedDto>.FailureFrom(saved);
             }
 
             _logger.LogInformation(
@@ -201,7 +190,8 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
             }
 
             return await AnswerAsync(
-                clinic.Id, request.Included, after, currentMonth, cancellationToken, announcement?.Id);
+                clinic.Id, request.Included, staged.LedgerAfter, staged.CurrentMonth, cancellationToken,
+                announcement?.Id);
         }
         catch (ArgumentException ex)
         {
@@ -212,66 +202,6 @@ public class SetClinicRemindersIncludedFromConsoleCommandHandler
             _logger.LogError(ex, "Error switching the reminders option of clinic {ClinicId}", request.ClinicId);
             return Result<PlatformRemindersSwitchedDto>.Failure("Erreur lors du changement de l'option rappels.");
         }
-    }
-
-    /// <summary>
-    /// The standing entry the switch records, or null where the figure in force is already the right one. Public so
-    /// the rule is assertable without a database.
-    /// </summary>
-    public MessagingAllowanceEntry? PlanForfait(
-        Guid clinicId,
-        bool included,
-        IReadOnlyList<MessagingAllowanceLedgerEntry> ledger,
-        string currentMonth,
-        string actor,
-        DateTime nowUtc)
-    {
-        var inForce = MessagingAllowanceLedger.StandingInForce(ledger, currentMonth);
-
-        if (!included)
-        {
-            return inForce is null or 0
-                ? null
-                : MessagingAllowanceEntry.Create(
-                    clinicId,
-                    MessagingAllowanceKind.Standing,
-                    messages: 0,
-                    effectiveMonth: currentMonth,
-                    recordedAtUtc: nowUtc,
-                    note: "Rappels retirés : plus de nouveau forfait. Les messages non utilisés restent acquis.",
-                    recordedBy: actor);
-        }
-
-        if (inForce is > 0)
-        {
-            return null;
-        }
-
-        var figure = LastFigureOrDefault(ledger);
-        return MessagingAllowanceEntry.Create(
-            clinicId,
-            MessagingAllowanceKind.Standing,
-            messages: figure,
-            effectiveMonth: currentMonth,
-            recordedAtUtc: nowUtc,
-            note: $"Rappels inclus : {figure} messages par mois.",
-            recordedBy: actor);
-    }
-
-    /// <summary>
-    /// The last monthly figure the cabinet had above zero — so switching off and on again gives back a forfait raised
-    /// to 400 rather than the default — else the deployment's default.
-    /// </summary>
-    private int LastFigureOrDefault(IReadOnlyList<MessagingAllowanceLedgerEntry> ledger)
-    {
-        var last = ledger
-            .Where(e => !e.IsCancelled && e.Kind == MessagingAllowanceKind.Standing && e.Messages > 0)
-            .OrderBy(e => e.EffectiveMonth, StringComparer.Ordinal)
-            .ThenBy(e => e.RecordedAtUtc)
-            .ThenBy(e => e.Id)
-            .LastOrDefault();
-
-        return last?.Messages ?? _policy.DefaultMessagesPerMonth;
     }
 
     private async Task<Result<PlatformRemindersSwitchedDto>> AnswerAsync(

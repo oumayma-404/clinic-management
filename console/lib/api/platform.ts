@@ -276,6 +276,8 @@ export interface PlatformMessaging {
   whatsAppOffered: boolean;
   /** The « rappels activés » announcement of the current activation; null = never announced (or reminders off). */
   announcement: PlatformRemindersAnnouncement | null;
+  /** While off: the day a period sold « avec rappels SMS » switches them on. Null = none waiting. */
+  remindersStartOn: string | null;
   consumed: number | null;
   remaining: number | null;
   measured: boolean;
@@ -498,6 +500,10 @@ export interface PlatformSubscriptionEntry {
    * not the latest one, which is precisely the case a correction is for.
    */
   ifCancelled: PlatformCancellationPreview | null;
+  /** Sold « avec rappels SMS »: they switch on `remindersStartOn` (the period's first day); `remindersStartedAt` once they did. */
+  includesReminders: boolean;
+  remindersStartOn: string | null;
+  remindersStartedAt: string | null;
 }
 
 /** Where the cabinet would stand if one entry went. Every field is the server's. */
@@ -542,6 +548,11 @@ export interface PlatformPaymentRecorded {
   stateLabel: string;
   daysRemaining: number | null;
   alreadyRecorded: boolean;
+  includesReminders: boolean;
+  remindersStartOn: string | null;
+  remindersStartedAt: string | null;
+  /** Set when the reminders switched on with this payment: its « rappels activés » e-mail is queued. */
+  announcementId: string | null;
 }
 
 /**

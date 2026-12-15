@@ -76,6 +76,16 @@ internal sealed class FakeSubscriptionRepository : IClinicSubscriptionRepository
         Guid clinicId, CancellationToken cancellationToken = default) =>
         Task.FromResult(ReportRows.FirstOrDefault(r => r.ClinicId == clinicId));
 
+    /// <summary>The repository's predicate, over the same entries.</summary>
+    public Task<IReadOnlyList<Guid>> GetClinicIdsWithPendingRemindersAsync(
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Guid>>(_entries
+            .Where(e => e.IncludesReminders && e.RemindersStartedAtUtc == null && !e.IsCancelled)
+            .Select(e => e.ClinicId)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToList());
+
     public Task AddEntryAsync(SubscriptionPeriod entry, CancellationToken cancellationToken = default)
     {
         _entries.Add(entry);
