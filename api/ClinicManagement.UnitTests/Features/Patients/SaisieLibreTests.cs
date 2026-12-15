@@ -413,6 +413,127 @@ public class SaisieLibreTests
         h.Uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    private static Invoice BilledLibre(Harness h, DentalRecord record, decimal total, decimal collected)
+    {
+        var invoice = new Invoice(Guid.NewGuid(), h.Patient.ClinicId, h.Patient.Id, dentalRecordId: record.Id);
+        invoice.SetLines(new[] { (DentalRecord.LibreDesignation, 1, total, (Guid?)record.Id) });
+        invoice.Issue("2026-0090");
+        if (collected > 0m)
+        {
+            invoice.RecordPayment(collected, PaymentMethod.Cash, Intervention);
+        }
+        h.Invoices.Setup(r => r.GetDentalRecordLinksAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { (record.Id, invoice.Id, (string?)"2026-0090", invoice.Status) });
+        h.Invoices.Setup(r => r.GetByIdAsync(invoice.Id, It.IsAny<CancellationToken>())).ReturnsAsync(invoice);
+        h.CreditNotes.Setup(r => r.GetTotalForInvoiceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(0m);
+        return invoice;
+    }
+
+    private static Appointment Visit(Harness h, Guid? planItemId = null) =>
+        new(Guid.NewGuid(), h.Patient.ClinicId, h.Patient.Id, null, Intervention, TimeSpan.FromMinutes(30),
+            treatmentPlanItemId: planItemId);
+
+    // A bounced cheque leaves the note at 100 and nothing collected: the libre still owes 100, it is not erased.
+    [Fact]
+    public async Task A_Billed_Libre_Whose_Payment_Was_Voided_Keeps_What_It_Owes()
+    {
+        var h = new Harness();
+        var record = Libre(h, 100m);
+        h.Records.Setup(r => r.GetByIdAsync(record.Id, It.IsAny<CancellationToken>())).ReturnsAsync(record);
+        StubNoToothStates(h, record.Id);
+        BilledLibre(h, record, total: 100m, collected: 0m);
+
+        var result = await h.UpdateHandler().Handle(LibreUpdate(h, record.Id, 0m), CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(100m, result.Value!.Cost);
+        Assert.Equal(0m, result.Value.AmountPaid);
+    }
+
+    // Lowering a billed libre's amount is still « Corriger la note », never a quiet edit of the total.
+    [Fact]
+    public async Task Lowering_A_Billed_Libre_Still_Asks_For_The_Correction()
+    {
+        var h = new Harness();
+        var record = Libre(h, 50m);
+        h.Records.Setup(r => r.GetByIdAsync(record.Id, It.IsAny<CancellationToken>())).ReturnsAsync(record);
+        BilledLibre(h, record, total: 50m, collected: 50m);
+
+        var result = await h.UpdateHandler().Handle(LibreUpdate(h, record.Id, 45m), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains(result.Code, new[] { DentalRecordBillingRefusals.PaymentLoweredCode, DentalRecordBillingRefusals.ActsChangedCode });
+        h.Uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // A colleague completed the libre into a fiche meanwhile: the stale save is a 409, not « Au moins un acte ».
+    [Fact]
+    public async Task A_Stale_Save_Is_A_Conflict_Before_Any_Kind_Refusal()
+    {
+        var h = new Harness();
+        var record = new DentalRecord(Guid.NewGuid(), h.Patient.Id, h.Patient.ClinicId, Intervention, 0m, true);
+        record.SetActs(new[] { Act(90m) });
+        h.Records.Setup(r => r.GetByIdAsync(record.Id, It.IsAny<CancellationToken>())).ReturnsAsync(record);
+        var stale = LibreUpdate(h, record.Id, 0m);
+        stale.Version = 7;
+
+        await Assert.ThrowsAsync<ClinicManagement.Application.Common.Exceptions.ConflictException>(
+            () => h.UpdateHandler().Handle(stale, CancellationToken.None));
+    }
+
+    // Only a fiche may say a devis step was done, so a libre may not close a visit booked for one.
+    [Fact]
+    public async Task A_Libre_On_A_Visit_Booked_For_A_Devis_Step_Is_Refused()
+    {
+        var h = new Harness();
+        var visit = Visit(h, planItemId: Guid.NewGuid());
+        h.Appointments.Setup(r => r.GetByIdAsync(visit.Id, It.IsAny<CancellationToken>())).ReturnsAsync(visit);
+        var command = LibreCreate(h, 0m);
+        command.NoVisit = false;
+        command.AppointmentId = visit.Id;
+
+        var result = await h.CreateHandler().Handle(command, CancellationToken.None);
+
+        Assert.Equal(SaisieLibreRules.VisitOnTreatmentStepCode, result.Code);
+        h.Uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // A libre saved with « Aucun » can be tied to its visit later, which is what closes that visit.
+    [Fact]
+    public async Task A_Libre_Saved_With_Aucun_Can_Be_Tied_To_Its_Visit()
+    {
+        var h = new Harness();
+        var record = Libre(h, 0m);
+        h.Records.Setup(r => r.GetByIdAsync(record.Id, It.IsAny<CancellationToken>())).ReturnsAsync(record);
+        StubNoToothStates(h, record.Id);
+        var visit = Visit(h);
+        h.Appointments.Setup(r => r.GetByIdAsync(visit.Id, It.IsAny<CancellationToken>())).ReturnsAsync(visit);
+        var command = LibreUpdate(h, record.Id, 0m);
+        command.AppointmentId = visit.Id;
+
+        var result = await h.UpdateHandler().Handle(command, CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(visit.Id, record.AppointmentId);
+    }
+
+    [Fact]
+    public async Task A_Linked_Libre_Keeps_Its_Visit()
+    {
+        var h = new Harness();
+        var record = new DentalRecord(Guid.NewGuid(), h.Patient.Id, h.Patient.ClinicId, Intervention, 0m, true,
+            appointmentId: Guid.NewGuid());
+        record.MarkAsLibre();
+        h.Records.Setup(r => r.GetByIdAsync(record.Id, It.IsAny<CancellationToken>())).ReturnsAsync(record);
+        var command = LibreUpdate(h, record.Id, 0m);
+        command.AppointmentId = Guid.NewGuid();
+
+        var result = await h.UpdateHandler().Handle(command, CancellationToken.None);
+
+        Assert.Equal(SaisieLibreRules.VisitAlreadyLinkedCode, result.Code);
+    }
+
     // ── mirrors ────────────────────────────────────────────────────────────────────────────────────────
 
     // A new kind must be labelled for the CSV export and priced by `RecomputeDerived`, or it throws there.

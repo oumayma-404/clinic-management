@@ -81,7 +81,9 @@ test.describe("HP-23 · saisie libre @mutating @t0", () => {
     expect(mil(Number(summary.outstanding ?? summary.balance ?? 0)), "a libre never leaves a « Reste à payer »").toBe(0)
 
     // The band lists it with its money, newest first.
-    await expect(page.getByRole("button", { name: /Ouvrir la saisie libre du/ }).first()).toContainText("80,000")
+    const band = page.locator("section").filter({ has: page.getByRole("heading", { name: "Historique" }) }).first()
+    await expect(band).toContainText("payé 80,000")
+    await expect(band.getByRole("button", { name: /^Modifier la saisie libre du/ })).toBeVisible()
   })
 
   test("LIBRE-02 · « À clôturer » → « Saisie libre » closes the séance", async ({ api, page, patient, sharedContext }) => {
@@ -94,7 +96,7 @@ test.describe("HP-23 · saisie libre @mutating @t0", () => {
     if (await venu.isVisible().catch(() => false)) await venu.click()
     await page.getByRole("button", { name: `Saisie libre pour la séance de ${p.name}` }).click()
 
-    await expect(page).toHaveURL(new RegExp(`/patients/${p.id}`))
+    await expect(page, "the sheet opens on the list, which keeps its place").toHaveURL(/\/a-cloturer/)
     const d = sheet(page)
     await expect(d.locator("#libre-visit"), "the visit is fixed, not offered").not.toHaveText(/Aucun/)
     await d.locator("#libre-note").fill("Contrôle, rien à signaler")
@@ -134,14 +136,24 @@ test.describe("HP-23 · saisie libre @mutating @t0", () => {
     expect(mil(Number(records[0].collectedOnTreatment ?? 0))).toBe(mil(150))
   })
 
-  test("LIBRE-04 · « Aucun » by default: a visit that day stays in « À clôturer »", async ({ api, page, patient, sharedContext }) => {
+  test("LIBRE-04 · today's visit is proposed, and « Aucun » keeps it in « À clôturer »", async ({ api, page, patient, sharedContext }) => {
     const p = await patient("Libre04")
-    const visit = await pastVisit(api, p.id)
+    // Booked early TODAY whatever the hour: « 90 minutes ago » is yesterday for the first 90 minutes of a day.
+    const act = await api.singleSeanceAct()
+    const visit = await api.createAppointment({
+      patientId: p.id,
+      appointmentDateTime: new Date(`${todayIso()}T00:01:00`).toISOString(),
+      durationMinutes: 1,
+      procedures: [{ procedureTypeId: act.id, agreedCost: null }],
+    })
 
     await gotoApp(page, `/patients/${p.id}`, sharedContext)
     await page.getByRole("button", { name: "Saisie libre", exact: true }).click()
     const d = sheet(page)
-    await expect(d.locator("#libre-visit"), "a saisie is tied to a visit only when somebody says so").toHaveText(/Aucun/)
+    await expect(d.locator("#libre-visit"), "today's one visit is proposed").not.toHaveText(/Aucun/)
+    await d.locator("#libre-visit").click()
+    await page.getByRole("option", { name: "Aucun", exact: true }).click()
+    await expect(d.locator("#libre-visit"), "« Aucun » is a real answer").toHaveText(/Aucun/)
     await d.locator("#libre-note").fill("Appel du patient")
     await d.getByRole("button", { name: /^Enregistrer$/ }).click()
     await expect(d).toBeHidden()
@@ -168,8 +180,9 @@ test.describe("HP-23 · saisie libre @mutating @t0", () => {
     const libreId = body(created).id
 
     await gotoApp(page, `/patients/${p.id}`, sharedContext)
-    await page.getByRole("button", { name: /Ouvrir la saisie libre du/ }).first().click()
-    await sheet(page).getByRole("button", { name: /Compléter en fiche/ }).click()
+    await page.getByRole("button", { name: /^Modifier la saisie libre du/ }).first().click()
+    await sheet(page).getByRole("button", { name: "Autres actions" }).click()
+    await page.getByRole("menuitem", { name: /Compléter en fiche/ }).click()
 
     const fiche = page.locator('[role="dialog"]').filter({ hasText: /Actes de la séance/ }).last()
     await expect(fiche).toBeVisible()

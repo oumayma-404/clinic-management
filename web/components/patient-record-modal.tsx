@@ -45,7 +45,7 @@ import type {
   AppointmentProcedureDto,
   TreatmentPlanItemStepDto,
 } from "@/lib/api/types"
-import { formatAmount, formatDT, parseAmountInput, quoteFr, roundMillimes, todayLocalIso } from "@/lib/format"
+import { formatAmount, formatDT, formatDate, parseAmountInput, quoteFr, roundMillimes, todayLocalIso } from "@/lib/format"
 import type { BilledNoteFigures } from "@/lib/fiche-note-figures"
 import { conditionStyle, needsTreatment, serializeSurfaces } from "@/components/odontogram-conditions"
 import { ARCH_QUADRANTS_BY_VIEW, FDI_BY_VIEW, isAdultTooth } from "@/components/tooth-multiselect"
@@ -1820,6 +1820,9 @@ export function PatientRecordModal({
   // paying the rest of a balance in a second visit had to be taken to « Factures » and recorded there, on a screen
   // reception does not necessarily have. The server has always accepted it, and its guard is authoritative.
   const overpaid = roundMillimes(paidAmount) > roundMillimes(grandTotal)
+  /** « Compléter en fiche »: the libre's money is already there, so « Payé dépasse » waits for the first priced act. */
+  const completingLibre = record?.kind === "Libre"
+  const libreAlreadyPaid = completingLibre ? (record?.collectedOnNote ?? record?.amountPaid ?? 0) : 0
 
   /**
    * The amount already on the note. Lowering it is a correction (`dental_record_payment_lowered` without a
@@ -2476,6 +2479,21 @@ export function PatientRecordModal({
           made adding a second act look like losing the first.
         */}
         <div ref={actsAnchorRef} className="space-y-2" data-guide="record-acts">
+          {completingLibre && record && (
+            <p
+              role="status"
+              className="rounded-xl border border-teal-600/25 bg-teal-600/[0.06] p-3 text-sm dark:border-teal-400/30 dark:bg-teal-400/10"
+            >
+              Vient de la saisie libre du {formatDate(record.interventionDate)}
+              {libreAlreadyPaid > 0 && (
+                <>
+                  {" · "}
+                  <strong className="font-semibold">{formatDT(libreAlreadyPaid)} déjà payés</strong>
+                </>
+              )}
+              {" — ajoutez les actes."}
+            </p>
+          )}
           <div className="flex flex-wrap items-baseline gap-x-2">
             <Label className="text-xs font-semibold">Actes de la séance</Label>
             <span className="text-2xs tabular-nums text-muted-foreground">{actsSummary}</span>
@@ -3250,7 +3268,7 @@ export function PatientRecordModal({
             */}
             {!withholdSeanceMoneyFields && (
             <div className="w-full text-xs sm:w-auto">
-              {overpaid ? (
+              {overpaid && !(completingLibre && grandTotal === 0) ? (
                 <p role="status" className="font-medium text-destructive">
                   {twoPaidFields ? "« Payé (séance) »" : "« Payé »"} dépasse le total de la séance ({formatDT(grandTotal)}).{" "}
                   {/*

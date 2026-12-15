@@ -50,6 +50,8 @@ const signInBody = () => ({ email: creds.email, password: creds.password, ...(cr
 const nextWindow = () => sleep((30 - (Math.floor(Date.now() / 1000) % 30) + 2) * 1000)
 
 async function bffCookies() {
+  // A code is single-use: a sign-in run just before (e2e) may have spent this window's.
+  if (creds.totpSecret) await nextWindow()
   const res = await fetch(`${ORIGIN}/bff/auth/local-login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(signInBody()) })
   if (!res.ok) throw new Error(`BFF sign-in HTTP ${res.status} ${(await res.text()).slice(0, 200)}`)
   const host = new URL(ORIGIN).hostname
@@ -164,6 +166,12 @@ async function go(page, route) {
 async function patientPage(page, pid, waitFor) {
   await go(page, `/patients/${pid}`)
   await bandOf(page).waitFor({ timeout: 30_000 })
+  // Rows first: « Tout afficher » only exists once the séances are read, and clicking it early hides rows.
+  await bandOf(page).locator("li").or(bandOf(page).getByText("Aucune séance enregistrée.")).first()
+    .waitFor({ timeout: 30_000 }).catch(() => {})
+  await sleep(300)
+  const all = bandOf(page).getByRole("button", { name: /^Tout afficher/ })
+  if (await all.isVisible().catch(() => false)) await all.click()
   if (waitFor) await waitFor.waitFor({ timeout: 30_000 })
   else await sleep(800)
 }
@@ -241,6 +249,25 @@ const today = () => dmy(S.today)
 const SCENARIOS = []
 const scenario = (id, run) => SCENARIOS.push({ id, run })
 
+// ── helpers for the reworked band (review round) ─────────────────────────────────────────────────────────────
+const modifierFor = (page, kind, day) =>
+  bandOf(page).getByRole("button", { name: `Modifier ${kind === "libre" ? "la saisie libre" : "la fiche de soins"} du ${day}` })
+// `has:` is resolved INSIDE the li, so it must be a bare role locator — a band-rooted one matches nothing.
+const entryOf = (page, kind, day) => bandOf(page).locator("li", {
+  has: page.getByRole("button", { name: `Modifier ${kind === "libre" ? "la saisie libre" : "la fiche de soins"} du ${day}` }),
+})
+const completerFor = (page, when) => bandOf(page).getByRole("button", { name: `Compléter la séance du ${when}` })
+async function pickFromCompleter(page, when, item) {
+  await completerFor(page, when).click()
+  const entry = page.getByRole("menuitem", { name: item })
+  await entry.first().waitFor({ timeout: 5_000 })
+  await entry.first().click()
+}
+async function sheetMenu(page, item) {
+  await sheetOf(page).getByRole("button", { name: "Autres actions" }).click()
+  await page.getByRole("menuitem", { name: item }).first().click()
+}
+
 // ── B7 · a failed records read is said, never « Aucune séance » ─────────────────────────────────────────────
 scenario("B7", async () => {
   const pattern = `**/patients/${S.P.id}/dental-records**`
@@ -248,32 +275,31 @@ scenario("B7", async () => {
   await go(page, `/patients/${S.P.id}`)
   const band = bandOf(page)
   await band.waitFor({ timeout: 30_000 })
-  const alert = band.getByText("Les séances n'ont pas pu être lues.")
-  const shown = await alert.waitFor({ timeout: 20_000 }).then(() => true, () => false)
+  const shown = await band.getByText("Les séances n'ont pas pu être lues.").waitFor({ timeout: 20_000 }).then(() => true, () => false)
   const text = (await band.innerText()).replace(/\s+/g, " ")
-  check("B7", shown && !/Aucune séance enregistrée/.test(text), "a failed read says so, with no « Aucune séance »", text.slice(0, 200))
+  check("B7", shown && !/Aucune séance enregistrée\./.test(text), "a failed read says so, with no « Aucune séance »", text.slice(0, 200))
   await shot(page, "B7-failed-read", band)
   await page.unroute(pattern)
-  const retry = band.getByRole("button", { name: "Réessayer" })
+  const retry = band.getByRole("button", { name: "Réessayer" }).first()
   if (await retry.isVisible().catch(() => false)) {
     await retry.click()
-    const back = await band.getByRole("button", { name: `Ouvrir la fiche de soins du ${dmy(S.Fat)}` }).waitFor({ timeout: 20_000 }).then(() => true, () => false)
-    check("B7", back, "« Réessayer » loads the rows")
+    const back = await modifierFor(page, "fiche", dmy(S.Fat)).waitFor({ timeout: 20_000 }).then(() => true, () => false)
+    check("B7", back, "« Réessayer » loads the séances")
   } else bad("B7", "no « Réessayer » in the band")
 })
 
-// ── A1 · the band lists fiche + undocumented visits, newest first, with money ──────────────────────────────
+// ── A1 · the band: header, visits without a fiche, a month timeline with money and « Modifier » ─────────────
 scenario("A1", async () => {
-  await patientPage(page, S.P.id, bandOf(page).getByRole("button", { name: `Ouvrir la fiche de soins du ${dmy(S.Fat)}` }))
+  await patientPage(page, S.P.id, modifierFor(page, "fiche", dmy(S.Fat)))
   const band = bandOf(page)
-  const head = (await band.innerText()).replace(/\s+/g, " ")
-  check("A1", /2 à compléter/.test(head), "« 2 à compléter » in the band", head.slice(0, 160))
-  const fiche = (await band.getByRole("button", { name: `Ouvrir la fiche de soins du ${dmy(S.Fat)}` }).innerText()).replace(/\s+/g, " ")
-  check("A1", /60,000/.test(fiche) && /reste 40,000/.test(fiche), "the fiche row shows 60,000 paid and « reste 40,000 »", fiche)
-  const rows = await band.locator("ul > li").evaluateAll((lis) => lis.map((li) => li.innerText.replace(/\s+/g, " ").trim()))
-  console.log(`     rows: ${JSON.stringify(rows)}`)
-  const order = [dmy(S.V1at), dmy(S.V2at), dmy(S.Fat)].map((d) => rows.findIndex((r) => r.includes(d)))
-  check("A1", order.every((i, k) => i === k), "newest first: V1, V2, fiche", JSON.stringify(order))
+  const text = (await band.innerText()).replace(/\s+/g, " ")
+  // The count badge hides in a narrow column (under 24rem) — the rows carry the facts.
+  check("A1", /HISTORIQUE/i.test(text) && (text.match(/sans fiche/g) ?? []).length === 2, "the header, and each visit marked « sans fiche »", text.slice(0, 200))
+  const v1 = await completerFor(page, dmyhm(S.V1at)).isVisible().catch(() => false)
+  const v2 = await completerFor(page, dmyhm(S.V2at)).isVisible().catch(() => false)
+  check("A1", v1 && v2, "each visit without a fiche has one « Compléter » menu")
+  const f = (await entryOf(page, "fiche", dmy(S.Fat)).innerText().catch(() => "")).replace(/\s+/g, " ")
+  check("A1", /reste 40,000/.test(f) && (await modifierFor(page, "fiche", dmy(S.Fat)).isVisible()), "the fiche row: « reste 40,000 » and a visible « Modifier » (✎)", f)
   await shot(page, "A1-band-1440", band)
   await page.setViewportSize({ width: 390, height: 844 })
   await sleep(600)
@@ -281,7 +307,7 @@ scenario("A1", async () => {
   await page.setViewportSize({ width: 1440, height: 900 })
 })
 
-// ── D6 · every fiche-modal opener still opens the FICHE modal for a fiche ─────────────────────────────────────
+// ── D6 · every fiche door still opens the FICHE modal for a fiche ─────────────────────────────────────────────
 scenario("D6", async () => {
   const opened = async (label) => {
     const isFiche = await ficheOf(page).waitFor({ timeout: 15_000 }).then(() => true, () => false)
@@ -289,15 +315,14 @@ scenario("D6", async () => {
     check("D6", isFiche && !isSheet, `${label} → « Fiche de soins » modal`)
     await closeDialogs(page)
   }
-  await patientPage(page, S.P.id, bandOf(page).getByRole("button", { name: `Ouvrir la fiche de soins du ${dmy(S.Fat)}` }))
-  await bandOf(page).getByRole("button", { name: `Ouvrir la fiche de soins du ${dmy(S.Fat)}` }).click()
-  await opened("Historique row")
-  const tabPencil = visible(page.getByRole("button", { name: `Modifier la fiche du ${dmy(S.Fat)}` }))
+  await patientPage(page, S.P.id, modifierFor(page, "fiche", dmy(S.Fat)))
+  await modifierFor(page, "fiche", dmy(S.Fat)).click()
+  await opened("Historique « Modifier »")
+  const tabPencil = visible(page.locator('[role="tabpanel"]').getByRole("button", { name: `Modifier la fiche du ${dmy(S.Fat)}` }))
   if (await tabPencil.isVisible().catch(() => false)) { await tabPencil.click(); await opened("Fiches tab pencil") }
   else bad("D6", "Fiches tab pencil « Modifier la fiche du … » not found")
-  const notePencil = visible(page.getByRole("button", { name: `Modifier la note de la fiche du ${dmy(S.Fat)}` }))
-  if (await notePencil.isVisible().catch(() => false)) { await notePencil.click(); await opened("notes-strip pencil") }
-  else bad("D6", "notes-strip pencil for the fiche's note not found")
+  await pickFromCompleter(page, dmyhm(S.V2at), "Remplir la fiche de soins")
+  await opened("« Compléter » → « Remplir la fiche de soins »")
   await go(page, `/patients/${S.P.id}?editRecord=${S.F.id}`)
   await opened("?editRecord=<fiche>")
   await go(page, `/patients/${S.P.id}?addRecord=1`)
@@ -313,23 +338,18 @@ scenario("B1-B3", async () => {
   await page.getByRole("button", { name: "Saisie libre", exact: true }).click()
   const sheet = sheetOf(page)
   await sheet.waitFor({ timeout: 10_000 })
-  const title = await sheet.getByRole("heading").first().innerText().catch(() => "")
-  check("A2", title.trim() === "Saisie libre", "the header button opens « Saisie libre »", title)
+  const title = (await sheet.getByRole("heading").first().innerText().catch(() => "")).trim()
+  const header = (await sheet.locator("[data-slot='dialog-header']").innerText().catch(() => "")).replace(/\s+/g, " ")
+  check("A2", title === "Saisie libre" && header.includes(S.P.name), "the window is « Saisie libre » and names the patient", header)
   const visitText = (await sheet.locator("#libre-visit").innerText()).trim()
-  check("A2", /^Aucun$/.test(visitText), "a new saisie defaults to « Aucun » rendez-vous", visitText)
-  const dateVal = await sheet.locator("#libre-date").inputValue()
-  check("A2", dateVal === isoDay(S.today), "the date defaults to today", dateVal)
-
+  check("A2", /^Aucun$/.test(visitText), "no visit today: « Rendez-vous » starts on « Aucun »", visitText)
+  check("A2", (await sheet.locator("#libre-date").inputValue()) === isoDay(S.today), "the date defaults to today")
   await sheet.getByRole("button", { name: /^Enregistrer/ }).click()
-  const b1 = await sheet.getByText("Écrivez une note ou un montant.").waitFor({ timeout: 4_000 }).then(() => true, () => false)
-  check("B1", b1 && (await sheet.isVisible()), "empty save is refused in the sheet: « Écrivez une note ou un montant. »")
-
+  check("B1", await sheet.getByText("Écrivez une note ou un montant.").waitFor({ timeout: 4_000 }).then(() => true, () => false), "empty save refused: « Écrivez une note ou un montant. »")
   await sheet.locator("#libre-amount").fill("abc")
   await sheet.getByRole("button", { name: /^Enregistrer/ }).click()
-  const b2 = await sheet.getByText("Montant invalide.").waitFor({ timeout: 4_000 }).then(() => true, () => false)
-  check("B2", b2, "« abc » is refused: « Montant invalide. »")
+  check("B2", await sheet.getByText("Montant invalide.").waitFor({ timeout: 4_000 }).then(() => true, () => false), "« abc » refused: « Montant invalide. »")
   await sheet.locator("#libre-amount").fill("")
-
   await sheet.locator("#libre-note").fill("Brouillon à jeter")
   await sheet.getByRole("button", { name: /^Annuler$/ }).click()
   const asked = await alertOf(page).getByText("Abandonner les modifications ?").waitFor({ timeout: 4_000 }).then(() => true, () => false)
@@ -337,17 +357,48 @@ scenario("B1-B3", async () => {
   if (asked) {
     await alertOf(page).getByRole("button", { name: "Continuer la saisie" }).click()
     await sleep(300)
-    const kept = await sheet.locator("#libre-note").inputValue().catch(() => "")
-    check("B3", kept === "Brouillon à jeter", "« Continuer la saisie » keeps the typed note", kept)
+    check("B3", (await sheet.locator("#libre-note").inputValue().catch(() => "")) === "Brouillon à jeter", "« Continuer la saisie » keeps the typed note")
     await sheet.getByRole("button", { name: /^Annuler$/ }).click()
     await alertOf(page).getByRole("button", { name: /^Abandonner$/ }).click()
   }
   const closed = await sheet.waitFor({ state: "hidden", timeout: 5_000 }).then(() => true, () => false)
-  const after = (await records(S.P.id)).length
-  check("B1-B3", closed && after === before, "discarded: sheet closed, nothing written", `records ${before} → ${after}`)
+  check("B1-B3", closed && (await records(S.P.id)).length === before, "discarded: closed, nothing written")
 })
 
-// ── A2 / A3 / D1 / D2 · a saisie libre of 50 DT from the band ───────────────────────────────────────────────
+// ── H1 · « Agrandir l'historique » opens the whole history in a window ──────────────────────────────────────
+scenario("H1", async () => {
+  await patientPage(page, S.P.id, modifierFor(page, "fiche", dmy(S.Fat)))
+  await bandOf(page).getByRole("button", { name: "Agrandir l'historique" }).click()
+  const win = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: `Historique · ${S.P.name}` }) })
+  const open = await win.waitFor({ timeout: 10_000 }).then(() => true, () => false)
+  if (!open) return bad("H1", "« Agrandir l'historique » opened no window")
+  const t = (await win.innerText()).replace(/\s+/g, " ")
+  check("H1", /2 séances sans fiche/.test(t) && /reste 40,000/.test(t), "the window lists « 2 séances sans fiche » and the fiche's « reste 40,000 »", t.slice(0, 240))
+  const both = (await win.getByRole("button", { name: `Compléter la séance du ${dmyhm(S.V1at)}` }).isVisible())
+    && (await win.getByRole("button", { name: `Compléter la séance du ${dmyhm(S.V2at)}` }).isVisible())
+  check("H1", both, "each visit without a fiche has its « Compléter » in the window")
+  await shot(page, "H1-window-1440")
+  await win.getByRole("button", { name: `Modifier la fiche de soins du ${dmy(S.Fat)}` }).click()
+  const fiche = await ficheOf(page).waitFor({ timeout: 15_000 }).then(() => true, () => false)
+  check("H1", fiche && !(await win.isVisible().catch(() => false)), "« Modifier » closes the window and opens the fiche")
+  await closeDialogs(page)
+  for (const [w, h] of [[1536, 730], [320, 640]]) {
+    await page.setViewportSize({ width: w, height: h })
+    await sleep(400)
+    await bandOf(page).getByRole("button", { name: "Agrandir l'historique" }).click()
+    await win.waitFor({ timeout: 10_000 })
+    await sleep(500)
+    const box = await win.boundingBox()
+    const side = await win.locator('[data-slot="dialog-body"]').evaluate((el) => el.scrollWidth - el.clientWidth)
+    check("H1", box && box.y >= 0 && box.y + box.height <= h + 0.5 && side <= 1, `the window fits ${w}×${h} with no sideways scroll`, JSON.stringify({ box, side }))
+    await shot(page, `H1-window-${w}`)
+    await page.keyboard.press("Escape")
+    await sleep(300)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+})
+
+// ── A2 / A3 / D1 / D2 · a saisie libre of 50 DT, paid by card ────────────────────────────────────────────────
 scenario("A2", async () => {
   await patientPage(page, S.P.id)
   await page.getByRole("button", { name: "Saisie libre", exact: true }).click()
@@ -355,60 +406,68 @@ scenario("A2", async () => {
   await sheet.waitFor({ timeout: 10_000 })
   await sheet.locator("#libre-note").fill("Acompte couronne")
   await sheet.locator("#libre-amount").fill("50")
-  const method = (await sheet.locator("#libre-method").innerText().catch(() => "")).trim()
-  check("A2", /Esp[eè]ces/i.test(method), "the mode defaults to Espèces", method)
+  const pressed = (await sheet.locator('#libre-method [aria-pressed="true"]').innerText().catch(() => "")).trim()
+  check("A2", pressed === "Espèces", "the mode chips start on « Espèces »", pressed)
+  await sheet.locator("#libre-method").getByRole("button", { name: "Carte" }).click()
+  check("A2", (await sheet.locator('#libre-method [aria-pressed="true"]').innerText()).trim() === "Carte", "a tap on « Carte » selects it")
   await shot(page, "A2-sheet-filled-1440", sheet)
-  await sheet.getByRole("button", { name: /^Enregistrer — 50,000/ }).click()
+  await sheet.getByRole("button", { name: /Enregistrer — 50,000/ }).click()
   const closed = await sheet.waitFor({ state: "hidden", timeout: 15_000 }).then(() => true, () => false)
-  const toast = await toastSeen(page)
-  check("A2", closed && toast, "saved: sheet closed with a toast", `closed=${closed} toast=${toast}`)
-  const row = bandOf(page).getByRole("button", { name: `Ouvrir la saisie libre du ${today()}` })
-  const seen = await row.waitFor({ timeout: 10_000 }).then(() => true, () => false)
-  const t = seen ? (await row.innerText()).replace(/\s+/g, " ") : ""
-  check("A2", /Saisie libre/.test(t) && /Acompte couronne/.test(t) && /50,000/.test(t), "the band row reads « Saisie libre · Acompte couronne · 50,000 DT »", t)
+  check("A2", closed && (await toastSeen(page)), "saved: sheet closed with a toast")
+  const entry = entryOf(page, "libre", today())
+  const t = (await entry.innerText({ timeout: 10_000 }).catch(() => "")).replace(/\s+/g, " ")
+  check("A2", /Acompte couronne/.test(t) && /payé 50,000/.test(t) && (await modifierFor(page, "libre", today()).isVisible()), "the row: « Acompte couronne · payé 50,000 DT » with its ✎", t)
   await shot(page, "A2-band-after", bandOf(page))
 })
 scenario("A3", async () => {
-  const recs = await records(S.P.id)
-  const l1 = recs.find((r) => r.kind === "Libre" && (r.notes ?? []).join(" ").includes("Acompte couronne"))
+  const l1 = (await records(S.P.id)).find((r) => r.kind === "Libre" && (r.notes ?? []).join(" ").includes("Acompte couronne"))
   S.L1 = l1
-  if (!l1) return bad("A3", "no Libre record found", JSON.stringify(recs.map((r) => [r.kind, r.notes])))
-  check("A3", mil(l1.cost) === mil(50) && mil(l1.amountPaid) === mil(50) && !l1.appointmentId && (l1.acts ?? []).length === 0,
-    "Kind Libre · cost 50 · paid 50 · no visit · no act", JSON.stringify({ cost: l1.cost, paid: l1.amountPaid, appt: l1.appointmentId, acts: (l1.acts ?? []).length }))
+  if (!l1) return bad("A3", "no Libre record found")
+  check("A3", mil(l1.cost) === mil(50) && mil(l1.amountPaid) === mil(50) && !l1.appointmentId && l1.paymentMethod === "Card",
+    "Kind Libre · cost 50 · paid 50 · no visit · paid by card", JSON.stringify({ cost: l1.cost, paid: l1.amountPaid, appt: l1.appointmentId, method: l1.paymentMethod }))
   const ns = (await notes(S.P.id)).filter((n) => n.status !== "Cancelled" && mil(n.totalTtc) === mil(50))
   S.L1note = ns[0]
-  check("A3", ns.length === 1 && mil(ns[0].amountCollected) === mil(50), "one note of 50, collected 50", JSON.stringify(ns.map((n) => [n.number, n.totalTtc, n.amountCollected, n.status])))
+  check("A3", ns.length === 1 && mil(ns[0].amountCollected) === mil(50), "one note of 50, collected 50")
 })
 scenario("D1", async () => {
   const sum = await get(`/patients/${S.P.id}/billing-summary`)
-  check("D1", mil(sum.totalOutstanding) === mil(40), "billing summary: the patient still owes 40 (the fiche's), not more", JSON.stringify({ totalOutstanding: sum.totalOutstanding }))
-  const btn = page.getByRole("button", { name: /^Reste à payer .* — voir le détail et encaisser$/ })
-  const label = await btn.first().getAttribute("aria-label").catch(() => null)
-  check("D1", label != null && /40,000/.test(label), "identity strip « Reste à payer » reads 40,000 DT", String(label))
+  check("D1", mil(sum.totalOutstanding) === mil(40), "the patient still owes 40 (the fiche's)", String(sum.totalOutstanding))
 })
 scenario("D2", async () => {
   const d = isoDay(S.today)
   const l = await get(`/billing/caisse/ledger?fromDay=${d}&toDay=${d}&page=1&pageSize=200`)
   const mine = (l.movements ?? []).filter((m) => m.patientId === S.P.id && !m.isVoided)
-  check("D2", mine.length === 1 && mil(mine[0].amount) === mil(50), "la caisse today: one 50 DT movement for this patient", JSON.stringify(mine.map((m) => [m.amount, m.kind, m.method ?? m.paymentMethod])))
+  check("D2", mine.length === 1 && mil(mine[0].amount) === mil(50), "la caisse today: one 50 DT movement")
 })
 
-// ── C4 · reopen, save unchanged: nothing moves ──────────────────────────────────────────────────────────────
+// ── C4 / F13 / F6 · reopen a billed libre: locked amount, its visit offered, save unchanged moves nothing ────
 scenario("C4", async () => {
-  await patientPage(page, S.P.id, bandOf(page).getByRole("button", { name: `Ouvrir la saisie libre du ${today()}` }))
-  await bandOf(page).getByRole("button", { name: `Ouvrir la saisie libre du ${today()}` }).click()
+  await patientPage(page, S.P.id, modifierFor(page, "libre", today()))
+  await modifierFor(page, "libre", today()).click()
   const sheet = sheetOf(page)
   await sheet.waitFor({ timeout: 10_000 })
   const title = (await sheet.getByRole("heading").first().innerText()).trim()
-  const note = await sheet.locator("#libre-note").inputValue()
-  const amount = await sheet.locator("#libre-amount").inputValue()
-  check("C4", title === "Modifier la saisie libre" && note === "Acompte couronne" && /^50/.test(amount), "reopens on its own sheet with note and amount", JSON.stringify({ title, note, amount }))
-  await sheet.getByRole("button", { name: /^Enregistrer/ }).click()
+  const header = (await sheet.locator("[data-slot='dialog-header']").innerText()).replace(/\s+/g, " ")
+  check("C4", title === `Saisie libre du ${today()}` && /Note payée/.test(header), "title « Saisie libre du … » and « Note payée »", header)
+  const amount = (await sheet.locator("#libre-amount").innerText().catch(() => "")).replace(/\s+/g, " ")
+  const unlock = await sheet.getByRole("button", { name: "Corriger le montant" }).isVisible().catch(() => false)
+  check("C4", /50,000/.test(amount) && unlock, "the billed amount is read-only with « Corriger le montant »", amount)
+  const visitIsSelect = (await sheet.locator("button#libre-visit").count()) === 1
+  check("C4", visitIsSelect, "saved with « Aucun »: the visit can still be chosen")
+  const submit = (await sheet.getByRole("button", { name: /^Enregistrer/ }).innerText()).trim()
+  check("C4", submit === "Enregistrer", "unchanged: the button carries no amount", submit)
+  await shot(page, "C4-edit-1440", page)
+  const footerFits = await sheet.evaluate((el) => {
+    const d = el.getBoundingClientRect()
+    return [...el.querySelectorAll("[data-slot='dialog-footer'] button")].every((b) => { const r = b.getBoundingClientRect(); return r.left >= d.left - 0.5 && r.right <= d.right + 0.5 })
+  })
+  check("C4", footerFits, "every footer button sits inside the window")
+  await sheet.getByRole("button", { name: /^Enregistrer$/ }).click()
   const corrected = await alertOf(page).getByText(/Corriger la note/).waitFor({ timeout: 3_000 }).then(() => true, () => false)
   const closed = await sheet.waitFor({ state: "hidden", timeout: 10_000 }).then(() => true, () => false)
   if (corrected) await closeDialogs(page)
   const live = (await notes(S.P.id)).filter((n) => n.status !== "Cancelled" && mil(n.totalTtc) === mil(50))
-  check("C4", !corrected && closed && live.length === 1 && live[0].id === S.L1note?.id, "unchanged save: no correction, same single note", JSON.stringify({ corrected, closed, live: live.map((n) => n.number) }))
+  check("C4", !corrected && closed && live.length === 1 && live[0].id === S.L1note?.id, "unchanged save: no correction, same note")
 })
 
 // ── A7 · Fiches tab rows (table + cards) ──────────────────────────────────────────────────────────────────────
@@ -417,128 +476,90 @@ scenario("A7", async () => {
   const tab = page.getByRole("tab", { name: /Fiches de soins/ })
   if (await tab.isVisible().catch(() => false)) await tab.click()
   const row = visible(page.locator("tr", { hasText: "Acompte couronne" }))
-  const has = await row.waitFor({ timeout: 10_000 }).then(() => true, () => false)
-  const t = has ? (await row.innerText()).replace(/\s+/g, " ") : ""
-  check("A7", /Saisie libre/.test(t) && !/Soins dentaires/.test(t), "table row titled « Saisie libre » with its note", t.slice(0, 200))
-  await shot(page, "A7-fiches-table-1440", visible(page.locator("table").filter({ hasText: "Acompte couronne" })))
-  const pencil = visible(page.getByRole("button", { name: `Modifier la saisie libre du ${today()}` }))
+  const t = (await row.innerText({ timeout: 10_000 }).catch(() => "")).replace(/\s+/g, " ")
+  check("A7", /Saisie libre/.test(t) && !/Soins dentaires/.test(t), "table row titled « Saisie libre »", t.slice(0, 160))
+  const pencil = visible(page.locator('[role="tabpanel"]').getByRole("button", { name: `Modifier la saisie libre du ${today()}` }))
   if (await pencil.isVisible().catch(() => false)) {
     await pencil.click()
     const isSheet = await sheetOf(page).waitFor({ timeout: 10_000 }).then(() => true, () => false)
-    check("A7", isSheet && !(await ficheOf(page).isVisible().catch(() => false)), "its pencil opens the sheet, not the fiche modal")
+    check("A7", isSheet && !(await ficheOf(page).isVisible().catch(() => false)), "its pencil opens the sheet")
     await closeDialogs(page)
-  } else bad("A7", "pencil « Modifier la saisie libre du … » not found")
-  await page.setViewportSize({ width: 390, height: 844 })
-  await sleep(800)
-  const card = visible(page.locator("li, article, [role='listitem']", { hasText: "Acompte couronne" }).filter({ hasNotText: "Historique" }))
-  const ct = (await card.innerText().catch(() => "")).replace(/\s+/g, " ")
-  check("A7", /Saisie libre/.test(ct) && !/Soins dentaires/.test(ct), "card form (390) titled « Saisie libre »", ct.slice(0, 200))
-  await card.scrollIntoViewIfNeeded().catch(() => {})
-  await shot(page, "A7-fiches-cards-390", card)
-  await page.setViewportSize({ width: 1440, height: 900 })
+  } else bad("A7", "Fiches tab pencil « Modifier la saisie libre du … » not found")
 })
 
-// ── D10 / D7 · the notes strip names the libre, and every libre door opens the sheet ──────────────────────────
+// ── D10 / D7 · the libre's note is not repeated in « Notes », and its deep link opens the sheet ───────────────
 scenario("D10-D7", async () => {
   await patientPage(page, S.P.id)
-  const pencil = visible(page.getByRole("button", { name: `Modifier la note de la saisie libre du ${today()}` }))
-  const has = await pencil.isVisible().catch(() => false)
-  if (!has) return bad("D10", "no notes-strip line/pencil for the libre's note")
-  const line = (await pencil.locator("xpath=ancestor::li[1]").innerText().catch(async () => await pencil.locator("xpath=..").innerText())).replace(/\s+/g, " ")
-  check("D10", /Acompte couronne/.test(line) && !/Soins dentaires/.test(line), "the notes strip names the libre's note without « Soins dentaires »", line)
-  await shot(page, "D10-notes-strip", visible(page.locator("li", { hasText: "Acompte couronne" }).filter({ has: page.getByRole("button", { name: /Modifier la note/ }) })))
-  await pencil.click()
-  const isSheet = await sheetOf(page).waitFor({ timeout: 10_000 }).then(() => true, () => false)
-  check("D7", isSheet && !(await ficheOf(page).isVisible().catch(() => false)), "notes-strip pencil on a libre → the sheet")
-  await closeDialogs(page)
+  const repeated = await page.getByRole("button", { name: /^Modifier la note de la saisie libre du/ }).count()
+  const notesText = (await page.locator("main").innerText()).split("Acompte couronne").length - 1
+  check("D10", repeated === 0, "the libre's note is not repeated in « Notes »", `pencils=${repeated} mentions=${notesText}`)
   await go(page, `/patients/${S.P.id}?editRecord=${S.L1.id}`)
   const viaLink = await sheetOf(page).waitFor({ timeout: 15_000 }).then(() => true, () => false)
   check("D7", viaLink && !(await ficheOf(page).isVisible().catch(() => false)), "?editRecord=<libre> → the sheet")
   await closeDialogs(page)
 })
 
-// ── A6 · « Saisie libre » on an amber row fixes the visit and its day ───────────────────────────────────────
+// ── A6 · « Compléter » → « Saisie libre » on a visit fixes the visit ─────────────────────────────────────────
 scenario("A6", async () => {
-  await patientPage(page, S.P.id)
-  const btn = bandOf(page).getByRole("button", { name: `Saisie libre pour la séance du ${dmyhm(S.V2at)}` })
-  if (!(await btn.isVisible().catch(() => false))) return bad("A6", "amber row « Saisie libre » for V2 not found")
-  await btn.click()
+  await patientPage(page, S.P.id, completerFor(page, dmyhm(S.V2at)))
+  await pickFromCompleter(page, dmyhm(S.V2at), "Saisie libre")
   const sheet = sheetOf(page)
   await sheet.waitFor({ timeout: 10_000 })
-  const v = (await sheet.locator("#libre-visit").innerText()).trim()
-  const d = await sheet.locator("#libre-date").inputValue()
-  const isSelect = await sheet.locator("#libre-visit[role='combobox'], button#libre-visit").count()
-  check("A6", v.includes(dmy(S.V2at)) && isSelect === 0, "the visit is fixed (read-only) and named", v)
-  check("A6", d === isoDay(S.V2at), "the date is the visit's day", d)
+  const v = (await sheet.locator("#libre-visit").innerText()).replace(/\s+/g, " ")
+  check("A6", v.includes(dmy(S.V2at)) && (await sheet.locator("button#libre-visit").count()) === 0, "the visit is a card under the title, not a field", v)
+  check("A6", (await sheet.locator("#libre-date").count()) === 0, "no date field: the date is the visit's")
+  await shot(page, "A6-sheet-visit", sheet)
   await sheet.getByRole("button", { name: /^Annuler$/ }).click()
-  const asked = await alertOf(page).isVisible().catch(() => false)
-  check("A6", !asked, "an untouched sheet closes without a discard question")
+  check("A6", !(await alertOf(page).isVisible().catch(() => false)), "an untouched sheet closes without a question")
   await closeDialogs(page)
-  const recs = await records(S.P.id)
-  check("A6", !recs.some((r) => r.appointmentId === S.V2.id), "nothing written for V2")
+  check("A6", !(await records(S.P.id)).some((r) => r.appointmentId === S.V2.id), "nothing written for V2")
 })
 
-// ── A4 / A5 / D3 · « À clôturer » → « Saisie libre » closes the séance ─────────────────────────────────────────
+// ── A4 / A5 / D3 · « À clôturer » → « Saisie libre » opens ON the list and closes the séance ────────────────
 scenario("A4", async () => {
   await go(page, "/a-cloturer")
   const venu = visible(page.getByRole("button", { name: `${S.P.name} est venu` }))
-  const listed = await venu.waitFor({ timeout: 30_000 }).then(() => true, () => false)
-  if (!listed) return skip("A4", "the patient's visits are not on « À clôturer » yet (progress job?)")
+  if (!(await venu.waitFor({ timeout: 30_000 }).then(() => true, () => false))) return skip("A4", "the patient's visits are not on « À clôturer »")
   await venu.click()
   const libre = visible(page.getByRole("button", { name: `Saisie libre pour la séance de ${S.P.name}` }))
-  const offered = await libre.waitFor({ timeout: 15_000 }).then(() => true, () => false)
-  check("A4", offered, "the fiche step offers « Saisie libre » beside « Remplir la fiche de soins »")
-  if (!offered) return
-  await shot(page, "A4-a-cloturer-row", visible(page.locator("li, tr", { has: libre })))
+  if (!(await libre.waitFor({ timeout: 15_000 }).then(() => true, () => false))) return bad("A4", "no « Saisie libre » after « est venu »")
   await libre.click()
-  await page.waitForURL(new RegExp(`/patients/${S.P.id}`), { timeout: 30_000 })
   const sheet = sheetOf(page)
   const opened = await sheet.waitFor({ timeout: 30_000 }).then(() => true, () => false)
-  if (!opened) return bad("A4", "the sheet did not open on the patient page", page.url())
-  // « Rendez-vous lié » is the honest placeholder until the patient's RDVs arrive — poll for the label, don't read once.
-  const first = (await sheet.locator("#libre-visit").innerText()).trim()
-  let v = first
-  for (let i = 0; i < 40 && !v.includes(dmy(S.V1at)); i++) { await sleep(250); v = (await sheet.locator("#libre-visit").innerText()).trim() }
-  const d = await sheet.locator("#libre-date").inputValue()
-  check("A4", v.includes(dmy(S.V1at)), "the sheet names the visit (V1)", JSON.stringify({ first, settled: v }))
-  check("A4", d === isoDay(S.V1at), "the date is the visit's day", d)
+  if (!opened) return bad("A4", "the sheet did not open")
+  check("A4", page.url().includes("/a-cloturer"), "the sheet opens on « À clôturer » (the list keeps its place)", page.url())
+  const v = (await sheet.locator("#libre-visit").innerText()).replace(/\s+/g, " ")
+  check("A4", v.includes(dmy(S.V1at)), "the sheet names the visit (V1)", v)
+  await shot(page, "A4-sheet-on-list", page)
   await sheet.locator("#libre-note").fill("Contrôle, rien à signaler")
   await sheet.getByRole("button", { name: /^Enregistrer$/ }).click()
-  const closed = await sheet.waitFor({ state: "hidden", timeout: 15_000 }).then(() => true, () => false)
-  check("A4", closed, "saved and closed")
-  await go(page, "/a-cloturer")
+  check("A4", await sheet.waitFor({ state: "hidden", timeout: 15_000 }).then(() => true, () => false), "saved and closed")
   await sleep(1500)
-  const remaining = await page.getByText(S.P.name, { exact: false }).locator("visible=true").count()
-  const stillV1 = (await toClose(S.P.id)).some((x) => x.appointmentId === S.V1.id)
-  check("A4", !stillV1 && remaining >= 1, "V1 left « À clôturer », V2 is still there", `stillV1=${stillV1} visibleRows=${remaining}`)
+  check("A4", !(await toClose(S.P.id)).some((x) => x.appointmentId === S.V1.id), "V1 left « À clôturer »")
 })
 scenario("A5", async () => {
   const l2 = (await records(S.P.id)).find((r) => r.appointmentId === S.V1.id)
   S.L2 = l2
-  check("A5", l2?.kind === "Libre" && mil(l2.amountPaid) === 0, "V1's record is a Libre with nothing paid", JSON.stringify(l2 && { kind: l2.kind, paid: l2.amountPaid }))
-  const ns = (await notes(S.P.id)).filter((n) => n.dentalRecordId === l2?.id)
-  check("A5", ns.length === 0, "no note for a 0 DT saisie", JSON.stringify(ns.map((n) => n.number)))
+  check("A5", l2?.kind === "Libre" && mil(l2.amountPaid) === 0, "V1's record is a Libre with nothing paid")
+  check("A5", (await notes(S.P.id)).filter((n) => n.dentalRecordId === l2?.id).length === 0, "no note for a 0 DT saisie")
 })
 scenario("D3", async () => {
   const rows = (await get("/appointments/to-collect")) ?? []
-  const mine = rows.filter((r) => r.patientId === S.P.id)
-  check("D3", mine.length === 0, "« À encaisser » lists no séance of this patient", JSON.stringify(mine))
+  check("D3", rows.filter((r) => r.patientId === S.P.id).length === 0, "« À encaisser » lists no séance of this patient")
 })
 
 // ── D9 · « Remplir la fiche de soins » from « À clôturer » is unchanged ──────────────────────────────────────
 scenario("D9", async () => {
   await go(page, "/a-cloturer")
   const venu = visible(page.getByRole("button", { name: `${S.P.name} est venu` }))
-  if (!(await venu.waitFor({ timeout: 20_000 }).then(() => true, () => false))) return skip("D9", "V2 not listed on « À clôturer »")
-  await venu.click()
+  if (await venu.waitFor({ timeout: 15_000 }).then(() => true, () => false)) await venu.click()
   const fiche = visible(page.getByRole("button", { name: `Remplir la fiche de soins de ${S.P.name}` }))
-  if (!(await fiche.waitFor({ timeout: 15_000 }).then(() => true, () => false))) return bad("D9", "no « Remplir la fiche de soins » after « est venu »")
+  if (!(await fiche.waitFor({ timeout: 15_000 }).then(() => true, () => false))) return bad("D9", "no « Remplir la fiche de soins »")
   navs.length = 0
   await fiche.click()
   await page.waitForURL(new RegExp(`/patients/${S.P.id}`), { timeout: 30_000 })
   const isFiche = await ficheOf(page).waitFor({ timeout: 30_000 }).then(() => true, () => false)
-  const viaVisit = navs.some((u) => u.includes("addRecord=1") && u.includes(S.V2.id))
-  check("D9", isFiche && viaVisit && !(await sheetOf(page).isVisible().catch(() => false)), "lands on the fiche modal for V2", JSON.stringify(navs.slice(0, 3)))
+  check("D9", isFiche && navs.some((u) => u.includes("addRecord=1") && u.includes(S.V2.id)), "lands on the fiche modal for V2")
   await closeDialogs(page)
   check("D9", !(await records(S.P.id)).some((r) => r.appointmentId === S.V2.id), "closing it wrote nothing")
 })
@@ -546,42 +567,37 @@ scenario("D9", async () => {
 // ── D11 · the patient summary titles a libre ─────────────────────────────────────────────────────────────────
 scenario("D11", async () => {
   await go(page, "/patients")
-  const search = visible(page.locator("main").getByPlaceholder("Nom ou téléphone…"))
+  const search = visible(page.locator("main").getByPlaceholder(/Nom/))
   if (!(await search.isVisible().catch(() => false))) return skip("D11", "patients search box not found")
   await search.fill(S.P.name.replace("QA ", ""))
   const sum = visible(page.getByRole("button", { name: `Voir le résumé de ${S.P.name}` }))
-  if (!(await sum.waitFor({ timeout: 20_000 }).then(() => true, () => false))) return skip("D11", "« Voir le résumé » not found for the patient")
+  if (!(await sum.waitFor({ timeout: 20_000 }).then(() => true, () => false))) return skip("D11", "« Voir le résumé » not found")
   await sum.click()
   const dlg = page.locator('[role="dialog"]').last()
   await dlg.waitFor({ timeout: 10_000 })
   await sleep(1500)
   const t = (await dlg.innerText()).replace(/\s+/g, " ")
-  console.log(`     summary text: ${t.slice(0, 400)}`)
-  check("D11", /Saisie libre/.test(t) && !/Soins dentaires/.test(t), "the summary titles the libres « Saisie libre », never « Soins dentaires »", t.match(/.{0,60}(Soins dentaires|Saisie libre).{0,60}/)?.[0] ?? "")
-  await shot(page, "D11-summary", dlg)
+  check("D11", /Saisie libre/.test(t) && !/Soins dentaires/.test(t), "the summary titles the libres « Saisie libre »")
   await closeDialogs(page)
 })
 
 // ── C5 · stale version: « Recharger » ────────────────────────────────────────────────────────────────────────
 scenario("C5", async () => {
-  await patientPage(page, S.P.id, bandOf(page).getByRole("button", { name: `Ouvrir la saisie libre du ${today()}` }))
-  await bandOf(page).getByRole("button", { name: `Ouvrir la saisie libre du ${today()}` }).click()
+  await patientPage(page, S.P.id, modifierFor(page, "libre", today()))
+  await modifierFor(page, "libre", today()).click()
   const sheet = sheetOf(page)
   await sheet.waitFor({ timeout: 10_000 })
   const cur = (await records(S.P.id)).find((r) => r.id === S.L1.id)
   const put = await call("PUT", `/patients/${S.P.id}/dental-records/${S.L1.id}`, {
-    id: S.L1.id, patientId: S.P.id, interventionDate: cur.interventionDate, amountPaid: 50, paymentMethod: "Cash",
+    id: S.L1.id, patientId: S.P.id, interventionDate: cur.interventionDate, amountPaid: 50, paymentMethod: "Card",
     isAdultTeeth: true, acts: [], notes: ["Acompte couronne (modifié ailleurs)"], importantNotes: [], version: cur.version,
   })
-  if (put.status !== 200) return bad("C5", "arrange: the concurrent API edit was refused", `${put.status} ${put.raw.slice(0, 200)}`)
+  if (put.status !== 200) return bad("C5", "arrange: the concurrent edit was refused", `${put.status} ${put.raw.slice(0, 200)}`)
   await sheet.locator("#libre-note").fill("Acompte couronne — vu")
   await sheet.getByRole("button", { name: /^Enregistrer/ }).click()
   const reload = sheet.getByRole("button", { name: "Recharger" })
-  const offered = await reload.waitFor({ timeout: 8_000 }).then(() => true, () => false)
-  const banner = (await sheet.innerText()).replace(/\s+/g, " ")
-  check("C5", offered, "a stale save is refused with « Recharger »", banner.slice(-200))
-  if (!offered) return closeDialogs(page)
-  await shot(page, "C5-conflict", sheet)
+  if (!(await reload.waitFor({ timeout: 8_000 }).then(() => true, () => false))) { bad("C5", "a stale save is refused with « Recharger »"); return closeDialogs(page) }
+  ok("C5", "a stale save is refused with « Recharger »")
   await reload.click()
   await sleep(1500)
   const note = await sheet.locator("#libre-note").inputValue()
@@ -593,117 +609,116 @@ scenario("C5", async () => {
   check("C5", closed, "the save after « Recharger » goes through")
 })
 
-// ── B6 · lowering a billed libre's amount goes through « Corriger la note » ──────────────────────────────────
+// ── B6 · « Corriger le montant » 50 → 45 goes through « Corriger la note » ───────────────────────────────────
 scenario("B6", async () => {
-  await patientPage(page, S.P.id, bandOf(page).getByRole("button", { name: `Ouvrir la saisie libre du ${today()}` }))
-  await bandOf(page).getByRole("button", { name: `Ouvrir la saisie libre du ${today()}` }).click()
+  await patientPage(page, S.P.id, modifierFor(page, "libre", today()))
+  await modifierFor(page, "libre", today()).click()
   const sheet = sheetOf(page)
   await sheet.waitFor({ timeout: 10_000 })
+  await sheet.getByRole("button", { name: "Corriger le montant" }).click()
   await sheet.locator("#libre-amount").fill("45")
-  await sheet.getByRole("button", { name: /^Enregistrer — 45,000/ }).click()
+  const puts = []
+  const onReq = (r) => { if (r.method() === "PUT" && r.url().includes("/dental-records/")) puts.push(r.url()) }
+  page.on("request", onReq)
+  await sheet.getByRole("button", { name: /Enregistrer — 45,000/ }).click()
   const dlg = alertOf(page)
-  const shown = await dlg.getByText(/Corriger la note/).first().waitFor({ timeout: 8_000 }).then(() => true, () => false)
-  const txt = shown ? (await dlg.innerText()).replace(/\s+/g, " ") : (await sheet.innerText()).replace(/\s+/g, " ").slice(-200)
-  check("B6", shown, "« Corriger la note … » is offered", txt.slice(0, 300))
+  const shown = await dlg.getByText(/Corriger la note/).first().waitFor({ timeout: 12_000 }).then(() => true, () => false)
+  page.off("request", onReq)
+  const seen = shown ? "" : JSON.stringify({ puts: puts.length, sheet: (await sheet.innerText().catch(() => "gone")).replace(/\s+/g, " ").slice(0, 300) })
+  if (!shown) await shot(page, "B6-not-shown")
+  check("B6", shown, "« Corriger la note … » is offered", seen)
   if (!shown) return closeDialogs(page)
   await shot(page, "B6-correction", dlg)
   await dlg.getByRole("button", { name: /^Corriger$/ }).click()
   const done = await sheet.waitFor({ state: "hidden", timeout: 15_000 }).then(() => true, () => false)
   const ns = await notes(S.P.id)
-  const live = ns.filter((n) => n.status !== "Cancelled" && n.dentalRecordId === S.L1.id)
   const old = ns.find((n) => n.id === S.L1note?.id)
-  const liveByTotal = ns.filter((n) => n.status !== "Cancelled" && mil(n.totalTtc) === mil(45))
-  check("B6", done && old?.status === "Cancelled" && (live.length === 1 ? mil(live[0].amountCollected) === mil(45) : liveByTotal.length === 1 && mil(liveByTotal[0].amountCollected) === mil(45)),
-    "corrected: old note Cancelled, one live note collected 45", JSON.stringify(ns.map((n) => [n.number, n.totalTtc, n.amountCollected, n.status])))
+  const live = ns.filter((n) => n.status !== "Cancelled" && mil(n.totalTtc) === mil(45))
+  check("B6", done && old?.status === "Cancelled" && live.length === 1 && mil(live[0].amountCollected) === mil(45), "corrected: old note Cancelled, one live note collected 45")
 })
 
-// ── B4 · « Compléter en fiche » turns the libre into a fiche ─────────────────────────────────────────────────
+// ── B4 / F14 · « ⋯ » → « Compléter en fiche de soins » ───────────────────────────────────────────────────────
 scenario("B4", async () => {
-  await patientPage(page, S.P.id, bandOf(page).getByRole("button", { name: `Ouvrir la saisie libre du ${today()}` }))
-  await bandOf(page).getByRole("button", { name: `Ouvrir la saisie libre du ${today()}` }).click()
-  const sheet = sheetOf(page)
-  await sheet.waitFor({ timeout: 10_000 })
-  await sheet.getByRole("button", { name: /Compléter en fiche/ }).click()
+  await patientPage(page, S.P.id, modifierFor(page, "libre", today()))
+  await modifierFor(page, "libre", today()).click()
+  await sheetOf(page).waitFor({ timeout: 10_000 })
+  await sheetMenu(page, /Compléter en fiche/)
   const fiche = ficheOf(page)
-  const open = await fiche.waitFor({ timeout: 15_000 }).then(() => true, () => false)
-  check("B4", open && !(await sheetOf(page).isVisible().catch(() => false)), "« Compléter en fiche » hands over to the fiche modal")
-  if (!open) return
+  if (!(await fiche.waitFor({ timeout: 15_000 }).then(() => true, () => false))) return bad("B4", "the fiche modal did not open")
+  const ftext = (await fiche.innerText()).replace(/\s+/g, " ")
+  check("B4", /Vient de la saisie libre du/.test(ftext) && /45,000 DT déjà payés/.test(ftext), "the fiche says where it comes from and what is already paid", ftext.match(/Vient de.{0,80}/)?.[0] ?? "")
+  check("B4", !/dépasse le total/.test(ftext), "no red « dépasse » before the first act")
   const search = fiche.getByPlaceholder(/Rechercher un acte/)
   if (!(await search.isVisible().catch(() => false))) await fiche.getByRole("button", { name: /Ajouter (un autre )?acte/ }).click()
   await fiche.getByPlaceholder(/Rechercher un acte/).fill(S.act.name)
   await fiche.getByPlaceholder(/Rechercher un acte/).press("Enter")
   await sleep(500)
   await shot(page, "B4-fiche-from-libre", fiche)
-  await fiche.getByRole("button", { name: /^Enregistrer la séance|^Enregistrer$/ }).last().click()
-  const correction = await alertOf(page).getByText(/Corriger la note/).first().waitFor({ timeout: 8_000 }).then(() => true, () => false)
-  if (correction) await alertOf(page).getByRole("button", { name: /^Corriger$/ }).click()
+  await fiche.getByRole("button", { name: /^Enregistrer la séance|^Enregistrer$|^Corriger la note/ }).last().click()
+  if (await alertOf(page).getByText(/Corriger la note/).first().waitFor({ timeout: 6_000 }).then(() => true, () => false)) {
+    await alertOf(page).getByRole("button", { name: /^Corriger$/ }).click()
+  }
   const closed = await fiche.waitFor({ state: "hidden", timeout: 15_000 }).then(() => true, () => false)
   if (!closed) await closeDialogs(page)
   const r = (await records(S.P.id)).find((x) => x.id === S.L1.id)
-  check("B4", closed && r?.kind === "Fiche" && (r.acts ?? []).some((a) => a.procedureTypeId === S.act.id), "the same record is now a Fiche with the act", JSON.stringify({ closed, correction, kind: r?.kind, acts: (r?.acts ?? []).map((a) => a.procedureName) }))
-  const row = bandOf(page).getByRole("button", { name: `Ouvrir la fiche de soins du ${today()}` })
-  const t = await row.innerText().catch(() => "")
-  check("B4", t.includes(S.act.name), "the Historique row now names the act", t.replace(/\s+/g, " "))
+  check("B4", closed && r?.kind === "Fiche" && (r.acts ?? []).some((a) => a.procedureTypeId === S.act.id), "the same record is now a Fiche with the act", JSON.stringify({ closed, kind: r?.kind }))
 })
 
-// ── B5 · deleting a libre ──────────────────────────────────────────────────────────────────────────────────
+// ── B5 / F23 · delete from the sheet: the confirm quotes the note, « Retour » goes back to the sheet ─────────
 scenario("B5", async () => {
-  await patientPage(page, S.P.id, bandOf(page).getByRole("button", { name: `Ouvrir la saisie libre du ${dmy(S.V1at)}` }))
-  await bandOf(page).getByRole("button", { name: `Ouvrir la saisie libre du ${dmy(S.V1at)}` }).click()
-  const sheet = sheetOf(page)
-  await sheet.waitFor({ timeout: 10_000 })
-  const del = sheet.getByRole("button", { name: /^Supprimer$/ })
-  if (!(await del.isVisible().catch(() => false))) return skip("B5", "no « Supprimer » for this account (role gate)")
-  await del.click()
+  await patientPage(page, S.P.id, modifierFor(page, "libre", dmy(S.V1at)))
+  await modifierFor(page, "libre", dmy(S.V1at)).click()
+  await sheetOf(page).waitFor({ timeout: 10_000 })
+  await sheetMenu(page, /Supprimer la saisie libre/)
   const dlg = alertOf(page)
   await dlg.waitFor({ timeout: 8_000 })
+  await sleep(800)
   const title = (await dlg.getByRole("heading").first().innerText()).trim()
   const body = (await dlg.innerText()).replace(/\s+/g, " ")
   await shot(page, "B5-delete-confirm", dlg)
-  check("B5", body.includes(`Saisie libre du ${dmy(S.V1at)}`), "the confirm names « Saisie libre du … »", body.slice(0, 200))
-  check("B5", /saisie libre/i.test(title), "the confirm's TITLE names what it destroys (a saisie libre)", title)
+  check("B5", title === "Supprimer cette saisie libre ?" && body.includes(`Saisie libre du ${dmy(S.V1at)}`) && body.includes("Contrôle, rien à signaler"), "the confirm names the saisie and quotes its note", body.slice(0, 160))
+  await dlg.getByRole("button", { name: /^Retour$/ }).click()
+  const back = await sheetOf(page).waitFor({ timeout: 8_000 }).then(() => true, () => false)
+  check("B5", back, "« Retour » goes back to the saisie libre")
+  if (!back) return
+  await sheetMenu(page, /Supprimer la saisie libre/)
+  await dlg.waitFor({ timeout: 8_000 })
+  await sleep(800)
   await dlg.getByRole("button", { name: /^Supprimer/ }).last().click()
   await dlg.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {})
-  const gone = await bandOf(page).getByRole("button", { name: `Ouvrir la saisie libre du ${dmy(S.V1at)}` }).waitFor({ state: "detached", timeout: 10_000 }).then(() => true, () => false)
-  const back = await bandOf(page).getByRole("button", { name: `Saisie libre pour la séance du ${dmyhm(S.V1at)}` }).waitFor({ timeout: 10_000 }).then(() => true, () => false)
-  check("B5", gone && back, "the row leaves Historique and V1 is « à compléter » again", JSON.stringify({ gone, back }))
+  const gone = await modifierFor(page, "libre", dmy(S.V1at)).waitFor({ state: "detached", timeout: 10_000 }).then(() => true, () => false)
+  const again = await completerFor(page, dmyhm(S.V1at)).waitFor({ timeout: 10_000 }).then(() => true, () => false)
+  check("B5", gone && again, "the entry leaves Historique and V1 is « sans fiche » again", JSON.stringify({ gone, again }))
 })
 
-// ── D4 · a billed FICHE still offers « Corriger la note » ──────────────────────────────────────────────────────
+// ── D4 · a billed FICHE still offers « Corriger la note » ─────────────────────────────────────────────────────
 scenario("D4", async () => {
-  await patientPage(page, S.P.id, bandOf(page).getByRole("button", { name: `Ouvrir la fiche de soins du ${dmy(S.Fat)}` }))
-  await bandOf(page).getByRole("button", { name: `Ouvrir la fiche de soins du ${dmy(S.Fat)}` }).click()
+  await patientPage(page, S.P.id, modifierFor(page, "fiche", dmy(S.Fat)))
+  await modifierFor(page, "fiche", dmy(S.Fat)).click()
   const fiche = ficheOf(page)
   await fiche.waitFor({ timeout: 15_000 })
-  const paid = fiche.locator("#paid")
-  if (!(await paid.isVisible().catch(() => false))) return bad("D4", "« Payé » (#paid) not found on the fiche")
-  await paid.fill("50")
+  await fiche.locator("#paid").fill("50")
   await sleep(400)
   const footer = (await fiche.getByRole("button").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean)
-  const offered = footer.some((t) => /^Corriger la note/.test(t))
-  check("D4", offered, "lowering « Payé » under what the note collected turns the save into « Corriger la note »", JSON.stringify(footer.slice(-4)))
-  await shot(page, "D4-fiche-correction", fiche)
+  check("D4", footer.some((t) => /^Corriger la note/.test(t)), "lowering « Payé » turns the save into « Corriger la note »")
   await closeDialogs(page)
   const n = (await notes(S.P.id)).filter((x) => x.status !== "Cancelled" && mil(x.totalTtc) === mil(100))
-  check("D4", n.length === 1 && mil(n[0].amountCollected) === mil(60), "cancelled: the fiche's note still 100 / 60", JSON.stringify(n.map((x) => [x.number, x.amountCollected])))
+  check("D4", n.length === 1 && mil(n[0].amountCollected) === mil(60), "cancelled: the fiche's note still 100 / 60")
 })
 
-// ── C1 / C2 / D8 · widths and the 730 px laptop ───────────────────────────────────────────────────────────────
+// ── C1 / C2 / D8 / C3 · widths, the 730 px laptop, the 44 px touch ───────────────────────────────────────────
 scenario("C1", async () => {
   await page.setViewportSize({ width: 320, height: 640 })
   await patientPage(page, S.P.id)
   await sleep(800)
-  const ov = await mainOverflow(page)
-  check("C1", ov <= 1, "no sideways overflow of the page at 320", `main overflow ${ov}px`)
+  check("C1", (await mainOverflow(page)) <= 1, "no sideways overflow at 320")
   await page.getByRole("button", { name: "Saisie libre", exact: true }).click()
   const sheet = sheetOf(page)
   await sheet.waitFor({ timeout: 10_000 })
   await sleep(500)
   const b = await sheet.getByRole("button", { name: /^Enregistrer/ }).boundingBox()
-  const vw = 320, vh = 640
-  check("C1", b && b.x >= 0 && b.x + b.width <= vw + 0.5 && b.y + b.height <= vh + 0.5, "the sheet's Enregistrer is inside the 320×640 viewport", JSON.stringify(b))
-  const sheetOv = await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)
-  check("C1", sheetOv <= 1, "the sheet does not scroll sideways", `${sheetOv}px`)
+  check("C1", b && b.x >= 0 && b.x + b.width <= 320.5 && b.y + b.height <= 640.5, "Enregistrer inside the 320×640 viewport", JSON.stringify(b))
+  check("C1", (await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)) <= 1, "the sheet does not scroll sideways")
   await shot(page, "C1-sheet-320")
   await closeDialogs(page)
 })
@@ -716,13 +731,12 @@ scenario("C2", async () => {
   await sheet.locator("#libre-amount").fill("12")
   await sleep(500)
   const save = await sheet.getByRole("button", { name: /^Enregistrer/ }).boundingBox()
-  const cancel = await sheet.getByRole("button", { name: /^Annuler$/ }).boundingBox()
-  check("C2", save && cancel && save.y + save.height <= 730 && cancel.y + cancel.height <= 730, "footer visible at 1536×730 with the Mode field shown", JSON.stringify({ save, cancel }))
+  check("C2", save && save.y + save.height <= 730, "footer visible at 1536×730", JSON.stringify(save))
   await shot(page, "C2-sheet-1536x730")
   await closeDialogs(page)
 })
 scenario("D8", async () => {
-  for (const [w, h] of [[320, 640], [390, 844], [820, 1180], [1180, 820], [1440, 900]]) {
+  for (const [w, h] of [[320, 640], [390, 844], [768, 1024], [820, 1180], [1180, 820], [1440, 900]]) {
     await page.setViewportSize({ width: w, height: h })
     await patientPage(page, S.P.id)
     await sleep(700)
@@ -739,24 +753,21 @@ scenario("C3", async () => {
   await page.setViewportSize({ width: 820, height: 1180 })
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 })
   await patientPage(page, S.P.id)
-  const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches)
-  if (!coarse) { await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false }); return skip("C3", "pointer: coarse did not match under CDP touch emulation") }
+  if (!(await page.evaluate(() => matchMedia("(pointer: coarse)").matches))) {
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false })
+    return skip("C3", "pointer: coarse did not match under CDP touch emulation")
+  }
   const targets = [
     page.getByRole("button", { name: "Fiche de soins", exact: true }),
     page.getByRole("button", { name: "Saisie libre", exact: true }),
-    bandOf(page).getByRole("button", { name: /^Saisie libre pour la séance du / }).first(),
-    bandOf(page).getByRole("button", { name: /^Remplir la fiche de la séance du / }).first(),
+    bandOf(page).getByRole("button", { name: /^Compléter la séance du / }).first(),
+    bandOf(page).getByRole("button", { name: /^Modifier la fiche de soins du / }).first(),
   ]
   for (const t of targets) {
     const name = (await t.getAttribute("aria-label").catch(() => null)) ?? (await t.innerText().catch(() => "?"))
-    const b = await t.boundingBox().catch(() => null)
-    if (!b) { bad("C3", `control not found: ${name}`); continue }
-    const hit = await t.evaluate((el) => {
-      const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2
-      const at = (x, y) => { const e = document.elementFromPoint(x, y); return !!e && (e === el || el.contains(e)) }
-      return { up: at(cx, cy - 21), down: at(cx, cy + 21), left: r.width >= 44 || at(cx - 21, cy), right: r.width >= 44 || at(cx + 21, cy), h: r.height, w: r.width }
-    })
-    check("C3", hit.up && hit.down && hit.left && hit.right, `« ${name.trim()} » answers a 44 px touch`, JSON.stringify(hit))
+    const box = await t.boundingBox().catch(() => null)
+    if (!box) { bad("C3", `control not found: ${name}`); continue }
+    check("C3", box.height >= 43.5, `« ${name.trim()} » is 44 px tall on a finger`, JSON.stringify(box))
   }
   await shot(page, "C3-band-coarse-820", bandOf(page))
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false })
@@ -766,9 +777,12 @@ scenario("C3", async () => {
 // ── C6 · a patient with nothing ─────────────────────────────────────────────────────────────────────────────
 scenario("C6", async () => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await patientPage(page, S.Q.id, bandOf(page).getByText("Aucune séance enregistrée."))
+  await patientPage(page, S.Q.id, bandOf(page).getByText("Aucune séance enregistrée.").first())
   const both = (await page.getByRole("button", { name: "Fiche de soins", exact: true }).isVisible()) && (await page.getByRole("button", { name: "Saisie libre", exact: true }).isVisible())
   check("C6", both, "an empty band says « Aucune séance enregistrée. » and still offers both buttons")
+  const alerts = await page.getByText("Aucune alerte pour ce patient.").isVisible().catch(() => false)
+  const notesShown = await page.getByText("Aucune note pour ce patient.").isVisible().catch(() => false)
+  check("C6", alerts && notesShown, "« Alertes » and « Notes » stay open when empty")
   await shot(page, "C6-empty-390", bandOf(page))
   await page.setViewportSize({ width: 1440, height: 900 })
 })

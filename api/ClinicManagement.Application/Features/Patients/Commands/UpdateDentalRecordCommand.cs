@@ -37,6 +37,9 @@ public class UpdateDentalRecordCommand : IRequest<Result<DentalRecordDto>>
     /// itself. The text ends up on the cancellation and on every voided payment, so it has to say something.</para>
     /// </summary>
     public string? CorrectionReason { get; set; }
+
+    /// <summary>Ties a libre saved with « Aucun » to its visit. Null means unchanged; a linked record keeps its visit.</summary>
+    public Guid? AppointmentId { get; set; }
     public decimal AmountPaid { get; set; }
 
     /// <summary>
@@ -257,6 +260,12 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
                 return Result<DentalRecordDto>.Failure("Acte dentaire introuvable.");
             }
 
+            // A colleague's save since this form was opened answers « Recharger » before any refusal it caused.
+            if (request.Version != 0 && request.Version != dentalRecord.Version)
+            {
+                throw new ConflictException(ErrorMessages.Conflict);
+            }
+
             var storedKind = dentalRecord.Kind;
             var targetKind = requestedKind.Value ?? storedKind;
             if (storedKind == DentalRecordKind.Fiche && targetKind == DentalRecordKind.Libre)
@@ -286,6 +295,25 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
             else if (request.Acts.Count == 0)
             {
                 return Result<DentalRecordDto>.Failure("Au moins un acte est requis.");
+            }
+
+            Guid? attachVisit = null;
+            if (request.AppointmentId is { } askedVisit && askedVisit != dentalRecord.AppointmentId)
+            {
+                if (dentalRecord.AppointmentId is not null)
+                {
+                    return Result<DentalRecordDto>.Failure(
+                        "Cette séance est déjà liée à un autre rendez-vous.", SaisieLibreRules.VisitAlreadyLinkedCode);
+                }
+
+                var visit = SaisieLibreRules.CheckVisit(
+                    await _appointmentRepository.GetByIdAsync(askedVisit, cancellationToken),
+                    dentalRecord.PatientId, clinicResult.Value);
+                if (visit.IsFailure)
+                {
+                    return Result<DentalRecordDto>.FailureFrom(visit);
+                }
+                attachVisit = askedVisit;
             }
 
             var parsed = DentalRecordActParser.Parse(request.Acts);
@@ -361,6 +389,10 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
             var amountPaidBefore = dentalRecord.AmountPaid;
 
             dentalRecord.Update(request.InterventionDate, request.AmountPaid, request.Notes, request.ImportantNotes);
+            if (attachVisit is { } visitId)
+            {
+                dentalRecord.AttachToVisit(visitId);
+            }
             if (targetKind == DentalRecordKind.Libre)
             {
                 // Nothing to set: a libre has no act, and `Update` already moved its total with the amount.
@@ -421,6 +453,13 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
 
             if (billedBy is { } note)
             {
+                // A billed libre's total stays its note's: only « Corriger la note » lowers it.
+                if (targetKind == DentalRecordKind.Libre && string.IsNullOrWhiteSpace(request.CorrectionReason)
+                    && !note.IsSpent)
+                {
+                    dentalRecord.HoldLibreTotal(note.BilledTotalHt);
+                }
+
                 // ⚠️ Both sides of the edit, not merely its total — at equal money the acts could be swapped
                 // in silence and the numbered document went on billing work the séance no longer records.
                 // `DentalRecordInvoiceLines.For` is the one authority on how a fiche becomes lines, so what is

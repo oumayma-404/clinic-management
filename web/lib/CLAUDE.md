@@ -121,8 +121,9 @@ Each exports a `<name>Api` object of async methods over `client.ts` (endpoints r
   the « open this visit's fiche » link (`check:responsive` N57) — the agenda « ⋯ », the RDV window, « Au fauteuil »,
   the post-visit prompt, « À clôturer » and the devis rows all call it (`seance-au-fauteuil`). **`libreHref`** is its
   twin for `?addLibre=1` (`saisie-libre`).
-- `visits/undocumented-visits.ts` — `undocumentedVisits` (past RDVs with no record: the « Historique » amber rows) and
-  `libreVisitChoices` (the RDVs a saisie libre may close).
+- `visits/undocumented-visits.ts` — `undocumentedVisits` (past RDVs with no record: « N séances sans fiche »),
+  `libreVisitChoices` (the RDVs a saisie libre may close) and `isTreatmentStepVisit` (booked for a devis step — no
+  saisie libre there; the server's `libre_visit_on_treatment_step`).
 - `dental-records/` (`saisie-libre`) — `recordTitle` (« Saisie libre » or the acts; never read `procedureType` raw —
   N66), `libreNoteLine`, `seancePaid` (note collected + `collectedOnTreatment`, the one sum — N65), and
   `save-outcome.ts` (`CORRECTABLE_FICHE_CODES`, `announceSeanceSave`) shared by the fiche and the sheet.

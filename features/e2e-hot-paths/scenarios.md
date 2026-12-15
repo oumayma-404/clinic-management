@@ -819,9 +819,9 @@ closes a visit, raises a note when money was taken, and is deleted with its mone
 | Id | T | Pre | Do | Expect | Defends |
 |---|---|---|---|---|---|
 | LIBRE-01 | 0 | a patient | Patient page → « + Saisie libre », 80 DT espèces | One libre (total 80, no act, no visit); one paid note that never prints the typed note; la caisse +80 today; nothing owed | the amount the desk typed never reaching the server, or reaching it as a debt |
-| LIBRE-02 | 0 | a past visit in « À clôturer » | « Saisie libre » on its row, save a note | The libre names the visit; the row leaves « À clôturer »; no note | the free version not resolving the line a fiche would |
+| LIBRE-02 | 0 | a past visit in « À clôturer » | « Saisie libre » on its row (opens on the list), save a note | The libre names the visit; the row leaves « À clôturer »; no note; still on « À clôturer » | the free version not resolving the line a fiche would |
 | LIBRE-03 | 0 | an accepted devis | « Saisie libre », 150, « Pour » → the devis | The devis took 150; no note; the libre's « Payé » stays 0 | money on a treatment folded into the séance's note — counted twice |
-| LIBRE-04 | 0 | a past visit today | « + Saisie libre », keep « Aucun » | The libre has no visit; the séance stays in « À clôturer » | a saisie silently closing a visit nobody named |
+| LIBRE-04 | 0 | a past visit today | « + Saisie libre »: today's visit is proposed; pick « Aucun » | The libre has no visit; the séance stays in « À clôturer » | a saisie silently closing a visit nobody named |
 | LIBRE-05 | 0 | an unbilled libre · a billed libre | « Compléter en fiche » + an act · the same as doctor with a correction | The SAME record becomes a fiche with its act · a billed one is refused until corrected; the note is replaced and the 50 DT carried | a second record for one séance; the desk's money re-asked |
 | LIBRE-06 | 0 | a libre with 80 DT | Delete it | The note is cancelled, its number kept; nothing left in la caisse | a deleted libre keeping its money |
 | LIBRE-07 | 0 | a past visit | A 0 DT libre on it | The séance leaves « À clôturer »; no note | a zero-amount note for a visit with nothing to bill |

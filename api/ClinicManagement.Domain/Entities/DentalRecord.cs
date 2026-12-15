@@ -232,6 +232,28 @@ public class DentalRecord : Entity<Guid>, IAuditable
         UpdatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// A billed libre's total is its note's: a lowered or voided payment leaves it owed, never erases it. Only
+    /// « Corriger la note » moves it down; a raise still moves it up (and meets the note guard).
+    /// </summary>
+    public void HoldLibreTotal(decimal billedTotal)
+    {
+        if (Kind != DentalRecordKind.Libre)
+            throw new InvalidOperationException("Seule une saisie libre a un total tenu par sa note.");
+
+        Cost = InvoiceCalculator.RoundMoney(Math.Max(billedTotal, AmountPaid));
+    }
+
+    /// <summary>Ties a record saved with « Aucun » to the visit it documents. A linked record keeps its visit.</summary>
+    public void AttachToVisit(Guid appointmentId)
+    {
+        if (AppointmentId is { } current && current != appointmentId)
+            throw new InvalidOperationException("Cette séance est déjà liée à un autre rendez-vous.");
+
+        AppointmentId = appointmentId;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
     /// <summary>« Compléter en fiche » — the libre becomes a full fiche carrying these acts.</summary>
     public void CompleteAsFiche(IEnumerable<DentalRecordActInput> acts)
     {

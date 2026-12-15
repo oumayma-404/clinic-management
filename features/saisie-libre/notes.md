@@ -40,14 +40,45 @@ Owner's pick (2026-12-15): Option 1, « a short fiche ». Build plan: [`blueprin
 
 ## The « Historique » band (`components/patient/patient-history.tsx`)
 
-- Replaced « À compléter » (`patient-undocumented-visits.tsx`, deleted). One list, newest first: amber rows for RDVs
-  with nothing recorded (« Remplir la fiche » · « Saisie libre »), then fiches and saisies libres with « payé » and
-  « reste ».
-- Capped by **literal** `max-h` classes (1 row below `sm:`, 3 above; coarse heights too) with « Tout afficher (N) ».
-  A module-load assertion fails if the row heights change without the classes.
-- A failed read says « Les séances n'ont pas pu être lues. » + « Réessayer », never « Aucune séance enregistrée. ».
-- The header's toggle has a real basis (`grow basis-64`): with `flex-1` + `min-w-0` it shrank to nothing at 320/390
-  and the two buttons sat on top of « Historique · N à compléter ».
+- Replaced « À compléter » (`patient-undocumented-visits.tsx`, deleted). Rebuilt after the owner's review
+  (« not professional, not clean, not intuitive », « no button for modify ») to the approved mock-up
+  https://claude.ai/artifact/TayvF467f12tSxPTDkkE5R:
+  - header: icon tile, « Historique », ONE figure (« N séances depuis … »), violet « Fiche de soins » + teal
+    « Saisie libre »;
+  - « N séances sans fiche »: an amber box, a date tile per visit and ONE « Compléter ▾ » menu (Remplir la fiche
+    de soins · Saisie libre · Retirer de la liste…);
+  - the séances as a timeline by month (violet node = fiche, teal = saisie libre), « payé » green / « reste »
+    amber / « rien payé » grey, and a visible « Modifier » on every séance.
+- **Then made compact on the owner's word (« toooo big »): one column beside « Alertes » and « Notes »**, three
+  columns on one row from `xl:` (stacked below), in the notes panels' own style — small uppercase title, one count,
+  « Fiche » (violet) · « Saisie libre » (teal), and ONE LINE per row: visits « sans fiche » (amber, « Compléter ▾ »)
+  then séances (coloured icon · date · title · « payé »/« reste » · ✎). 3 rows, then « Tout afficher · N sans fiche ·
+  N séances ». The month timeline of the approved mock-up moved into a window: « Agrandir l'historique » (⤢)
+  opens it large — « N séances sans fiche » with date tiles, then the timeline by month. Each action in the window
+  closes it first, then opens its own window (two stacked dialogs fight over focus and Escape).
+- « Alertes » and « Notes » always render both panels, empty or not (owner, 2026-12-16): the old collapse to one
+  dashed line left a hole in the row beside « Historique ».
+- A slice, never a height cap (no inner scroller).
+- A failed read (séances or rendez-vous) is named with « Réessayer »; while loading, a skeleton — never
+  « Aucune séance enregistrée. ».
+- A saisie libre's note is no longer repeated in « Notes » (the strip skips libres' ordinary notes).
+
+## Review round (2026-12-15) — rules added
+
+- ⚠️ **No saisie libre on a visit booked for a devis step.** Only a fiche may say a step was done
+  (`DentalRecordLinker`); a libre there would close the visit and leave the step « Planifié » for ever, and its money
+  would go on a note the devis cannot de-duplicate. The menu shows « Saisie libre » disabled with its reason, the
+  visit select leaves it out (`isTreatmentStepVisit`), « À clôturer » refuses it by name, and the server refuses it
+  (`libre_visit_on_treatment_step`).
+- ⚠️ **A billed libre's total is its note's** (`DentalRecord.HoldLibreTotal`): a voided payment leaves it owed and
+  is never erased by a re-save; only « Corriger la note » lowers it. The sheet shows a billed amount read-only with
+  « Corriger le montant ».
+- ⚠️ **A stale save answers 409 before any kind refusal**, so « Recharger » appears even when a colleague completed
+  the libre into a fiche meanwhile.
+- A libre saved with « Aucun » may be tied to its visit later (`UpdateDentalRecordCommand.AppointmentId`, attach
+  only); « Pour » stays choosable until money has landed.
+- A new saisie proposes today's visit when there is exactly one; « Aucun » stays a real answer.
+- « Saisie libre » on « À clôturer » opens ON the list (`saisie-libre-for-visit.tsx`).
 
 ## Not covered
 

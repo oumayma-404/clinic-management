@@ -94,7 +94,8 @@ import { PatientTabSection } from "@/components/patient/patient-tab-section"
 import { dentitionLabel } from "@/lib/dentition"
 import { splitHealthList } from "@/lib/health-list"
 import { PatientHistory } from "@/components/patient/patient-history"
-import { recordTitle } from "@/lib/dental-records/libre"
+import { libreNoteLine, recordTitle } from "@/lib/dental-records/libre"
+import { DisregardVisitsDialog } from "@/components/visits/disregard-visits-dialog"
 import { SaisieLibreSheet } from "@/components/record/saisie-libre-sheet"
 import { afterDialogGuardReleased } from "@/lib/hooks/use-dirty-guard"
 import { isActiveSmoker, tobaccoSummary } from "@/lib/tobacco"
@@ -785,6 +786,10 @@ export default function PatientDetailsPage() {
   const [libreOpen, setLibreOpen] = useState(false)
   const [editingLibre, setEditingLibre] = useState<DentalRecordDto | null>(null)
   const [libreAppointmentId, setLibreAppointmentId] = useState<string | null>(null)
+  /** The delete confirm was opened from the saisie libre's sheet: « Retour » goes back to it. */
+  const [deleteFromSheet, setDeleteFromSheet] = useState(false)
+  /** « Retirer de la liste… » on a visit of « Historique » — the worklist's own dialog. */
+  const [visitToDisregard, setVisitToDisregard] = useState<AppointmentDto | null>(null)
   const [expandedNotes, setExpandedNotes] = useState<Set<string>>(new Set())
   /**
    * Open a saved medical document. The « honoraires » type is retired (the PDF endpoint now rejects it), so
@@ -1729,7 +1734,8 @@ export default function PatientDetailsPage() {
     try {
       setDeleting(true)
       await dentalRecordsApi.delete(patientId, recordToDelete.id)
-      toast.success("Fiche de soins supprimée.")
+      toast.success(recordToDelete.kind === "Libre" ? "Saisie libre supprimée." : "Fiche de soins supprimée.")
+      setDeleteFromSheet(false)
       setRecordToDelete(null)
       // Refresh through the page's single loader: the delete also detaches invoice lines and plan acts, so
       // the invoices, the plans and the « Facturé » badges all have to be re-read, not just the fiche list.
@@ -2450,14 +2456,18 @@ procedureTypeId: it.procedureTypeId ?? null,
           onEdit={() => { setEditSection("medical"); setEditDialogOpen(true) }}
         />
 
-        {/* « Historique »: every séance newest first, and in amber the past visits nothing is recorded for — each
-            with both ways to record it. Directly under the identity because it is where a séance is added. */}
+        {/* One row from `xl:`: « Historique » beside « Alertes » and « Notes » — three columns, stacked below it. */}
+        <div className="grid gap-3 xl:grid-cols-3">
         <PatientHistory
           appointments={appointments}
           records={dentalRecords}
           noteFigures={noteFiguresByRecordId}
+          patientName={patientName}
+          loading={detailsLoading}
           recordsFailed={sectionFailed("dentalRecords")}
+          appointmentsFailed={sectionFailed("appointments")}
           onRetry={retrySections}
+          onDisregardVisit={setVisitToDisregard}
           onAddFiche={() => {
             setEditingRecord(null)
             setReviewAppointmentId(null)
@@ -2469,8 +2479,8 @@ procedureTypeId: it.procedureTypeId ?? null,
           onOpenRecord={(record) => openRecord(record)}
         />
 
-        {/* Notes own this row now — alerts on the left, ordinary notes on the right. Files moved to a button in
-            the action row above, which freed the whole width for the one thing here that must be read. */}
+        {/* Alerts and ordinary notes — the row's two other columns. */}
+        <div className="min-w-0 xl:col-span-2">
         <PatientNotesStrip
           patient={patient}
           records={dentalRecords}
@@ -2484,6 +2494,8 @@ procedureTypeId: it.procedureTypeId ?? null,
             openRecord(record, { focusNotes: true })
           }}
         />
+        </div>
+        </div>
 
         {/* An archived patient is hidden from every list and search but still reachable by direct URL —
             which makes this page the only place that can say so. */}
@@ -4186,7 +4198,35 @@ procedureTypeId: it.procedureTypeId ?? null,
         billedNote={editingLibre ? noteFiguresByRecordId.get(editingLibre.id) : undefined}
         onSuccess={handleEditSuccess}
         onCompleteAsFiche={completeLibreAsFiche}
-        onDelete={canDeleteClinicalRecords ? (record) => setRecordToDelete(record) : undefined}
+        onDelete={
+          canDeleteClinicalRecords
+            ? (record) => {
+                setDeleteFromSheet(true)
+                setRecordToDelete(record)
+              }
+            : undefined
+        }
+      />
+
+      <DisregardVisitsDialog
+        visits={
+          visitToDisregard
+            ? [
+                {
+                  appointmentId: visitToDisregard.id,
+                  patientName,
+                  appointmentDateTime: visitToDisregard.appointmentDateTime,
+                },
+              ]
+            : null
+        }
+        onOpenChange={(open) => {
+          if (!open) setVisitToDisregard(null)
+        }}
+        onDone={() => {
+          setVisitToDisregard(null)
+          handleEditSuccess()
+        }}
       />
 
       {/* Create a plan pre-filled from charted diagnoses ("Créer un plan depuis l'odontogramme"). */}
@@ -4245,7 +4285,17 @@ procedureTypeId: it.procedureTypeId ?? null,
       */}
       <AlertDialog
         open={!!recordToDelete}
-        onOpenChange={(open) => { if (!open) setRecordToDelete(null) }}
+        onOpenChange={(open) => {
+          if (open) return
+          // Cancelled from the saisie libre's sheet: back to it, not to the page.
+          if (deleteFromSheet && recordToDelete?.kind === "Libre") {
+            setEditingLibre(recordToDelete)
+            setLibreAppointmentId(null)
+            setLibreOpen(true)
+          }
+          setDeleteFromSheet(false)
+          setRecordToDelete(null)
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -4255,9 +4305,11 @@ procedureTypeId: it.procedureTypeId ?? null,
             <AlertDialogDescription asChild>
               <div className="space-y-2">
                 <p>
-                  {recordToDelete
-                    ? `${recordToDelete.kind === "Libre" ? "Saisie libre" : "Fiche"} du ${formatDate(recordToDelete.interventionDate)}${recordToDelete.kind === "Libre" ? "" : ` — ${recordToDelete.procedureType}`}. Cette action est irréversible.`
-                    : "Cette action est irréversible."}
+                  {recordToDelete?.kind === "Libre"
+                    ? `Saisie libre du ${formatDate(recordToDelete.interventionDate)}${libreNoteLine(recordToDelete) ? ` — ${quoteFr(libreNoteLine(recordToDelete))}` : ""}.`
+                    : recordToDelete
+                      ? `Fiche du ${formatDate(recordToDelete.interventionDate)} — ${recordTitle(recordToDelete)}. Cette action est irréversible.`
+                      : "Cette action est irréversible."}
                 </p>
                 {/*
                   ⚠️ This paragraph used to promise « la note d'honoraires, son numéro et son montant ne
@@ -4368,7 +4420,7 @@ procedureTypeId: it.procedureTypeId ?? null,
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>
               {/* On a refusal there is nothing to confirm, so « Annuler » is the only way out and says so. */}
-              {deletionPreview?.refusal ? "Retour" : "Annuler"}
+              {deletionPreview?.refusal || deleteFromSheet ? "Retour" : "Annuler"}
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {

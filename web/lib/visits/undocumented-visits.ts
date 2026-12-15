@@ -45,6 +45,14 @@ export function libreVisitChoices(
 ): AppointmentDto[] {
   const documented = documentedIds(records)
   return appointments
-    .filter((a) => !documented.has(a.id) && canRecordFiche(a, todayIso))
+    .filter((a) => !documented.has(a.id) && canRecordFiche(a, todayIso) && !isTreatmentStepVisit(a))
     .sort(newestFirst)
+}
+
+/**
+ * A visit booked for a devis step. Only a fiche may say the step was done, so a saisie libre is not offered for it
+ * (the server refuses it too: `libre_visit_on_treatment_step`).
+ */
+export function isTreatmentStepVisit(visit: AppointmentDto): boolean {
+  return Boolean(visit.treatmentPlanItemId) || (visit.procedures ?? []).some((p) => Boolean(p.treatmentPlanItemId))
 }

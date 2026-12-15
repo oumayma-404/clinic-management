@@ -30,7 +30,8 @@ import { useSeanceCollection } from "./use-seance-collection"
 import { visitClosureDayGroups, type VisitClosureDayGroup } from "./visit-closure-days"
 import { PatientNameLink } from "@/components/patient-name-link"
 import { visitActsLine } from "@/components/appointment-labels"
-import { ficheHref, libreHref } from "@/lib/visits/fiche-door"
+import { ficheHref } from "@/lib/visits/fiche-door"
+import { SaisieLibreForVisit } from "@/components/record/saisie-libre-for-visit"
 
 /**
  * « À clôturer » — the séances still owing a presence, a fiche or a money document.
@@ -163,10 +164,11 @@ export function VisitClosureList({
     router.push(ficheHref(visit.patientId, visit.appointmentId))
   }
 
-  /** « Saisie libre » — the short form on the patient page: a note, a date, an amount; it closes the séance too. */
+  /** « Saisie libre » — opened here, on the list: the row leaves on save and the place in the list is kept. */
+  const [libreVisit, setLibreVisit] = useState<VisitToCloseDto | null>(null)
   const openLibre = (visit: VisitToCloseDto) => {
     if (!visit.patientId) return
-    router.push(libreHref(visit.patientId, visit.appointmentId))
+    setLibreVisit(visit)
   }
 
   /**
@@ -438,6 +440,14 @@ export function VisitClosureList({
         {footer}
       </div>
 
+      <SaisieLibreForVisit
+        visit={libreVisit}
+        onClose={() => setLibreVisit(null)}
+        onSaved={() => {
+          setLibreVisit(null)
+          onChanged()
+        }}
+      />
       <DisregardVisitsDialog
         visits={disregarding}
         onOpenChange={(open) => !open && setDisregarding(null)}
@@ -798,6 +808,8 @@ function RowActions({
             disabled={busy}
             onClick={() => onLibre(visit)}
             aria-label={`Saisie libre pour la séance de ${visit.patientName}`}
+            // Teal pastel: saisie libre's colour in Historique and its sheet, so the second way is noticed.
+            className="border-teal-600/30 bg-teal-50 font-semibold text-teal-800 hover:bg-teal-100 hover:text-teal-900 dark:border-teal-400/30 dark:bg-teal-400/10 dark:text-teal-200 dark:hover:bg-teal-400/20"
           >
             <NotebookPen aria-hidden="true" className="me-1.5 size-4" />
             Saisie libre

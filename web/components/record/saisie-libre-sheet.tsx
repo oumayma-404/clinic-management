@@ -2,7 +2,7 @@
 
 import type React from "react"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { ClipboardList, Trash2 } from "lucide-react"
+import { CalendarDays, Check, ClipboardList, MoreHorizontal, NotebookPen, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -13,6 +13,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { DiscardChangesDialog } from "@/components/ui/discard-changes-dialog"
 import { FormErrorBanner } from "@/components/ui/form-error-banner"
 import { Input } from "@/components/ui/input"
@@ -44,6 +51,7 @@ import { mergeSections, takenOverSentence } from "@/lib/forms/form-merge"
 import {
   formatAmount,
   formatDT,
+  formatDate,
   formatDateTime,
   localDayIso,
   parseAmountInput,
@@ -52,6 +60,7 @@ import {
 } from "@/lib/format"
 import { useConflict } from "@/lib/hooks/use-conflict"
 import { afterDialogGuardReleased, useDirtyGuard } from "@/lib/hooks/use-dirty-guard"
+import { cn } from "@/lib/utils"
 import { libreVisitChoices } from "@/lib/visits/undocumented-visits"
 
 const NO_VISIT = "none"
@@ -59,7 +68,7 @@ const FOR_SEANCE = "seance"
 
 interface LibreForm {
   date: string
-  /** `NO_VISIT` or an appointment id. Chosen on create only — a saved record keeps its visit. */
+  /** `NO_VISIT` or an appointment id. A saved record keeps its visit; one saved with « Aucun » may pick one. */
   visit: string
   note: string
   amount: string
@@ -171,6 +180,8 @@ export function SaisieLibreSheet({
   const [takenOver, setTakenOver] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [correction, setCorrection] = useState<CorrectionPreview | null>(null)
+  /** « Corriger le montant » pressed: a billed entry's amount is read-only until then. */
+  const [amountUnlocked, setAmountUnlocked] = useState(false)
   const conflict = useConflict()
   const openedRef = useRef<LibreForm>(form)
   const afterClose = useRef<(() => void) | null>(null)
@@ -201,12 +212,21 @@ export function SaisieLibreSheet({
   useEffect(() => {
     if (!open) return
     const seeded = record ? formFromRecord(record) : blankForm(appointmentId ?? null, fixedVisit)
+    if (!record && !appointmentId) {
+      const today = todayLocalIso()
+      const todays = visitChoices.filter((a) => localDayIso(a.appointmentDateTime) === today)
+      if (todays.length === 1) {
+        seeded.visit = todays[0].id
+        seeded.date = today
+      }
+    }
     setForm(seeded)
     openedRef.current = seeded
     setVersion(record?.version ?? 0)
     setErrors({})
     setTakenOver(null)
     setCorrection(null)
+    setAmountUnlocked(false)
     conflict.reset()
     afterClose.current = null
   }, [open, record?.id, appointmentId])
@@ -228,7 +248,9 @@ export function SaisieLibreSheet({
     ? (appointments.find((a) => a.id === record.appointmentId) ?? null)
     : null
   const shownVisit = editing ? savedVisit : fixedVisit
-  const visitIsFixed = editing || Boolean(appointmentId)
+  const visitIsFixed = editing ? Boolean(record.appointmentId) : Boolean(appointmentId)
+  const billed = editing && billedNote != null
+  const amountLocked = billed && !amountUnlocked
 
   const alreadyOnPlan = editing ? (record.collectedOnTreatment ?? 0) : 0
   const collectablePlans = useMemo(
@@ -236,8 +258,8 @@ export function SaisieLibreSheet({
     [treatmentPlans],
   )
   const targetPlan = form.target === FOR_SEANCE ? null : (treatmentPlans.find((p) => p.id === form.target) ?? null)
-  // A saved entry's destination is fixed: moving money between a note and a devis is a correction, not an edit.
-  const targetIsFixed = editing
+  // Once money landed, its destination is fixed: moving it between a note and a devis is a correction, not an edit.
+  const targetIsFixed = editing && (alreadyOnPlan > 0 || billed)
 
   const amount = moneyOf(form.amount)
   const amountInvalid = form.amount.trim() !== "" && (Number.isNaN(parseAmountInput(form.amount)) || amount < 0)
@@ -269,7 +291,9 @@ export function SaisieLibreSheet({
       acts: [],
       ...(onPlan ? { treatmentPlanId: targetPlan.id, amountCollectedOnPlan: amount } : {}),
       ...(editing
-        ? {}
+        ? !record.appointmentId && form.visit !== NO_VISIT
+          ? { appointmentId: form.visit }
+          : {}
         : form.visit === NO_VISIT
           ? { noVisit: true }
           : { appointmentId: form.visit }),
@@ -367,43 +391,100 @@ export function SaisieLibreSheet({
     guard.onOpenChange(false)
   }
 
+  const amountChanged = !editing || moneyOf(openedRef.current.amount) !== amount
   const submitLabel = saving
     ? "Enregistrement…"
-    : amount > 0 && !amountInvalid
+    : amount > 0 && !amountInvalid && amountChanged
       ? `Enregistrer — ${formatDT(amount)}`
       : "Enregistrer"
 
   return (
     <>
       <Dialog open={open} onOpenChange={guard.onOpenChange}>
-        <DialogContent mobile="sheet" className="gap-0 p-0 md:max-h-[85dvh] md:max-w-lg">
-          <DialogHeader className="p-6 pb-4">
-            <DialogTitle>{editing ? "Modifier la saisie libre" : "Saisie libre"}</DialogTitle>
-            <DialogDescription className="sr-only">{patientName}</DialogDescription>
+        <DialogContent mobile="sheet" className="gap-0 p-0 md:max-h-[85dvh] md:max-w-xl md:pb-0">
+          <DialogHeader className="gap-3 border-b border-teal-600/15 bg-teal-600/[0.05] p-5 pe-14 text-start md:p-6 md:pe-14 md:text-start dark:bg-teal-400/[0.06]">
+            <div className="flex items-center gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white dark:bg-teal-600">
+                <NotebookPen className="size-5" aria-hidden="true" />
+              </span>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <DialogTitle className="text-lg">
+                  {editing ? `Saisie libre du ${formatDate(record.interventionDate)}` : "Saisie libre"}
+                </DialogTitle>
+                <DialogDescription className="flex flex-wrap items-center gap-2 text-sm">
+                  <span>{patientName}</span>
+                  {billed && billedNote && (
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold",
+                        billedNote.outstanding > 0 ? "bg-warning-wash text-warning-ink" : "bg-success-wash text-success",
+                      )}
+                    >
+                      {billedNote.outstanding > 0 ? (
+                        `Note · reste ${formatDT(billedNote.outstanding)}`
+                      ) : (
+                        <>
+                          <Check className="size-3" aria-hidden="true" />
+                          Note payée
+                        </>
+                      )}
+                    </span>
+                  )}
+                </DialogDescription>
+              </div>
+            </div>
+            {visitIsFixed && (
+              <div className="flex items-center gap-3 rounded-xl border bg-card p-2">
+                <span className="flex size-10 shrink-0 flex-col items-center justify-center rounded-lg bg-accent leading-none text-primary">
+                  {shownVisit ? (
+                    <>
+                      <span className="text-base font-bold tabular-nums">
+                        {localDayIso(shownVisit.appointmentDateTime).slice(8, 10)}
+                      </span>
+                      <span className="mt-0.5 text-2xs font-medium">
+                        {new Intl.DateTimeFormat("fr-FR", { month: "short" }).format(
+                          new Date(shownVisit.appointmentDateTime),
+                        )}
+                      </span>
+                    </>
+                  ) : (
+                    <CalendarDays className="size-5" aria-hidden="true" />
+                  )}
+                </span>
+                <p id="libre-visit" className="flex min-w-0 flex-col text-sm">
+                  {shownVisit ? (
+                    <>
+                      <span className="truncate font-semibold">{appointmentActsSummary(shownVisit) || "Séance"}</span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {visitLabel(shownVisit)}
+                        {shownVisit.doctorName ? ` · ${shownVisit.doctorName}` : ""}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="font-semibold">Rendez-vous lié</span>
+                  )}
+                </p>
+              </div>
+            )}
           </DialogHeader>
 
           <DialogBody>
-            <form id="saisie-libre-form" noValidate onSubmit={handleSubmit} className="space-y-4 px-6 pb-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="libre-date">Date</Label>
-                  <Input
-                    id="libre-date"
-                    type="date"
-                    value={form.date}
-                    onChange={(e) => set("date", e.target.value)}
-                    aria-invalid={!!errors.date}
-                  />
-                  {errors.date && <p className="text-xs text-destructive">{errors.date}</p>}
-                </div>
-
-                <div className="min-w-0 space-y-2">
-                  <Label htmlFor="libre-visit">Rendez-vous</Label>
-                  {visitIsFixed ? (
-                    <p id="libre-visit" className="flex min-h-9 items-center text-sm text-foreground">
-                      {shownVisit ? visitLabel(shownVisit) : (editing ? record.appointmentId : appointmentId) ? "Rendez-vous lié" : "Aucun"}
-                    </p>
-                  ) : (
+            <form id="saisie-libre-form" noValidate onSubmit={handleSubmit} className="space-y-4 p-5 md:p-6">
+              {!visitIsFixed && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="libre-date">Date</Label>
+                    <Input
+                      id="libre-date"
+                      type="date"
+                      value={form.date}
+                      onChange={(e) => set("date", e.target.value)}
+                      aria-invalid={!!errors.date}
+                    />
+                    {errors.date && <p className="text-xs text-destructive">{errors.date}</p>}
+                  </div>
+                  <div className="min-w-0 space-y-2">
+                    <Label htmlFor="libre-visit">Rendez-vous</Label>
                     <Select value={form.visit} onValueChange={pickVisit}>
                       <SelectTrigger id="libre-visit" className="w-full min-w-0">
                         <SelectValue />
@@ -417,9 +498,9 @@ export function SaisieLibreSheet({
                         ))}
                       </SelectContent>
                     </Select>
-                  )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="space-y-2">
                 <Label htmlFor="libre-note">Note</Label>
@@ -432,84 +513,119 @@ export function SaisieLibreSheet({
                 />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="libre-amount">Encaissé (DT)</Label>
-                  <Input
-                    id="libre-amount"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="0,000"
-                    value={form.amount}
-                    onChange={(e) => set("amount", e.target.value)}
-                    aria-invalid={!!errors.amount || overPlan || loweredOnPlan}
-                  />
-                  {errors.amount && <p className="text-xs text-destructive">{errors.amount}</p>}
-                </div>
-
-                {amount > 0 && (
-                  <div className="space-y-2">
-                    <Label htmlFor="libre-method">Mode</Label>
-                    <Select value={form.method} onValueChange={(v) => set("method", v)}>
-                      <SelectTrigger id="libre-method" className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {PAYMENT_METHODS.map((m) => (
-                          <SelectItem key={m} value={m}>
-                            {PAYMENT_METHOD_LABELS[m]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+              <div className="space-y-3 rounded-xl border border-success/20 bg-success-wash/50 p-4">
+                {amountLocked ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-col">
+                      <span className="text-xs font-semibold text-success">Payé</span>
+                      <span id="libre-amount" className="text-2xl font-bold tabular-nums">
+                        {formatDT(amount)}{" "}
+                        <span className="text-sm font-medium text-muted-foreground">
+                          · {PAYMENT_METHOD_LABELS[form.method] ?? form.method}
+                        </span>
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-9 bg-card coarse:h-11"
+                      onClick={() => setAmountUnlocked(true)}
+                    >
+                      Corriger le montant
+                    </Button>
                   </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <Label htmlFor="libre-amount" className="font-semibold text-success">
+                        Payé
+                      </Label>
+                      <div className="relative w-full sm:w-52">
+                        <Input
+                          id="libre-amount"
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="0,000"
+                          value={form.amount}
+                          onChange={(e) => set("amount", e.target.value)}
+                          aria-invalid={!!errors.amount || overPlan || loweredOnPlan}
+                          className="h-11 bg-card pe-11 text-end text-lg font-semibold tabular-nums md:text-lg"
+                        />
+                        <span className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-sm text-muted-foreground">
+                          DT
+                        </span>
+                      </div>
+                    </div>
+                    {errors.amount && <p className="text-xs text-destructive">{errors.amount}</p>}
+                    <div role="group" aria-label="Mode de paiement" id="libre-method" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {PAYMENT_METHODS.map((m) => {
+                        const on = form.method === m
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => set("method", m)}
+                            className={cn(
+                              "h-10 rounded-lg border text-sm font-semibold transition-colors duration-150 coarse:h-11 motion-reduce:transition-none",
+                              on
+                                ? "border-success bg-success text-white"
+                                : "border-success/20 bg-card text-foreground hover:bg-success-wash",
+                            )}
+                          >
+                            {PAYMENT_METHOD_LABELS[m]}
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {amount > 0 && form.method === CHEQUE_METHOD && (
+                      <ChequeFields idPrefix="libre" value={form.cheque} onChange={(v) => set("cheque", v)} disabled={saving} />
+                    )}
+                  </>
                 )}
               </div>
 
-              {amount > 0 && form.method === CHEQUE_METHOD && (
-                <ChequeFields idPrefix="libre" value={form.cheque} onChange={(v) => set("cheque", v)} disabled={saving} />
-              )}
-
-              {amount > 0 && (collectablePlans.length > 0 || targetPlan) && (
-                <div className="space-y-2">
-                  <Label htmlFor="libre-target">Pour</Label>
-                  {targetIsFixed ? (
-                    <p id="libre-target" className="text-sm text-foreground">
-                      {targetPlan ? `${treatmentName(targetPlan)} · ${planDevisLabel(targetPlan)}` : "Cette séance"}
+              {targetIsFixed
+                ? targetPlan && (
+                    <p id="libre-target" className="text-sm text-muted-foreground">
+                      Encaissé sur {treatmentName(targetPlan)} · {planDevisLabel(targetPlan)}
                     </p>
-                  ) : (
-                    <Select value={form.target} onValueChange={(v) => set("target", v)}>
-                      <SelectTrigger id="libre-target" className="w-full min-w-0">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={FOR_SEANCE}>Cette séance</SelectItem>
-                        {collectablePlans.map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {`${treatmentName(p)} · reste ${formatDT(treatmentCollectRoom(p))}`}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                  )
+                : amount > 0 &&
+                  (collectablePlans.length > 0 || targetPlan) && (
+                    <div className="space-y-2">
+                      <Label htmlFor="libre-target">Pour</Label>
+                      <Select value={form.target} onValueChange={(v) => set("target", v)}>
+                        <SelectTrigger id="libre-target" className="w-full min-w-0">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={FOR_SEANCE}>Cette séance</SelectItem>
+                          {collectablePlans.map((p) => (
+                            <SelectItem key={p.id} value={p.id}>
+                              {`${treatmentName(p)} · reste ${formatDT(treatmentCollectRoom(p))}`}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {mintsNumber && (
+                        <p role="status" className="text-xs text-muted-foreground">
+                          Le devis sera numéroté à l&apos;enregistrement.
+                        </p>
+                      )}
+                      {overPlan && (
+                        <p role="status" className="text-xs font-medium text-destructive">
+                          Il ne reste que {formatDT(planRoom)} à payer sur ce traitement.
+                        </p>
+                      )}
+                      {loweredOnPlan && (
+                        <p role="status" className="text-xs font-medium text-destructive">
+                          {formatDT(alreadyOnPlan)} déjà encaissés sur ce traitement · un encaissement ne se diminue pas
+                          ici : annulez-le sur le traitement.
+                        </p>
+                      )}
+                    </div>
                   )}
-                  {mintsNumber && (
-                    <p role="status" className="text-xs text-muted-foreground">
-                      Le devis sera numéroté à l&apos;enregistrement.
-                    </p>
-                  )}
-                  {overPlan && (
-                    <p role="status" className="text-xs font-medium text-destructive">
-                      Il ne reste que {formatDT(planRoom)} à payer sur ce traitement.
-                    </p>
-                  )}
-                  {loweredOnPlan && (
-                    <p role="status" className="text-xs font-medium text-destructive">
-                      {formatDT(alreadyOnPlan)} déjà encaissés sur ce traitement · un encaissement ne se diminue pas
-                      ici : annulez-le sur le traitement.
-                    </p>
-                  )}
-                </div>
-              )}
 
               {errors.content && (
                 <p role="status" className="text-xs font-medium text-destructive">
@@ -532,45 +648,64 @@ export function SaisieLibreSheet({
             </form>
           </DialogBody>
 
-          <DialogFooter className="gap-2 p-6 pt-4 md:justify-between">
-            {editing ? (
-              <div className="flex flex-col-reverse gap-2 md:flex-row">
-                {onDelete && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="gap-2 text-destructive hover:text-destructive"
-                    disabled={saving}
-                    onClick={() => handOff(() => onDelete(record))}
-                  >
-                    <Trash2 className="size-4" aria-hidden="true" />
-                    Supprimer
-                  </Button>
-                )}
-                {onCompleteAsFiche && (
+          <DialogFooter className="flex-row items-center gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] md:p-5 [&>*]:w-auto">
+            {editing && (onCompleteAsFiche || onDelete) && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
                   <Button
                     type="button"
                     variant="outline"
-                    className="gap-2"
+                    size="icon"
+                    className="size-10 shrink-0 coarse:size-11"
+                    aria-label="Autres actions"
                     disabled={saving}
-                    onClick={() => handOff(() => onCompleteAsFiche(record))}
                   >
-                    <ClipboardList className="size-4" aria-hidden="true" />
-                    Compléter en fiche
+                    <MoreHorizontal className="size-4" aria-hidden="true" />
                   </Button>
-                )}
-              </div>
-            ) : (
-              <span className="hidden md:block" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" side="top" className="w-64">
+                  {onCompleteAsFiche && (
+                    <DropdownMenuItem
+                      onSelect={() => handOff(() => onCompleteAsFiche(record))}
+                      className="gap-2 text-zone-clinical coarse:py-3"
+                    >
+                      <ClipboardList className="size-4" aria-hidden="true" />
+                      Compléter en fiche de soins
+                    </DropdownMenuItem>
+                  )}
+                  {onCompleteAsFiche && onDelete && <DropdownMenuSeparator />}
+                  {onDelete && (
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onSelect={() => handOff(() => onDelete(record))}
+                      className="gap-2 coarse:py-3"
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                      Supprimer la saisie libre
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
-            <div className="flex flex-col-reverse gap-2 md:flex-row">
-              <Button type="button" variant="outline" onClick={() => guard.onOpenChange(false)} disabled={saving}>
-                Annuler
-              </Button>
-              <Button type="submit" form="saisie-libre-form" disabled={saving || overPlan || loweredOnPlan}>
-                {submitLabel}
-              </Button>
-            </div>
+            <span className="hidden flex-1 md:block" aria-hidden="true" />
+            <Button
+              type="button"
+              variant="outline"
+              className="flex-1 md:flex-none"
+              onClick={() => guard.onOpenChange(false)}
+              disabled={saving}
+            >
+              Annuler
+            </Button>
+            <Button
+              type="submit"
+              form="saisie-libre-form"
+              className="flex-[1.4] gap-1.5 md:flex-none"
+              disabled={saving || overPlan || loweredOnPlan}
+            >
+              <Check className="size-4" aria-hidden="true" />
+              {submitLabel}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

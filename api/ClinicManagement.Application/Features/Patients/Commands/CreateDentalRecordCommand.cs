@@ -311,6 +311,17 @@ public class CreateDentalRecordCommandHandler : IRequestHandler<CreateDentalReco
                     _appointmentRepository,
                     cancellationToken);
 
+            if (isLibre && appointmentId is { } libreVisitId)
+            {
+                var visit = SaisieLibreRules.CheckVisit(
+                    await _appointmentRepository.GetByIdAsync(libreVisitId, cancellationToken),
+                    request.PatientId, patient.ClinicId);
+                if (visit.IsFailure)
+                {
+                    return Result<DentalRecordDto>.FailureFrom(visit);
+                }
+            }
+
             // The appointment id is now STORED on the record, not only used for the post-commit side effect below.
             // It reached this handler from the first version and was thrown away, which is why no screen could tell
             // which past visits still have no fiche — the question this link exists to answer.
