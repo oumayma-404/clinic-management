@@ -73,6 +73,8 @@ public class GetResteAPayerQueryTests
         _patients.Setup(r => r.GetByIdsAsync(ClinicId, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, IReadOnlyCollection<Guid> ids, CancellationToken _) =>
                 (IReadOnlyDictionary<Guid, Patient>)_patientRows.Where(p => ids.Contains(p.Id)).ToDictionary(p => p.Id));
+        _patients.Setup(r => r.GetIdsMatchingSearchAsync(ClinicId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
         _appointments.Setup(r => r.GetNextBookingByPatientAsync(
                 ClinicId, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, IReadOnlyCollection<Guid> ids, DateTime _, CancellationToken _) =>
@@ -198,6 +200,21 @@ public class GetResteAPayerQueryTests
         Assert.Equal(1, page.DueCount);
         Assert.Equal(600m, page.RunningTotal);
         Assert.Equal(1, page.RunningCount);
+    }
+
+    [Fact]
+    public async Task Search_Finds_A_Patient_By_Phone_Through_The_Patients_Rule_And_Narrows_Both_Cards()
+    {
+        ArrangeThreePatients();
+        _patients.Setup(r => r.GetIdsMatchingSearchAsync(ClinicId, "20 123", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid> { AmelId });
+
+        var page = await RunAsync(ResteAPayerList.Due, search: "20 123");
+
+        Assert.Equal(new[] { AmelId }, Ids(page));
+        Assert.Equal(450m, page.DueTotal);
+        Assert.Equal(1, page.DueCount);
+        Assert.Equal(0, page.RunningCount);
     }
 
     [Fact]

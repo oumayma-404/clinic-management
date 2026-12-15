@@ -62,6 +62,7 @@ public class LabWorkOrderRepository : ILabWorkOrderRepository
         var pattern = SearchTerm.ToLikePattern(searchTerm);
         if (pattern is not null)
         {
+            var patientIds = PatientRepository.MatchingIds(_context.Patients, searchTerm);
             query = query.Where(o =>
                 EF.Functions.ILike(SqlSearch.Unaccent(o.Prosthetist)!, pattern, SqlSearch.EscapeString) ||
                 EF.Functions.ILike(SqlSearch.Unaccent(o.WorkDescription)!, pattern, SqlSearch.EscapeString) ||
@@ -74,9 +75,8 @@ public class LabWorkOrderRepository : ILabWorkOrderRepository
                 _context.Suppliers.Any(sp =>
                     sp.Id == o.SupplierId &&
                     EF.Functions.ILike(SqlSearch.Unaccent(sp.Name)!, pattern, SqlSearch.EscapeString)) ||
-                // BOTH name orders: the app renders « Nom Prénom » — see `PatientRepository.ApplySearch`.
-                EF.Functions.ILike(SqlSearch.Unaccent(o.Patient!.FirstName + " " + o.Patient.LastName)!, pattern, SqlSearch.EscapeString) ||
-                EF.Functions.ILike(SqlSearch.Unaccent(o.Patient!.LastName + " " + o.Patient.FirstName)!, pattern, SqlSearch.EscapeString));
+                // The patients page's own rule (name either order, any phone, N°).
+                patientIds.Contains(o.PatientId));
         }
 
         // Nulls last in both orders: a bon with no date agreed is not "due first", and `ThenBy(Id)` is the unique

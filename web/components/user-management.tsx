@@ -753,12 +753,14 @@ export function UserManagement() {
                           onValueChange={(value) => setPending({ type: "role", user: u, role: value as UserRole })}
                           disabled={working}
                         >
-                          {/* Card side: a card field is label-left / value-right, so a fixed 150px control
-                              plus the « Rôle » label plus the gap overruns a 288px card. Full width here;
-                              the desktop table below keeps its 150px column. Also 44px, not 32 — this is a
-                              real control a secretary changes, not a read-out. */}
-                          <SelectTrigger className="min-h-11 w-full text-sm" aria-label="Rôle">
-                            <SelectValue />
+                          {/* Full width and 44px; the label WRAPS — « Assistant(e) / Secrétaire » is wider than a 320px card. */}
+                          <SelectTrigger
+                            className="min-h-11 w-full text-start text-sm data-[size=default]:h-auto"
+                            aria-label="Rôle"
+                          >
+                            <SelectValue>
+                              <span className="block whitespace-normal">{USER_ROLE_LABELS_FR[knownRole(u.role)!]}</span>
+                            </SelectValue>
                           </SelectTrigger>
                           <SelectContent>
                             {grantableRoles.map((role) => (
@@ -830,7 +832,8 @@ export function UserManagement() {
                                 }
                                 disabled={working}
                               >
-                                <SelectTrigger className="h-8 w-[150px] text-sm" aria-label="Rôle">
+                                {/* 14rem holds « Assistant(e) / Secrétaire » whole; the trigger truncates its value. */}
+                                <SelectTrigger className="h-8 w-[14rem] text-sm" aria-label="Rôle">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>

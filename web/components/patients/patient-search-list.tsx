@@ -1,15 +1,13 @@
 "use client"
 
-import { useEffect, useId, useRef, useState } from "react"
+import { useId, useState } from "react"
 import { Loader2, Search, User, UserPlus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { LoadFailureNotice } from "@/components/ui/load-failure"
-import { patientsApi } from "@/lib/api/patients"
-import type { PatientDto } from "@/lib/api/types"
-import { getErrorMessage } from "@/lib/errors"
 import { quoteFr } from "@/lib/format"
+import { PATIENT_SEARCH_PLACEHOLDER, patientResultDetail, usePatientSearch } from "@/lib/patient-search"
 
 export interface PickedPatient {
   patientId: string
@@ -34,7 +32,6 @@ interface PatientSearchListProps {
   onTermChange?: (term: string) => void
 }
 
-const SEARCH_DELAY_MS = 250
 
 /**
  * One patient, by name or telephone (`features/camera-photo-import`: « Autre patient » under a group of photos, and
@@ -53,37 +50,9 @@ export function PatientSearchList({
   onTermChange,
 }: PatientSearchListProps) {
   const [term, setTerm] = useState(initialTerm)
-  const [results, setResults] = useState<PatientDto[] | null>(null)
-  const [searching, setSearching] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [retryKey, setRetryKey] = useState(0)
+  const search = usePatientSearch(term, 8)
+  const results = (search.results ?? []).filter((patient) => patient.id !== excludeId)
   const inputId = useId()
-  const latest = useRef(0)
-
-  useEffect(() => {
-    const query = term.trim()
-    if (query.length < 2) {
-      setResults(null)
-      setError(null)
-      return
-    }
-    const ticket = ++latest.current
-    const timer = window.setTimeout(async () => {
-      setSearching(true)
-      try {
-        const found = await patientsApi.list({ searchTerm: query, limit: 8 })
-        if (ticket === latest.current) {
-          setResults(found.filter((patient) => patient.id !== excludeId))
-          setError(null)
-        }
-      } catch (err) {
-        if (ticket === latest.current) setError(getErrorMessage(err, "La recherche n'a pas abouti."))
-      } finally {
-        if (ticket === latest.current) setSearching(false)
-      }
-    }, SEARCH_DELAY_MS)
-    return () => window.clearTimeout(timer)
-  }, [term, retryKey, excludeId])
 
   return (
     <div className="space-y-2">
@@ -99,7 +68,7 @@ export function PatientSearchList({
           id={inputId}
           autoFocus={autoFocus}
           value={term}
-          placeholder="Nom ou téléphone du patient"
+          placeholder={PATIENT_SEARCH_PLACEHOLDER}
           onChange={(event) => {
             setTerm(event.target.value)
             onTermChange?.(event.target.value)
@@ -109,19 +78,9 @@ export function PatientSearchList({
         />
       </div>
 
-      {error ? (
-        <LoadFailureNotice variant="inline" message={error} onRetry={() => setRetryKey((key) => key + 1)} />
-      ) : searching && !results ? (
-        <p className="flex items-center gap-2 px-1 text-xs text-muted-foreground" role="status">
-          <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
-          Recherche…
-        </p>
-      ) : results && results.length === 0 ? (
-        <p className="px-1 text-xs text-muted-foreground" role="status">
-          Aucun patient pour cette recherche.
-        </p>
-      ) : (
-        results && (
+      {search.status === "failed" ? (
+        <LoadFailureNotice variant="inline" message={search.error ?? "La recherche n'a pas abouti."} onRetry={search.retry} />
+      ) : results.length > 0 ? (
           <ul className="max-h-56 overflow-y-auto rounded-md border border-border" aria-label="Patients trouvés">
             {results.map((patient) => {
               const name = `${patient.firstName} ${patient.lastName}`.trim()
@@ -133,19 +92,31 @@ export function PatientSearchList({
                     className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-accent focus-visible:bg-accent coarse:min-h-11"
                   >
                     <User className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate">{name}</span>
-                    {patient.phoneNumber && (
-                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{patient.phoneNumber}</span>
-                    )}
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                      {name}
+                      {patientResultDetail(patient) && (
+                        <span className="block text-xs tabular-nums text-muted-foreground">
+                          {patientResultDetail(patient)}
+                        </span>
+                      )}
+                    </span>
                   </button>
                 </li>
               )
             })}
           </ul>
-        )
-      )}
+      ) : search.status === "answered" ? (
+        <p className="px-1 text-xs text-muted-foreground" role="status">
+          Aucun patient pour cette recherche.
+        </p>
+      ) : search.status === "pending" ? (
+        <p className="flex items-center gap-2 px-1 text-xs text-muted-foreground" role="status">
+          <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
+          Recherche…
+        </p>
+      ) : null}
 
-      {onCreate && results && !error && term.trim().length >= 2 && (
+      {onCreate && search.status === "answered" && search.query.length >= 2 && (
         <Button
           type="button"
           variant="ghost"

@@ -260,7 +260,7 @@ public class StaffLeaveCommandTests
         Assert.Equal("Bonjour Dr Salma Ben Youssef,", sent!.Greeting);
         Assert.Equal("Ines Gharbi demande un congé (congé payé) du 16 au 18 novembre 2026.", Assert.Single(sent.Intro));
         Assert.Equal("https://app.apexa.tn/users?onglet=conges", sent.Action!.Url);
-        Assert.Contains(sent.Details, d => d.Label == "Secrétaire" && d.Value == "Ines Gharbi");
+        Assert.Contains(sent.Details, d => d.Label == "Assistant(e) / Secrétaire" && d.Value == "Ines Gharbi");
         Assert.Contains(sent.Details, d => d.Label == "Jours demandés" && d.Value == "3 jours");
         Assert.Contains(sent.Details, d => d.Label == "Motif" && d.Value == "Mariage de ma sœur");
     }
