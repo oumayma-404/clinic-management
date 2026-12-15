@@ -1,5 +1,5 @@
 import { apiGet, apiPost, apiPut, apiDelete } from './client';
-import type { LabWorkOrderDto } from './types';
+import type { LabFittingState, LabWorkOrderDto } from './types';
 import { unwrapPaged, type PagedResponse, type PageParams } from './paging';
 
 export interface LabWorkOrderPayload {
@@ -46,7 +46,14 @@ export const labOrdersApi = {
    * (dateless last) instead of newest-created first.
    */
   listPaged: async (
-    params: PageParams & { patientId?: string; status?: string; supplierId?: string; sortBy?: string },
+    params: PageParams & {
+      patientId?: string;
+      status?: string;
+      supplierId?: string;
+      sortBy?: string;
+      /** `to-schedule` — not posé and no live pose booked from today on (a SQL filter: the list is paged). */
+      fitting?: string;
+    },
   ): Promise<PagedResponse<LabWorkOrderDto>> =>
     apiGet<PagedResponse<LabWorkOrderDto>>('/lab-orders', params),
 
@@ -60,4 +67,35 @@ export const labOrdersApi = {
     apiPut<LabWorkOrderDto>(`/lab-orders/${id}/status`, { status }),
 
   delete: async (id: string): Promise<void> => apiDelete<void>(`/lab-orders/${id}`),
+
+  /**
+   * « Rattacher au RDV du … » / « Détacher le RDV » — points the bon's « RDV de pose » at an existing visit, or
+   * clears it (`appointmentId: null`). `version` is the bon's token: a stale screen gets a 409, never a silent
+   * re-point.
+   */
+  linkFitting: async (id: string, data: { appointmentId: string | null; version: number }): Promise<LabWorkOrderDto> =>
+    apiPut<LabWorkOrderDto>(`/lab-orders/${id}/fitting`, data),
 };
+
+/** The pose state in words, for a chip or a filter. Exhaustive, so a fifth state is a `tsc` error. */
+export const LAB_FITTING_LABELS: Record<LabFittingState, string> = {
+  ToSchedule: 'À planifier',
+  Booked: 'Pose prévue',
+  Passed: 'RDV de pose passé',
+  Fitted: 'Posé',
+};
+
+/** The four stages of a bon (mirrors the backend enum) — one map for the lab screen and the RDV window. */
+export type LabOrderStatus = 'Sent' | 'InProgress' | 'Received' | 'Fitted';
+
+export const LAB_ORDER_STATUS_LABELS: Record<LabOrderStatus, string> = {
+  Sent: 'Envoyé',
+  InProgress: 'En cours',
+  Received: 'Reçu',
+  Fitted: 'Posé',
+};
+
+/** A stage in words; an unknown value passes through so a legacy row still renders. */
+export function labOrderStatusLabel(status: string): string {
+  return LAB_ORDER_STATUS_LABELS[status as LabOrderStatus] ?? status;
+}

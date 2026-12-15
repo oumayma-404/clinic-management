@@ -810,6 +810,24 @@ the feature's browser QA plan until the suite gains one.
 | SIGN-04 | 1 | a pending sign-up | Click « Ouvrir mon cabinet » in the e-mail | The new cabinet's dashboard; a second click → « déjà prêt », no session | the verification opening no session, or opening two |
 | SIGN-05 | 1 | an account that turned 2FA on | Sign in; then reset its password from the e-mail link | Sign-in asks the code; the reset opens **no** session and sends it to `/login`, where the code is asked | a mailbox becoming a way past a second factor its owner chose |
 
+---
+
+# HP-23 · Le RDV de pose d'une prothèse (`features/lab-order-fitting-booking`)
+
+A bon « Reçu » is booked through the ordinary booking dialog; the link is `LabWorkOrder.AppointmentId` and the state
+(`ToSchedule · Booked · Passed · Fitted`) is derived on every read. Tier 1: « Posé » is a clinical fact but it is only
+ever written by a human press, never by this flow. Held by `features/lab-order-fitting-booking/qa/walk.mjs` and by
+`LabOrderFittingCoverageTests` until the suite gains a lab fixture.
+
+| Id | T | Pre | Do | Expect | Defends |
+|---|---|---|---|---|---|
+| LAB-01 | 1 | a bon « Envoyé » with a patient | Set it « Reçu » on `/lab-orders`, press the toast's « Planifier la pose », pick a listed time, « Créer le rendez-vous » | One visit; the bon's `appointmentId` is it; the row reads « Pose le … à HH:MM »; the visit's window reads « Prothèse : … (Reçu) » | the link written in the same transaction as the visit — a booking that leaves the bon « À planifier » |
+| LAB-02 | 1 | LAB-01 | Book a second future visit naming the same bon | **Refused** `lab_order_already_booked`, no visit written | two live poses for one crown |
+| LAB-03 | 1 | LAB-01 | Cancel the visit | The bon is « À planifier » again — read from the visit's status, never a stored flag | a cancelled pose still announced as booked |
+| LAB-04 | 1 | a bon linked to a visit whose slot has started | « Marquer posé » (lab page or the RDV window) | Status « Posé »; nothing marked it before the press | an automatic « Posé » — a false clinical claim |
+| LAB-05 | 1 | a booked bon | « Modifier » it on `/lab-orders` and save | `appointmentId` unchanged; a form opened **before** the booking gets a 409 | `UpdateLabWorkOrderCommand` echoing a stale `AppointmentId` |
+| LAB-06 | 2 | three bons: booked, to schedule, posé | « Pose à planifier » toggle and the CSV export | Only the one to schedule, on screen, after F5 and in the CSV | the paged SQL twin of `LabOrderFitting.StateOf` disagreeing with the rule |
+
 ## Coverage count
 
 | Path | Scenarios | T0 |
@@ -830,7 +848,8 @@ the feature's browser QA plan until the suite gains one.
 | HP-20 Séance au fauteuil | 12 | 11 |
 | HP-21 Salle d'attente | 8 | 7 |
 | HP-22 Se connecter | 5 | 0 |
-| **Total** | **293** | **143** |
+| HP-23 RDV de pose | 6 | 0 |
+| **Total** | **299** | **143** |
 
 
 ---

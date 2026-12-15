@@ -98,6 +98,7 @@ import Link from "next/link"
 import { MANUALLY_SETTABLE_STATUSES, admitsLateArrival, appointmentStatusLabel } from "@/components/appointment-labels"
 import { LateArrivalChips } from "@/components/appointment-late-arrival-chips"
 import { ArrivalButton, useArrivalAction } from "@/components/staff-chat/arrival-action"
+import { AppointmentLabOrders } from "@/components/lab-orders/appointment-lab-orders"
 
 /**
  * Sentinel for "no practitioner" in the Radix Select, which cannot hold an empty-string value. Mapped to `""`
@@ -1276,6 +1277,15 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
                     <Link href={ficheHref(source.patientId, source.id)}>Fiche de soins</Link>
                   </Button>
                 )}
+                {/* The bons this visit is the « RDV de pose » of (`lab-order-fitting-booking`). Full width, under
+                    the identity: it says what the visit is FOR, which the acts below may not. */}
+                <div className="basis-full empty:hidden">
+                  <AppointmentLabOrders
+                    orders={source.labOrders}
+                    started={parseISO(source.appointmentDateTime).getTime() <= Date.now()}
+                    patientName={patientName}
+                  />
+                </div>
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">Créneau occupé — aucun patient</p>

@@ -156,7 +156,7 @@ public class AppointmentPractitionerTests
             new Mock<IProcedureTypeRepository>().Object, new Mock<ITreatmentPlanRepository>().Object, users.Object,
             context.Object, _uow.Object, (notifications ?? new Mock<INotificationGenerator>()).Object,
             new Mock<IReminderScheduler>().Object, new Mock<IAppointmentGoogleSyncDispatcher>().Object,
-            NullLogger<CreateAppointmentCommandHandler>.Instance);
+            NoLabOrders.Repository(), NullLogger<CreateAppointmentCommandHandler>.Instance);
     }
 
     private static CreateAppointmentCommand Booking(Guid? patientId = null, Guid? doctorId = null) => new()
@@ -231,7 +231,7 @@ public class AppointmentPractitionerTests
             _clinics.Object, new Mock<ITreatmentPlanRepository>().Object, resolver.Object,
             new Mock<IClinicContext>().Object, _uow.Object, new Mock<IAppointmentGoogleSyncDispatcher>().Object,
             new Mock<INotificationGenerator>().Object, new Mock<IReminderScheduler>().Object,
-            NullLogger<UpdateAppointmentCommandHandler>.Instance);
+            NoLabOrders.Repository(), NullLogger<UpdateAppointmentCommandHandler>.Instance);
     }
 
     /// <summary>An RDV booked before this rule: a patient, and no dentist.</summary>

@@ -820,12 +820,28 @@ export interface AppointmentDto {
   waitingRoom?: AppointmentWaitingRoomDto | null;
   /** True when the appointment is reflected in Google Calendar (derived server-side from the event id). */
   isSyncedToGoogle: boolean;
+  /**
+   * The bons de prothèse whose « RDV de pose » is this visit (`lab-order-fitting-booking`). Empty for almost every
+   * visit; absent on an older server, read as `labOrders ?? []`.
+   */
+  labOrders?: AppointmentLabOrderDto[];
+}
+
+/** A bon de prothèse to be fitted at this visit — what the RDV window says and what « Marquer posé » needs. */
+export interface AppointmentLabOrderDto {
+  id: string;
+  workDescription: string;
+  toothNumber?: number | null;
+  /** Sent | InProgress | Received | Fitted. */
+  status: string;
+  /** The bon's own token, for « Marquer posé » from the RDV window. */
+  version: number;
 }
 
 /** What a day offers to a booking — the server's `FreeDayState` member names. */
 export type FreeDayState = 'Open' | 'Full' | 'Closed' | 'Leave' | 'Unrestricted';
 
-/** One clinic-local day of a practitioner's free starts (`GET /appointments/{id}/free-slots`). */
+/** One clinic-local day of a practitioner's free starts (`GET /appointments/{id}/free-slots`, `GET /appointments/free-slots`). */
 export interface FreeDayDto {
   /** `YYYY-MM-DD`, clinic-local. */
   date: string;
@@ -2238,6 +2254,9 @@ export interface WaitingListEntryDto {
   updatedAt?: string | null;
 }
 
+/** A bon's « RDV de pose » state — the server's `LabFittingState` member names. */
+export type LabFittingState = 'ToSchedule' | 'Booked' | 'Passed' | 'Fitted';
+
 /** A dental-lab work order. `status` is Sent|InProgress|Received|Fitted. */
 export interface LabWorkOrderDto {
   id: string;
@@ -2286,6 +2305,20 @@ export interface LabWorkOrderDto {
    * (`LabOrderOverdue`), so the N someone clicks is the N they then see.
    */
   isOverdue: boolean;
+  /**
+   * Where the bon stands about its « RDV de pose » — derived server-side from `appointmentId` and that visit
+   * (`LabOrderFitting.StateOf`), never stored. `Passed` means the visit is over and nobody has marked the bon
+   * « Posé »: a pose can fail, so the screen asks rather than claims.
+   */
+  fittingState: LabFittingState;
+  /** The pose visit's start, when one is linked and still counts (`Booked` / `Passed`). */
+  fittingAppointmentAt?: string | null;
+  /**
+   * The patient's next booked visit, offered as « Rattacher au RDV du … » — only while nothing is booked
+   * (`ToSchedule` / `Passed`), and never the pose visit itself.
+   */
+  patientNextAppointmentId?: string | null;
+  patientNextAppointmentAt?: string | null;
   /** Optimistic-concurrency token — see `PatientDto.version`. Round-trip it on the matching update. */
   version: number;
   createdAt: string;

@@ -1,4 +1,3 @@
-using System.Globalization;
 using ClinicManagement.Application.Common;
 using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
@@ -65,15 +64,7 @@ public sealed class GetFreeSlotsQueryHandler : IRequestHandler<GetFreeSlotsQuery
                 clinic.Value, appointment.DoctorId, appointment.Duration,
                 from, request.Days, appointment.Id, nowUtc, cancellationToken);
 
-            return Result<FreeSlotsDto>.Success(new FreeSlotsDto
-            {
-                Days = days.Select(day => new FreeDayDto
-                {
-                    Date = day.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                    State = day.State.ToString(),
-                    Starts = day.Starts.Select(start => start.ToString("HH:mm", CultureInfo.InvariantCulture)).ToList(),
-                }).ToList(),
-            });
+            return Result<FreeSlotsDto>.Success(days.ToDto());
         }
         catch (Exception ex) when (ex is not ConflictException)
         {

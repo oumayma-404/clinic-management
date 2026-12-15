@@ -31,6 +31,7 @@ public class LabWorkOrderRepository : ILabWorkOrderRepository
         string? searchTerm = null,
         Guid? supplierId = null,
         bool orderByExpectedDate = false,
+        IReadOnlyCollection<AppointmentStatus>? toScheduleUnlessLinkedIn = null,
         PageRequest? paging = null,
         CancellationToken cancellationToken = default)
     {
@@ -57,6 +58,17 @@ public class LabWorkOrderRepository : ILabWorkOrderRepository
         if (supplierId.HasValue)
         {
             query = query.Where(o => o.SupplierId == supplierId.Value);
+        }
+
+        // « À planifier »: LabOrderFitting.StateOf == ToSchedule, in SQL because the list is paged. A subquery, not
+        // a navigation — the FK has no navigation property on the bon.
+        if (toScheduleUnlessLinkedIn is not null)
+        {
+            var live = toScheduleUnlessLinkedIn.ToList();
+            query = query.Where(o =>
+                o.Status != LabOrderStatus.Fitted &&
+                (o.AppointmentId == null ||
+                 !_context.Appointments.Any(a => a.Id == o.AppointmentId && live.Contains(a.Status))));
         }
 
         var pattern = SearchTerm.ToLikePattern(searchTerm);
@@ -87,6 +99,21 @@ public class LabWorkOrderRepository : ILabWorkOrderRepository
             : query.OrderByDescending(o => o.CreatedAt).ThenBy(o => o.Id);
 
         return await query.ToPagedResultAsync(paging, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<LabWorkOrder>> GetByAppointmentIdsAsync(
+        Guid clinicId, IReadOnlyCollection<Guid> appointmentIds, CancellationToken cancellationToken = default)
+    {
+        if (appointmentIds.Count == 0)
+        {
+            return Array.Empty<LabWorkOrder>();
+        }
+
+        return await _context.LabWorkOrders
+            .AsNoTracking()
+            .Where(o => o.ClinicId == clinicId && o.AppointmentId != null && appointmentIds.Contains(o.AppointmentId.Value))
+            .OrderBy(o => o.CreatedAt).ThenBy(o => o.Id)
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<int> CountOverdueAsync(Guid clinicId, DateTime asOfUtc, CancellationToken cancellationToken = default)
