@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/sheet";
 import type { PlatformPaymentRecorded } from "@/lib/api/platform";
 import { formatDate } from "@/lib/format";
+import { remindersLine } from "@/lib/reminders-line";
 
 /**
  * « Enregistrer un paiement » (`platform-console` US-4) — the console's only write.
@@ -325,17 +326,4 @@ function Outcome({ recorded }: { recorded: PlatformPaymentRecorded }) {
       ) : null}
     </div>
   );
-}
-
-/** « Rappels SMS : activés » once they started, else the day they will — the period's first day. */
-export function remindersLine(entry: {
-  remindersStartOn: string | null;
-  remindersStartedAt: string | null;
-}): string {
-  if (entry.remindersStartedAt) {
-    return `Rappels SMS : activés le ${formatDate(entry.remindersStartedAt)}`;
-  }
-  return entry.remindersStartOn
-    ? `Rappels SMS : activés automatiquement le ${formatDate(entry.remindersStartOn)}`
-    : "Rappels SMS inclus";
 }

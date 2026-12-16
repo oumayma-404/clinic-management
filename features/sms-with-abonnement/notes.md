@@ -56,3 +56,13 @@ Console → cabinet → « Enregistrer un paiement » → 12 mois → tick **« 
 - Console: `typecheck` + `check:responsive` + `build` green.
 - Migration on a DB copy: `verify-schema` before/after diff = timestamps only; the job's read ran on the migrated copy.
 - **Not exercised in a browser** — the console form was checked by the gate only.
+
+## Production defect, 2026-12-16 (fixed in `fix/console-reminders-line`)
+
+- The first real use (Wael Saad, 12 mois + rappels) **saved correctly**, then the cabinet page returned 500:
+  « Attempted to call remindersLine() from the server ». The page is a server component and `remindersLine` lived
+  in `record-payment-sheet.tsx`, a `"use client"` file — `tsc` and `next build` both pass on that.
+- Only cabinets with a payment « avec rappels » were hit.
+- Fix: the helper moved to `console/lib/reminders-line.ts`. `check:responsive` gained `server-calls-client-fn`,
+  which fails on any server file calling a function exported from a client file (red-proofed on the old page).
+- Proven with the built console against a fake API: old page 500, fixed page 200 with both SMS lines.

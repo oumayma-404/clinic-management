@@ -568,6 +568,55 @@ check(
     ),
 );
 
+check(
+  "server-calls-client-fn",
+  "console",
+  "A server file never CALLS a function exported from a `\"use client\"` file",
+  "Next turns every export of a `\"use client\"` module into a client reference on the server side, so a server " +
+    "component calling one as a function throws « Attempted to call X() from the server » at render time — " +
+    "`tsc` and `next build` both pass. Production, 2026-12-16: the cabinet page called `remindersLine()` from " +
+    "`record-payment-sheet.tsx` and every cabinet with an SMS payment returned 500. Rendering one as `<X />` is " +
+    "fine; a shared helper goes in `lib/`.",
+  () => {
+    const isClient = (f) => /^\uFEFF?\s*["']use client["']/.test(read(f));
+    const resolve = (from, spec) => {
+      const base = spec.startsWith("@/")
+        ? join(WEB_ROOT, spec.slice(2))
+        : spec.startsWith(".")
+          ? join(dirname(from), spec)
+          : null;
+      if (!base) return null;
+      for (const ext of ["", ".tsx", ".ts", "/index.tsx", "/index.ts"]) {
+        try {
+          if (statSync(base + ext).isFile()) return base + ext;
+        } catch {
+          /* not this extension */
+        }
+      }
+      return null;
+    };
+    const hits = [];
+    for (const file of tsx().filter((f) => !isClient(f))) {
+      for (const m of read(file).matchAll(/import\s*\{([^}]+)\}\s*from\s*["']([^"']+)["']/g)) {
+        const target = resolve(file, m[2]);
+        if (!target || !isClient(target)) continue;
+        for (const raw of m[1].split(",")) {
+          const spec = raw.trim();
+          if (!spec || spec.startsWith("type ")) continue;
+          const name = spec.split(/\s+as\s+/).pop();
+          hits.push(
+            ...scanLines([file], new RegExp(`(?<![<\\w.$])${name}\\s*\\(`)).map((h) => ({
+              ...h,
+              text: `${name}() from ${rel(target)}`,
+            })),
+          );
+        }
+      }
+    }
+    return hits;
+  },
+);
+
 // ── run ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice("--only=".length);
