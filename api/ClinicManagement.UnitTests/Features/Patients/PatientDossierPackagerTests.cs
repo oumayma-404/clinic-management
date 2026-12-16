@@ -252,4 +252,101 @@ public class PatientDossierPackagerTests
         Assert.StartsWith("Date;Praticien;Acte", fiches.TrimStart('\uFEFF'));
         Assert.Contains("Brahim Saïdi", fiches);
     }
+
+    private static Dictionary<string, string> EntriesWithFiche(params DentalRecordActInput[] acts)
+    {
+        var patient = APatient();
+        var fiche = new DentalRecord(
+            Guid.NewGuid(), patient.Id, ClinicId, new DateTime(2026, 8, 3, 9, 0, 0, DateTimeKind.Utc),
+            acts.Sum(a => a.Cost), true);
+        fiche.SetActs(acts);
+
+        return Entries(PatientDossierPackager.Build(
+            patient, "Cabinet", Array.Empty<Appointment>(), new[] { fiche }, Array.Empty<ToothState>(),
+            Array.Empty<MedicalDocument>(), Array.Empty<PatientFile>(), Array.Empty<(Guid, string, byte[])>(),
+            new HashSet<Guid>(), Today));
+    }
+
+    private static string[] Lines(string csv) =>
+        csv.TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+
+    private static DentalRecordActInput CanalAct(EndoRecord endo, params int[] teeth) => new(
+        null, "Traitement de canal", 150m, 150m, false, teeth, ToothCondition.TraitementDeCanal, null, null, Endo: endo);
+
+    [Fact]
+    public void The_endodontics_file_has_one_line_per_canal_with_its_working_length()
+    {
+        var endo = new EndoRecord(
+            new[]
+            {
+                new EndoTooth(36, PulpDiagnosis.Necrose, ApicalDiagnosis.AbcesApicalChronique, null, new[]
+                {
+                    new EndoCanal("MV", 20.5m, "Cuspide MV", 25, 6, 25, EndoCanalState.Bouche),
+                    new EndoCanal("D", 21m, null, null, null, null, EndoCanalState.EnCours),
+                }),
+            },
+            new EndoSession(null, Array.Empty<Irrigant>(), null, null, ObturationTechnique.ConeUnique, null,
+                Array.Empty<EndoIncident>()));
+
+        var lines = Lines(EntriesWithFiche(CanalAct(endo, 36))["endodontie.csv"]);
+
+        Assert.Equal(3, lines.Length);
+        Assert.StartsWith("Date;Praticien;Acte;Dent;Pulpe;Apex;Froid;Percussion;Palpation;Canal;LT (mm)", lines[0]);
+        Assert.EndsWith("Digue;Irrigation;Médication;Pansement provisoire;Obturation;Ciment;Incidents", lines[0]);
+        Assert.Equal("03/08/2026;;Traitement de canal;36;Nécrose;Abcès apical chronique;;;;MV;20,5;Cuspide MV;25;6;25;Bouché;;;;;Cône unique;;", lines[1]);
+        Assert.Equal("03/08/2026;;Traitement de canal;36;Nécrose;Abcès apical chronique;;;;D;21,0;;;;;En cours;;;;;Cône unique;;", lines[2]);
+    }
+
+    [Fact]
+    public void A_tooth_with_a_diagnosis_and_no_canal_still_gets_a_line()
+    {
+        var endo = new EndoRecord(
+            new[] { new EndoTooth(21, PulpDiagnosis.PulpiteReversible, null, null, Array.Empty<EndoCanal>()) }, null);
+
+        var lines = Lines(EntriesWithFiche(CanalAct(endo, 21))["endodontie.csv"]);
+
+        Assert.Equal("03/08/2026;;Traitement de canal;21;Pulpite réversible;;;;;;;;;;;;;;;;;;", Assert.Single(lines.Skip(1)));
+    }
+
+    [Fact]
+    public void A_seance_with_no_tooth_block_still_prints_its_medication_and_incidents()
+    {
+        var endo = new EndoRecord(
+            Array.Empty<EndoTooth>(),
+            new EndoSession(true, new[] { Irrigant.Hypochlorite, Irrigant.Edta }, IntracanalMedication.HydroxydeDeCalcium, true,
+                null, null, new[] { EndoIncident.LimeFracturee }));
+
+        var lines = Lines(EntriesWithFiche(CanalAct(endo, 46))["endodontie.csv"]);
+
+        Assert.Equal("03/08/2026;;Traitement de canal;46;;;;;;;;;;;;;Oui;NaOCl, EDTA;Ca(OH)₂;Oui;;;Lime fracturée", Assert.Single(lines.Skip(1)));
+    }
+
+    [Fact]
+    public void The_tests_and_the_cement_reach_the_file()
+    {
+        var endo = new EndoRecord(
+            new[]
+            {
+                new EndoTooth(11, null, null, new EndoTests(ColdResponse.Prolongee, true, false), new[]
+                {
+                    new EndoCanal("V", 22m, "Bord incisif", null, null, null, EndoCanalState.Bouche),
+                }),
+            },
+            new EndoSession(null, Array.Empty<Irrigant>(), null, null, ObturationTechnique.CondensationVerticaleAChaud, "AH Plus",
+                Array.Empty<EndoIncident>()));
+
+        var lines = Lines(EntriesWithFiche(CanalAct(endo, 11))["endodontie.csv"]);
+
+        Assert.Equal("03/08/2026;;Traitement de canal;11;;;Prolongée;Positive;Négative;V;22,0;Bord incisif;;;;Bouché;;;;;Verticale à chaud;AH Plus;", Assert.Single(lines.Skip(1)));
+    }
+
+    [Fact]
+    public void A_dossier_with_no_endo_act_ships_no_endodontics_file()
+    {
+        var entries = EntriesWithFiche(
+            new DentalRecordActInput(null, "Détartrage", 60m, 60m, false, Array.Empty<int>(), null, null, null));
+
+        Assert.Contains("fiches-de-soins.csv", entries.Keys);
+        Assert.DoesNotContain("endodontie.csv", entries.Keys);
+    }
 }

@@ -1814,6 +1814,9 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<Guid>("DentalRecordId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Endo")
+                        .HasColumnType("text");
+
                     b.Property<string>("ImplantPilierToothNumbers")
                         .IsRequired()
                         .HasColumnType("text");

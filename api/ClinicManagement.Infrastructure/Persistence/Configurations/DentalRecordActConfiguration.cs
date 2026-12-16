@@ -80,6 +80,11 @@ public class DentalRecordActConfiguration : IEntityTypeConfiguration<DentalRecor
             .IsRequired()
             .HasDefaultValue(false);
 
+        // The endo record (features/endo-canal-record): one nullable JSON text column, null for every other act.
+        builder.Property(a => a.Endo)
+            .HasConversion(v => EndoJson.Serialize(v!), v => EndoJson.Deserialize(v), EndoJson.Comparer)
+            .HasColumnType("text");
+
         builder.Property(a => a.ResultingCondition)
             .HasConversion<int?>();
 

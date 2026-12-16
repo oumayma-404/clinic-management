@@ -166,6 +166,7 @@
   moved nothing. With **no rule in force on 31/12 the next rule's carry choice decides**, and a year a yearly rule
   already credited earns no monthly credit until the next 1 January. The relevé's last balance equals the year's
   `Remaining` — `StaffLeaveLedgerTests` holds it.
+- **`EndoCharting`** + **`EndoRules`** (`Services/`) + `ValueObjects/EndoRecord` — an endo act's canals (`DentalRecordAct.Endo`, JSON via `EndoJson`, enums **by name**, append only); « Traitement de canal » charts only once every canal is closed and one is Bouché — see `features/endo-canal-record/progress.md`.
 - **`ConditionTreatments`** (`Services/ConditionTreatments.cs`) — **what treats what**: the one place the product
   states that a carie is answered by an obturation before a dévitalisation, and a racine résiduelle by an extraction.
   ⚠️ It is the **inverse** of `ProcedureType.ResultingCondition` and could not be derived from it — that field names

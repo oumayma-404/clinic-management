@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using ClinicManagement.Application.Common.Csv;
 using ClinicManagement.Domain.Entities;
+using ClinicManagement.Domain.ValueObjects;
 
 namespace ClinicManagement.Application.Features.Patients;
 
@@ -91,6 +92,7 @@ public static class PatientDossierPackager
             var names = practitionerNames ?? new Dictionary<Guid, string>();
             AddCsv("rendez-vous.csv", Appointments(appointments, names));
             AddCsv("fiches-de-soins.csv", DentalRecords(dentalRecords, names));
+            AddCsv("endodontie.csv", Endodontics(dentalRecords, names));
             AddCsv("odontogramme.csv", Odontogram(toothStates));
             AddCsv("documents.csv", Documents(documents));
             AddCsv("fichiers.csv", FileManifest(files, enclosed, unreadable));
@@ -266,6 +268,71 @@ public static class PatientDossierPackager
         return table;
     }
 
+    // One line per canal (a tooth with a diagnosis and no canal still gets one, a séance with no tooth block too), so a later practitioner finds every LT and every incident.
+    private static CsvTable Endodontics(IReadOnlyList<DentalRecord> records, IReadOnlyDictionary<Guid, string> names)
+    {
+        var table = CsvTable.Create(
+            "Date", "Praticien", "Acte", "Dent", "Pulpe", "Apex", "Froid", "Percussion", "Palpation", "Canal", "LT (mm)",
+            "Référence", "Lime finale (ISO)", "Conicité (%)", "Cône maître (ISO)", "État", "Digue", "Irrigation",
+            "Médication", "Pansement provisoire", "Obturation", "Ciment", "Incidents");
+
+        foreach (var record in records.OrderBy(r => r.InterventionDate))
+        {
+            foreach (var act in record.Acts.Where(a => a.Endo is not null))
+            {
+                var session = act.Endo!.Session;
+                IReadOnlyList<EndoTooth> blocks = act.Endo.Teeth.Count > 0
+                    ? act.Endo.Teeth
+                    : act.ToothNumbers.Select(t => new EndoTooth(t, null, null, null, Array.Empty<EndoCanal>())).ToList();
+                if (blocks.Count == 0)
+                {
+                    blocks = new[] { new EndoTooth(0, null, null, null, Array.Empty<EndoCanal>()) };
+                }
+
+                foreach (var tooth in blocks)
+                {
+                    var canals = tooth.Canals.Count > 0 ? tooth.Canals.Cast<EndoCanal?>() : new EndoCanal?[] { null };
+                    foreach (var canal in canals)
+                    {
+                        table.Row(
+                            CsvCell.CalendarDay(record.InterventionDate),
+                            CsvCell.Text(PractitionerName(record.DoctorId, null, names)),
+                            CsvCell.Text(act.ProcedureName),
+                            tooth.Tooth == 0 ? string.Empty : CsvCell.Number(tooth.Tooth),
+                            CsvCell.Text(tooth.Pulp is { } pulp ? EndoMapping.Label(pulp) : null),
+                            CsvCell.Text(tooth.Apical is { } apical ? EndoMapping.Label(apical) : null),
+                            CsvCell.Text(tooth.Tests?.Cold is { } cold ? EndoMapping.Label(cold) : null),
+                            CsvCell.Text(PositiveNegative(tooth.Tests?.Percussion)),
+                            CsvCell.Text(PositiveNegative(tooth.Tests?.Palpation)),
+                            CsvCell.Text(canal?.Name),
+                            CsvCell.Millimetres(canal?.WorkingLengthMm),
+                            CsvCell.Text(canal?.ReferencePoint),
+                            CsvCell.Number(canal?.MasterFileIso),
+                            CsvCell.Number(canal?.TaperPercent),
+                            CsvCell.Number(canal?.MasterConeIso),
+                            CsvCell.Text(canal is null ? null : EndoMapping.Label(canal.State)),
+                            CsvCell.YesNo(session?.RubberDam),
+                            CsvCell.Text(session is null ? null : string.Join(", ", session.Irrigants.Select(EndoMapping.Label))),
+                            CsvCell.Text(session?.Medication is { } medication ? EndoMapping.Label(medication) : null),
+                            CsvCell.YesNo(session?.TemporaryFilling),
+                            CsvCell.Text(session?.Obturation is { } technique ? EndoMapping.Label(technique) : null),
+                            CsvCell.Text(session?.Sealer),
+                            CsvCell.Text(session is null ? null : string.Join(", ", session.Incidents.Select(EndoMapping.Label))));
+                    }
+                }
+            }
+        }
+
+        return table;
+    }
+
+    private static string? PositiveNegative(bool? value) => value switch
+    {
+        true => "Positive",
+        false => "Négative",
+        null => null,
+    };
+
     private static CsvTable Odontogram(IReadOnlyList<ToothState> states)
     {
         var table = CsvTable.Create("Dent", "État", "Faces", "Date", "Origine", "Note");
@@ -401,6 +468,7 @@ public static class PatientDossierPackager
         builder.Append("antecedents-familiaux.csv ... vos antécédents familiaux\r\n");
         builder.Append("rendez-vous.csv ............. l'historique de vos rendez-vous\r\n");
         builder.Append("fiches-de-soins.csv ......... les soins réalisés, acte par acte\r\n");
+        builder.Append("endodontie.csv .............. les traitements de canal, canal par canal\r\n");
         builder.Append("odontogramme.csv ............ l'état relevé de chaque dent\r\n");
         builder.Append("documents.csv ............... ordonnances, certificats et bulletins établis\r\n");
         builder.Append("fichiers.csv ................ la liste de vos radiographies et documents importés\r\n");

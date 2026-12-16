@@ -26,6 +26,8 @@ import { DiscardChangesDialog } from "@/components/ui/discard-changes-dialog"
 import { Trash2, Plus, Stethoscope, ChevronDown, ChevronRight } from "lucide-react"
 import { PatientAlertPanel } from "@/components/patient/patient-alert-panel"
 import { dentalRecordsApi } from "@/lib/api/dental-records"
+import { endoSaveRefusal, endoToSave, isEndoAct, type EndoSeedContext } from "@/lib/endo/tooth-endo"
+import type { EndoSectionContext } from "@/components/record/endo/endo-section"
 import { useDoctors } from "@/lib/hooks/use-doctors"
 import { PractitionerSelect, isGroupPractice } from "@/components/practitioner-select"
 import { useMedications, useProcedureTypes } from "@/lib/hooks/use-catalogues"
@@ -526,7 +528,9 @@ export function PatientRecordModal({
    */
   const [prescriptionReadFailed, setPrescriptionReadFailed] = useState(false)
   const [loading, setLoading] = useState(false)
-  const guard = useDirtyGuard(open, onOpenChange)
+  // Endo selects and chips fire no `input` event, so the endo section reports its edits here.
+  const [endoEdited, setEndoEdited] = useState(false)
+  const guard = useDirtyGuard(open, onOpenChange, endoEdited)
   // A save conflict stays in the form; everything else keeps the existing toast.
   const conflict = useConflict()
   /*
@@ -628,6 +632,35 @@ export function PatientRecordModal({
   const {
     acts, namedActs, grandTotal, planAdditionActs, planAdditionTotal, focusedAct, focusKey, dispatch,
   } = useSessionActs(recordProp)
+
+  // The patient's fiches, read once an act is endodontic — the endo section seeds each tooth from its last séance.
+  const anyEndoAct = acts.some((a) => isEndoAct(a, procedureTypes))
+  const [endoRecords, setEndoRecords] = useState<DentalRecordDto[] | null>(null)
+  const [endoRecordsFailed, setEndoRecordsFailed] = useState(false)
+  const [endoReadKey, setEndoReadKey] = useState(0)
+  useEffect(() => {
+    if (!open) {
+      setEndoRecords(null)
+      setEndoRecordsFailed(false)
+      setEndoEdited(false)
+      return
+    }
+    if (!anyEndoAct || !patientId || endoRecords) return
+    let live = true
+    dentalRecordsApi.list(patientId).then(
+      (records) => {
+        if (!live) return
+        setEndoRecords(records)
+        setEndoRecordsFailed(false)
+      },
+      () => {
+        if (live) setEndoRecordsFailed(true)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [open, anyEndoAct, patientId, endoRecords, endoReadKey])
 
   /**
    * What is being typed into « Total », or `null` when the field simply shows the derived figure.
@@ -1401,6 +1434,22 @@ export function PatientRecordModal({
     return target.map((s) => s.id)
   }, [stored, billedPlanItem, appointment?.procedures, chosenStepId])
 
+  // A fiche with no patient has no earlier séance to seed from.
+  const endoSeedContext: EndoSeedContext = {
+    records: patientId ? endoRecords : [],
+    excludeRecordId: savedRecord?.id ?? record?.id ?? null,
+    before: interventionDate,
+    carriedActContinues:
+      (billedPlanItem?.steps?.length ?? 0) > 1 &&
+      (billedPlanItem?.steps ?? []).some((st) => !st.doneDate && !seanceStepIds.includes(st.id)),
+  }
+  const endoContext: EndoSectionContext = {
+    ...endoSeedContext,
+    failed: endoRecordsFailed,
+    retry: () => setEndoReadKey((k) => k + 1),
+    onEdit: () => setEndoEdited(true),
+  }
+
   /**
    * « Séance 2 · Empreinte » — a reopened fiche's own step when the band cannot draw it (its act is not among
    * the patient's plan acts). The server's read-back, so it cannot disagree with the patient's history.
@@ -1949,6 +1998,7 @@ export function PatientRecordModal({
     adoptedDocumentsRef.current =
       `${saved.prescriptionDocumentId ?? ""}|${saved.examensDocumentId ?? ""}|${prescriptionReload}`
     guard.markClean()
+    setEndoEdited(false)
     setSavedAt(new Date())
   }
 
@@ -2005,6 +2055,14 @@ export function PatientRecordModal({
     if (badPrice) {
       refuseSave(badPrice.key, `Montant invalide pour ${quoteFr(badPrice.procedureName)}`)
       return
+    }
+
+    for (const act of namedActs) {
+      const endoRefusal = endoSaveRefusal(act, endoSeedContext, isEndoAct(act, procedureTypes))
+      if (endoRefusal) {
+        refuseSave(act.key, endoRefusal)
+        return
+      }
     }
 
     // The band names a devis act that none of the cards is — `missingPlanAct`, the one rule the band reads too.
@@ -2065,6 +2123,8 @@ export function PatientRecordModal({
           // nobody made, produced by an ordinary re-save with no gesture behind it. The act then leaves
           // « Suites à planifier » and the séance nobody booked is chased by nothing.
           isUnfinished: a.isUnfinished,
+          // Read back in `actFromDto` and sent whole here: `SetActs` rebuilds the act from this payload.
+          endo: endoToSave(a, endoSeedContext, isEndoAct(a, procedureTypes)),
           resultingCondition: a.resultingCondition, // null when "Aucun"
           surfaces: serializeSurfaces(a.surfaces) || null,
           note: a.note.trim() || null,
@@ -2604,6 +2664,7 @@ export function PatientRecordModal({
               addToPlanTarget={act.billedOnPlan ? null : addToPlanTarget}
               duplicate={duplicateKeys.has(act.key)}
               error={saveError?.actKey === act.key ? saveError.message : null}
+              endoContext={endoContext}
               dispatch={dispatch}
               disabled={loading}
             />

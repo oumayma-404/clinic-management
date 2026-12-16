@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import { actCanalLengthsLine } from "@/lib/endo/tooth-endo"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import { formatDateFr } from "@/lib/format"
@@ -55,6 +56,8 @@ interface ToothAct {
   color: string
   /** ISO date of the session, for ordering and display. */
   date: string
+  /** « MV 20,5 · ML 20,0 mm » when the act recorded canal lengths on this tooth. */
+  canalLengths: string | null
 }
 
 /** Fallback fill for a worked tooth whose act has no catalog colour (free-text act, or a deleted fiche). */
@@ -131,6 +134,7 @@ export function OdontogramActsChart({
             // The clinic's own colour for that act; a free-text act has no catalog entry and no colour.
             color: (act.procedureTypeId ? colorById.get(act.procedureTypeId) : undefined) ?? UNKNOWN_ACT_COLOR,
             date: record.interventionDate,
+            canalLengths: actCanalLengthsLine(act, tooth),
           })
           map.set(tooth, acts)
         }
@@ -272,6 +276,7 @@ export function OdontogramActsChart({
                 <span>
                   {a.name}
                   <span className="text-muted-foreground"> — {formatDateFr(a.date)}</span>
+                  {a.canalLengths && <span className="block text-muted-foreground">{a.canalLengths}</span>}
                 </span>
               </li>
             ))}

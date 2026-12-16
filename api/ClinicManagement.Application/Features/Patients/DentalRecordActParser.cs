@@ -70,6 +70,19 @@ public static class DentalRecordActParser
                 }
             }
 
+            var endo = EndoMapping.ToDomain(a.Endo);
+            if (!endo.IsSuccess)
+            {
+                return Result<List<DentalRecordActInput>>.Failure(endo.Error!);
+            }
+
+            var endoRecord = endo.Value?.Normalize(a.ToothNumbers);
+            var endoRefusal = EndoRules.FirstRefusal(endoRecord);
+            if (endoRefusal is not null)
+            {
+                return Result<List<DentalRecordActInput>>.Failure(endoRefusal);
+            }
+
             result.Add(new DentalRecordActInput(
                 a.ProcedureTypeId,
                 a.ProcedureName,
@@ -82,7 +95,8 @@ public static class DentalRecordActParser
                 a.Note,
                 a.PonticToothNumbers,
                 a.ImplantPilierToothNumbers,
-                a.IsUnfinished));
+                a.IsUnfinished,
+                endoRecord));
         }
 
         return Result<List<DentalRecordActInput>>.Success(result);
@@ -142,6 +156,14 @@ public static class DentalRecordActParser
             {
                 var condition = BridgeCharting.ConditionFor(
                     a.ResultingCondition.Value, pontics, implantPiliers, tooth);
+
+                // A canal treatment is charted once its canals are closed — never from séance 1.
+                if (condition == ToothCondition.TraitementDeCanal
+                    && !EndoCharting.ChartsCanalTreatment(a.Endo, tooth, a.IsUnfinished))
+                {
+                    continue;
+                }
+
                 yield return new ToothState(
                     Guid.NewGuid(), patientId, clinicId, tooth, condition, treatmentDate,
                     a.Surfaces, a.Note, dentalRecordId, bridgeGroupId: bridgeGroupId);

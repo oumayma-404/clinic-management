@@ -82,21 +82,8 @@ public static class ToothChartingSync
                 continue;
             }
 
-            var acts = record.Acts
-                .Select(a => new DentalRecordActInput(
-                    a.ProcedureTypeId,
-                    a.ProcedureName,
-                    a.Cost,
-                    a.UnitCost,
-                    a.IsPerTooth,
-                    a.ToothNumbers,
-                    a.ResultingCondition,
-                    a.Surfaces,
-                    a.Note,
-                    a.PonticToothNumbers,
-                    a.ImplantPilierToothNumbers,
-                    a.IsUnfinished))
-                .ToList();
+            // `ToInput()` carries every field, Endo included — a re-listed copy here once re-charted unfinished canals.
+            var acts = record.Acts.Select(a => a.ToInput()).ToList();
 
             // Delete and rebuild this fiche's whole set, exactly as `UpdateDentalRecordCommand` does — a
             // withheld state has to REMOVE the row an earlier save wrote, not merely decline to write one.
