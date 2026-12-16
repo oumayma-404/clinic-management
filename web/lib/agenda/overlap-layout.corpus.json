@@ -1,0 +1,117 @@
+{
+  "about": "Scenarios for lib/agenda/overlap-layout.ts, run by check:responsive's agenda-layout-corpus. Times are minutes after midnight; endMin is the LIVE end. The device options are read from appointment-calendar.tsx, never copied here. Each scenario runs at every band and hour height of each device.",
+  "devices": {
+    "desktop": { "bands": [0, 116, 144, 160, 332, 1000], "hourHeights": [48, 72, 96] },
+    "phone": { "bands": [0, 70, 234, 304], "hourHeights": [64] }
+  },
+  "scenarios": [
+    {
+      "name": "mock-up morning: an implant 08:30-11:30 and nine visits around it",
+      "items": [
+        { "id": "ferchichi", "startMin": 510, "endMin": 690 },
+        { "id": "trabelsi", "startMin": 540, "endMin": 570 },
+        { "id": "benali", "startMin": 540, "endMin": 600 },
+        { "id": "gharbi", "startMin": 555, "endMin": 600 },
+        { "id": "jaziri", "startMin": 570, "endMin": 600 },
+        { "id": "haddad", "startMin": 585, "endMin": 630 },
+        { "id": "mansouri", "startMin": 600, "endMin": 630 },
+        { "id": "saidi", "startMin": 600, "endMin": 660 },
+        { "id": "ayari", "startMin": 630, "endMin": 660 },
+        { "id": "chebbi", "startMin": 660, "endMin": 690 }
+      ]
+    },
+    {
+      "name": "four at the same minute",
+      "items": [
+        { "id": "a", "startMin": 540, "endMin": 570 },
+        { "id": "b", "startMin": 540, "endMin": 570 },
+        { "id": "c", "startMin": 540, "endMin": 570 },
+        { "id": "d", "startMin": 540, "endMin": 570 }
+      ]
+    },
+    {
+      "name": "back-to-back quarter hours (no overlap in time)",
+      "items": [
+        { "id": "q1", "startMin": 540, "endMin": 555 },
+        { "id": "q2", "startMin": 555, "endMin": 570 },
+        { "id": "q3", "startMin": 570, "endMin": 585 },
+        { "id": "q4", "startMin": 585, "endMin": 600 },
+        { "id": "q5", "startMin": 600, "endMin": 615 }
+      ]
+    },
+    {
+      "name": "a four-hour visit with single visits beside it",
+      "items": [
+        { "id": "long", "startMin": 480, "endMin": 720 },
+        { "id": "s1", "startMin": 540, "endMin": 570 },
+        { "id": "s2", "startMin": 600, "endMin": 630 },
+        { "id": "s3", "startMin": 660, "endMin": 690 }
+      ]
+    },
+    {
+      "name": "a patient still au fauteuil, stretched past the next two bookings",
+      "items": [
+        { "id": "stretched", "startMin": 540, "endMin": 640 },
+        { "id": "next1", "startMin": 600, "endMin": 630 },
+        { "id": "next2", "startMin": 615, "endMin": 645 }
+      ]
+    },
+    {
+      "name": "fifteen at the same minute (the densest cabinet measured)",
+      "items": [
+        { "id": "f01", "startMin": 540, "endMin": 570 },
+        { "id": "f02", "startMin": 540, "endMin": 570 },
+        { "id": "f03", "startMin": 540, "endMin": 570 },
+        { "id": "f04", "startMin": 540, "endMin": 570 },
+        { "id": "f05", "startMin": 540, "endMin": 570 },
+        { "id": "f06", "startMin": 540, "endMin": 570 },
+        { "id": "f07", "startMin": 540, "endMin": 570 },
+        { "id": "f08", "startMin": 540, "endMin": 570 },
+        { "id": "f09", "startMin": 540, "endMin": 570 },
+        { "id": "f10", "startMin": 540, "endMin": 570 },
+        { "id": "f11", "startMin": 540, "endMin": 570 },
+        { "id": "f12", "startMin": 540, "endMin": 570 },
+        { "id": "f13", "startMin": 540, "endMin": 570 },
+        { "id": "f14", "startMin": 540, "endMin": 570 },
+        { "id": "f15", "startMin": 540, "endMin": 570 }
+      ]
+    },
+    {
+      "name": "single visits that overlap nothing",
+      "items": [
+        { "id": "alone1", "startMin": 480, "endMin": 510 },
+        { "id": "alone2", "startMin": 600, "endMin": 630 },
+        { "id": "alone3", "startMin": 720, "endMin": 780 }
+      ]
+    },
+    {
+      "name": "starts ten minutes apart, each an hour long",
+      "items": [
+        { "id": "t1", "startMin": 540, "endMin": 600 },
+        { "id": "t2", "startMin": 550, "endMin": 610 },
+        { "id": "t3", "startMin": 560, "endMin": 620 },
+        { "id": "t4", "startMin": 570, "endMin": 630 },
+        { "id": "t5", "startMin": 580, "endMin": 640 },
+        { "id": "t6", "startMin": 590, "endMin": 650 }
+      ]
+    },
+    {
+      "name": "two separate chains in one day",
+      "items": [
+        { "id": "m1", "startMin": 540, "endMin": 600 },
+        { "id": "m2", "startMin": 555, "endMin": 585 },
+        { "id": "m3", "startMin": 570, "endMin": 600 },
+        { "id": "p1", "startMin": 840, "endMin": 900 },
+        { "id": "p2", "startMin": 840, "endMin": 870 },
+        { "id": "p3", "startMin": 870, "endMin": 900 }
+      ]
+    },
+    {
+      "name": "a zero-length booking beside a normal one",
+      "items": [
+        { "id": "zero", "startMin": 600, "endMin": 600 },
+        { "id": "normal", "startMin": 600, "endMin": 630 }
+      ]
+    }
+  ]
+}
