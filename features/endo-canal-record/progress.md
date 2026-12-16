@@ -40,15 +40,15 @@ The main checkout (`feature/security-remediation`) has unrelated uncommitted wor
 
 **Web**
 - New: `lib/endo/{endo-vocabulary,mm,default-canals,tooth-endo}.ts`, `components/record/endo/{endo-section,endo-tooth-block,endo-canal-row,endo-session-chips,endo-chip}.tsx`, `components/odontogram-endo-panel.tsx`
-- Changed: `lib/api/types.ts`, `record/use-session-acts.ts`, `record/fiche-merge.ts`, `record/act-card.tsx`, `patient-record-modal.tsx`, `tooth-symbols.tsx`, `odontogram.tsx`, `odontogram-acts-chart.tsx`, `scripts/check-responsive.mjs` (N64, N65), `components/CLAUDE.md`
+- Changed: `lib/api/types.ts`, `record/use-session-acts.ts`, `record/fiche-merge.ts`, `record/act-card.tsx`, `patient-record-modal.tsx`, `tooth-symbols.tsx`, `odontogram.tsx`, `odontogram-acts-chart.tsx`, `scripts/check-responsive.mjs` (N67, N68), `components/CLAUDE.md`
 
 **Docs**: `features/e2e-hot-paths/scenarios.md` — § 5d FICHE-45…52, ODO-09…11; coverage count updated.
 
 ## Derived guards (each proved red on a deliberate violation, then green)
 | Check | Holds | Red-proof |
 |---|---|---|
-| N64 `endo-fold-has-one-owner` | no `.endo.x` / `.endo?.x` read outside `lib/endo/` | a throwaway `components/__probe_endo.tsx` reading `a.endo?.teeth` → red |
-| N65 `endo-passes-through-whole` | `actFromDto` reads `endo: a.endo ?? null`; the modal sends `endo: endoToSave(…)` | `actFromDto` rebuilt as `{ teeth: [], session: null }` → red |
+| N67 `endo-fold-has-one-owner` | no `.endo.x` / `.endo?.x` read outside `lib/endo/` | a throwaway `components/__probe_endo.tsx` reading `a.endo?.teeth` → red |
+| N68 `endo-passes-through-whole` | `actFromDto` reads `endo: a.endo ?? null`; the modal sends `endo: endoToSave(…)` | `actFromDto` rebuilt as `{ teeth: [], session: null }` → red |
 
 ## Widths
 Looked at in the QA walk (screenshots read): fiche at 320 · 390 · 820 · 1180 · 1440 and 1536×730; « Dent 36 » sheet at 390×844; patient page at 1440×900, both tabs × both drawings. Headless Chrome, fine pointer — the coarse sizes were checked by class (`coarse:min-h-11`), not on a touch device.
@@ -99,7 +99,7 @@ Looked at in the QA walk (screenshots read): fiche at 320 · 390 · 820 · 1180 
 | Dossier patient: `endodontie.csv` one line per canal, a tooth with no canal still listed, absent without endo | Add scenarios | `UnitTests/Features/Patients/PatientDossierPackagerTests.cs` | exact lines asserted (LT « 20,5 », French labels) |
 
 **Coverage notes (no unit surface):**
-- Fiche endo section, seeding from the last séance (« Repris de la séance du … »), odontogram panel, dashed « en cours » glyph, widths → browser QA `qa/run-2.md` (26/26) + `tsc` + `check:responsive` (N64, N65) + `next build`.
+- Fiche endo section, seeding from the last séance (« Repris de la séance du … »), odontogram panel, dashed « en cours » glyph, widths → browser QA `qa/run-2.md` (26/26) + `tsc` + `check:responsive` (N67, N68) + `next build`.
 - Migration `AddDentalRecordActEndo` → model/snapshot column asserted in `EndoJsonTests`; the SQL itself is `verify-schema`'s job (nothing in UnitTests touches a database).
 - e2e FICHE-45/46/47/48/49 → `e2e/specs/endo-canal-record.spec.ts`, written with the review fixes; `check-coverage.mjs` back to 64 untested tier-0 (the pre-existing count).
 
