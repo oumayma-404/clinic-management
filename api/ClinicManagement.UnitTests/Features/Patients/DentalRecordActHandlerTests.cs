@@ -25,14 +25,14 @@ public class DentalRecordActHandlerTests
 {
     private static readonly Guid ClinicId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static readonly Guid OtherClinicId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-    private static readonly DateTime Intervention = new(2026, 7, 26, 9, 0, 0, DateTimeKind.Utc);
+    internal static readonly DateTime Intervention = new(2026, 7, 26, 9, 0, 0, DateTimeKind.Utc);
 
     private static Patient PatientIn(Guid clinicId) => new(
         Guid.NewGuid(), clinicId, "Jean", "Dupont",
         new DateTime(1990, 1, 1, 0, 0, 0, DateTimeKind.Utc), "M",
         new Email("jean.dupont@example.com"), new PhoneNumber("+21620123456"));
 
-    private static DentalActInput Input(
+    internal static DentalActInput Input(
         string name = "Soin de carie / obturation",
         decimal cost = 90m,
         decimal? unitCost = 90m,
@@ -48,7 +48,7 @@ public class DentalRecordActHandlerTests
             ResultingCondition = condition,
         };
 
-    private sealed class Harness
+    internal sealed class Harness
     {
         public Mock<IPatientRepository> Patients { get; } = new();
         public Mock<IDentalRecordRepository> Records { get; } = new();

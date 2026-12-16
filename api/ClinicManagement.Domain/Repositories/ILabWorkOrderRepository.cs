@@ -25,6 +25,11 @@ public interface ILabWorkOrderRepository
     /// Order by « Prévu » ascending, dateless bons last, instead of newest-created first. What lets someone
     /// arriving from « Prothèses en retard : N » see the late ones together rather than reading dates by eye.
     /// </param>
+    /// <param name="toScheduleUnlessLinkedIn">
+    /// « À planifier » (<c>lab-order-fitting-booking</c>): when supplied, only bons not « Posé » whose « RDV de
+    /// pose » is absent or in none of these statuses. The caller passes <c>LabOrderFitting.LiveAppointmentStatuses</c>
+    /// — the live set has one owner, and this filter is <c>LabOrderFitting.StateOf == ToSchedule</c> in SQL.
+    /// </param>
     Task<PagedResult<LabWorkOrder>> GetByClinicIdAsync(
         Guid clinicId,
         LabOrderStatus? status = null,
@@ -32,8 +37,16 @@ public interface ILabWorkOrderRepository
         string? searchTerm = null,
         Guid? supplierId = null,
         bool orderByExpectedDate = false,
+        IReadOnlyCollection<AppointmentStatus>? toScheduleUnlessLinkedIn = null,
         PageRequest? paging = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The clinic's bons whose « RDV de pose » is one of <paramref name="appointmentIds"/> — the appointment's side
+    /// of the link (« Prothèse : … »), one batched read per page of appointments. Empty set ⇒ empty result.
+    /// </summary>
+    Task<IReadOnlyList<LabWorkOrder>> GetByAppointmentIdsAsync(
+        Guid clinicId, IReadOnlyCollection<Guid> appointmentIds, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// How many of the clinic's orders are still at the laboratory (<c>Sent</c>) past their expected return date.

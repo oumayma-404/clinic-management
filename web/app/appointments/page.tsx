@@ -646,8 +646,10 @@ export default function AppointmentsPage() {
       <CreateAppointmentDialog
         open={dialogOpen}
         onOpenChange={(o) => { setDialogOpen(o); if (!o) setBookingPatientId(undefined) }}
-        defaultDate={selectedDate}
-        defaultTime={selectedDate ? `${String(selectedDate.getHours()).padStart(2, '0')}:${String(selectedDate.getMinutes()).padStart(2, '0')}` : undefined}
+        // The patient file's « Planifier un RDV » (`?patientId=`) chose no time: passing the agenda's instant hid the
+        // « Créneaux libres » strip on the one door that asks « quand est-il libre ? » (lab-order-fitting-booking D3).
+        defaultDate={bookingPatientId ? undefined : selectedDate}
+        defaultTime={!bookingPatientId && selectedDate ? `${String(selectedDate.getHours()).padStart(2, '0')}:${String(selectedDate.getMinutes()).padStart(2, '0')}` : undefined}
         defaultDurationMinutes={selectedDurationMinutes}
         defaultPatientId={bookingPatientId}
         // A booking made while the agenda shows one dentist is that dentist's (cabinet-de-groupe US-1).

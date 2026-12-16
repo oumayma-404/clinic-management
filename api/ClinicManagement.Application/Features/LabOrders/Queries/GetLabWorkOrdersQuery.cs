@@ -37,6 +37,12 @@ public class GetLabWorkOrdersQuery : IRequest<Result<PagedResult<LabWorkOrderDto
     /// An unrecognised value is ignored rather than refused, like <see cref="Status"/>.
     /// </summary>
     public string? SortBy { get; set; }
+
+    /// <summary>
+    /// <c>to-schedule</c> keeps only the bons whose pose is still to book (<c>LabFittingState.ToSchedule</c>,
+    /// <c>lab-order-fitting-booking</c>). Anything else is ignored rather than refused, like <see cref="Status"/>.
+    /// </summary>
+    public string? Fitting { get; set; }
 }
 
 public class GetLabWorkOrdersQueryHandler : IRequestHandler<GetLabWorkOrdersQuery, Result<PagedResult<LabWorkOrderDto>>>
@@ -44,17 +50,20 @@ public class GetLabWorkOrdersQueryHandler : IRequestHandler<GetLabWorkOrdersQuer
     private readonly ILabWorkOrderRepository _labWorkOrderRepository;
     private readonly IPatientRepository _patientRepository;
     private readonly ISupplierRepository _supplierRepository;
+    private readonly IAppointmentRepository _appointmentRepository;
     private readonly ICurrentClinicResolver _clinicResolver;
 
     public GetLabWorkOrdersQueryHandler(
         ILabWorkOrderRepository labWorkOrderRepository,
         IPatientRepository patientRepository,
         ISupplierRepository supplierRepository,
+        IAppointmentRepository appointmentRepository,
         ICurrentClinicResolver clinicResolver)
     {
         _labWorkOrderRepository = labWorkOrderRepository;
         _patientRepository = patientRepository;
         _supplierRepository = supplierRepository;
+        _appointmentRepository = appointmentRepository;
         _clinicResolver = clinicResolver;
     }
 
@@ -88,9 +97,12 @@ public class GetLabWorkOrdersQueryHandler : IRequestHandler<GetLabWorkOrdersQuer
                 request.PatientId,
                 request.SearchTerm,
                 request.SupplierId,
-                string.Equals(request.SortBy, "expected", StringComparison.OrdinalIgnoreCase),
-                PageRequest.From(request.Page, request.PageSize),
-                cancellationToken);
+                orderByExpectedDate: string.Equals(request.SortBy, "expected", StringComparison.OrdinalIgnoreCase),
+                toScheduleUnlessLinkedIn: string.Equals(request.Fitting, "to-schedule", StringComparison.OrdinalIgnoreCase)
+                    ? LabOrderFitting.LiveAppointmentStatuses
+                    : null,
+                paging: PageRequest.From(request.Page, request.PageSize),
+                cancellationToken: cancellationToken);
 
             // One batched read for the page's laboratories — « relancer le labo » needs a number on every row, and
             // resolving per row is the companion-read defect `list-pagination` documents.
@@ -103,9 +115,15 @@ public class GetLabWorkOrdersQueryHandler : IRequestHandler<GetLabWorkOrdersQuer
             // Compiled once for the page, not once per row.
             var isOverdue = LabOrderOverdue.Evaluator(LabOrderOverdue.CutoffUtc());
 
-            return Result<PagedResult<LabWorkOrderDto>>.Success(page.Map(o => o.ToDto(
-                supplier: o.SupplierId.HasValue && suppliers.TryGetValue(o.SupplierId.Value, out var s) ? s : null,
-                isOverdue: isOverdue(o))));
+            var rows = page.Items
+                .Select(o => (Order: o, Dto: o.ToDto(
+                    supplier: o.SupplierId.HasValue && suppliers.TryGetValue(o.SupplierId.Value, out var s) ? s : null,
+                    isOverdue: isOverdue(o))))
+                .ToList();
+            await LabOrderFittingProjection.ApplyAsync(rows, clinic.Value, _appointmentRepository, DateTime.UtcNow, cancellationToken);
+            var dtoByOrder = rows.ToDictionary(r => r.Order.Id, r => r.Dto);
+
+            return Result<PagedResult<LabWorkOrderDto>>.Success(page.Map(o => dtoByOrder[o.Id]));
         }
         catch (Exception ex) when (ex is not ConflictException)
         {

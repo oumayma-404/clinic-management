@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef, useEffect, useCallback, useMemo } from "react"
+import { useState, useRef, useEffect, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -16,7 +16,6 @@ import {
   ArrowLeft,
   FileText,
   Download,
-  Loader2,
   Plus,
   X,
   Pill,
@@ -47,6 +46,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useRouter, useParams, useSearchParams } from "next/navigation"
 import { patientsApi } from "@/lib/api/patients"
+import { PatientPicker } from "@/components/patients/patient-picker"
 import { appointmentsApi } from "@/lib/api/appointments"
 import { medicalDocumentsApi } from "@/lib/api/medical-documents"
 import { useFetchUserStatus } from "@/lib/hooks/use-user-status"
@@ -448,13 +448,11 @@ export function DocumentEditorContent() {
 
   const [selectedPatient, setSelectedPatient] = useState<string>("")
 
-  const [patientSearchOpen, setPatientSearchOpen] = useState(false)
-  const [patients, setPatients] = useState<PatientDto[]>([])
-  const [filteredPatients, setFilteredPatients] = useState<PatientDto[]>([])
-  const [patientSearchQuery, setPatientSearchQuery] = useState("")
-  const [loadingPatients, setLoadingPatients] = useState(false)
-  /** The patient list read failed — never rendered as « Aucun patient disponible ». */
-  const [patientsFailed, setPatientsFailed] = useState(false)
+  /** The chosen patient's record — the picker hands it over, or it is read by id (a deep link, a stored document). */
+  const [patientRecord, setPatientRecord] = useState<PatientDto | null>(null)
+  /** That read failed — the document then has no patient to print, and says so. */
+  const [patientReadFailed, setPatientReadFailed] = useState(false)
+  const [patientReadRetry, setPatientReadRetry] = useState(0)
   const [saving, setSaving] = useState(false)
   // ⚠️ Seeded null, NEVER from the URL. Seeding it made the edit-load effect's `urlDocumentId !== documentId`
   // guard false on the very first render, so reopening a stored document never issued its GET and « Mettre à
@@ -770,7 +768,7 @@ export function DocumentEditorContent() {
    */
   useEffect(() => {
     if (documentType !== "liaison") return
-    const patient = patients.find((p) => p.id === selectedPatient)
+    const patient = patientRecord?.id === selectedPatient ? patientRecord : null
     if (!patient) return
     const seeded = [
       patient.allergies?.trim() ? `Allergies : ${patient.allergies.trim()}` : null,
@@ -780,33 +778,25 @@ export function DocumentEditorContent() {
       .join("\n")
     if (!seeded) return
     setFormFields((prev) => (prev.traitementEnCours ? prev : { ...prev, traitementEnCours: seeded }))
-  }, [documentType, patients, selectedPatient, documentId])
+  }, [documentType, patientRecord, selectedPatient, documentId])
 
-  /*
-   * Load patients from the API.
-   *
-   * ⚠️ The failure is recorded rather than emptied into « Aucun patient disponible » — the same class of defect the
-   * `failed-read-as-empty` check now bans in its single-expression form. On this screen the consequence is that
-   * every document type becomes unusable (the patient is required) while the picker states the clinic has no
-   * patients, and the only report was a `console.error` nobody sees.
-   */
-  const loadPatients = useCallback(async () => {
-    try {
-      setLoadingPatients(true)
-      const data = await patientsApi.list()
-      setPatients(data)
-      setFilteredPatients(data)
-      setPatientsFailed(false)
-    } catch {
-      setPatientsFailed(true)
-    } finally {
-      setLoadingPatients(false)
-    }
-  }, [])
-
+  // Read the chosen patient when the picker did not hand the record over.
   useEffect(() => {
-    void loadPatients()
-  }, [loadPatients])
+    if (!selectedPatient || patientRecord?.id === selectedPatient) return
+    let cancelled = false
+    setPatientReadFailed(false)
+    patientsApi
+      .get(selectedPatient)
+      .then((patient) => {
+        if (!cancelled) setPatientRecord(patient)
+      })
+      .catch(() => {
+        if (!cancelled) setPatientReadFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedPatient, patientRecord, patientReadRetry])
 
   // Post-visit review deep-link: resolve the appointment's patient and pre-select it. Skipped when editing
   // an existing document (that flow sets the patient from the loaded document).
@@ -839,22 +829,6 @@ export function DocumentEditorContent() {
     if (!urlPatientId || urlDocumentId || urlAppointmentId) return
     setSelectedPatient(urlPatientId)
   }, [urlPatientId, urlDocumentId, urlAppointmentId])
-
-  // Filter patients based on search query
-  useEffect(() => {
-    if (!patientSearchQuery.trim()) {
-      setFilteredPatients(patients)
-      return
-    }
-
-    const query = patientSearchQuery.toLowerCase()
-    const filtered = patients.filter((patient) => {
-      const patientName = getPatientName(patient).toLowerCase()
-      const patientAge = calculateAge(patient.dateOfBirth)?.toLowerCase() || ""
-      return patientName.includes(query) || patientAge.includes(query) || patient.id.toLowerCase().includes(query)
-    })
-    setFilteredPatients(filtered)
-  }, [patientSearchQuery, patients])
 
   // Load document for editing if ID is present in URL
   useEffect(() => {
@@ -1808,11 +1782,7 @@ export function DocumentEditorContent() {
     }
   }
 
-  const getSelectedPatientData = () => {
-    return patients.find((p) => p.id === selectedPatient)
-  }
-
-  const patientData = getSelectedPatientData()
+  const patientData = patientRecord?.id === selectedPatient ? patientRecord : undefined
   const patientAge = patientData ? calculateAge(patientData.dateOfBirth) : null
 
   return (
@@ -1870,95 +1840,28 @@ export function DocumentEditorContent() {
 
             {/* Patient Selection */}
             <div className="space-y-2">
-              <Label className="text-sm font-semibold text-foreground">Patient *</Label>
-              <Popover open={patientSearchOpen} onOpenChange={setPatientSearchOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={patientSearchOpen}
-                    className="w-full justify-between text-left h-11 bg-transparent"
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (!loadingPatients) {
-                        setPatientSearchOpen(true);
-                      }
-                    }}
-                  >
-                    {selectedPatient && patientData ? (
-                      <span className="font-medium">{getPatientName(patientData)}</span>
-                    ) : (
-                      <span className="text-muted-foreground">
-                        {loadingPatients ? "Chargement…" : "Sélectionner un patient…"}
-                      </span>
-                    )}
-                    {loadingPatients ? (
-                      <Loader2 className="ml-2 h-4 w-4 shrink-0 animate-spin opacity-50" />
-                    ) : (
-                      <Search className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                    )}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-[384px] p-0 z-50" align="start" onOpenAutoFocus={(e) => e.preventDefault()}>
-                  <div className="p-2 border-b">
-                    <div className="relative">
-                      <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        placeholder="Rechercher un patient…"
-                        value={patientSearchQuery}
-                        onChange={(e) => setPatientSearchQuery(e.target.value)}
-                        className="pl-8 h-9"
-                        autoFocus
-                      />
-                    </div>
-                  </div>
-                  <div className="max-h-[300px] overflow-y-auto">
-                    {loadingPatients ? (
-                      <div className="flex items-center justify-center p-8">
-                        <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
-                        <span className="ml-2 text-sm text-muted-foreground">Chargement...</span>
-                      </div>
-                    ) : patientsFailed ? (
-                      <LoadFailureNotice
-                        message="La liste des patients n'a pas pu être chargée."
-                        detail="Ce n'est pas un cabinet sans patients — la lecture a échoué."
-                        onRetry={() => void loadPatients()}
-                        className="m-2"
-                      />
-                    ) : filteredPatients.length === 0 ? (
-                      <div className="p-8 text-center text-sm text-muted-foreground">
-                        {patientSearchQuery ? "Aucun patient ne correspond." : "Aucun patient enregistré."}
-                      </div>
-                    ) : (
-                      <div className="p-1">
-                        {filteredPatients.map((patient) => {
-                          const patientName = getPatientName(patient)
-                          const patientAge = calculateAge(patient.dateOfBirth)
-                          
-                          return (
-                            <div
-                              key={patient.id}
-                              onClick={() => {
-                                setSelectedPatient(patient.id)
-                                setPatientSearchOpen(false)
-                                setPatientSearchQuery("")
-                              }}
-                              className="flex items-center justify-between px-3 py-2 rounded-sm cursor-pointer hover:bg-accent hover:text-accent-foreground transition-colors"
-                            >
-                              <span className="font-medium text-sm">{patientName}</span>
-                              {patientAge && (
-                                <span className="text-xs text-muted-foreground">{patientAge}</span>
-                              )}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </PopoverContent>
-              </Popover>
+              <Label htmlFor="document-patient" className="text-sm font-semibold text-foreground">
+                Patient *
+              </Label>
+              <PatientPicker
+                id="document-patient"
+                value={selectedPatient}
+                valueLabel={patientData ? getPatientName(patientData) : null}
+                onChange={(patient) => {
+                  setPatientRecord(patient)
+                  setSelectedPatient(patient.id)
+                }}
+                modal={false}
+                emptyLabel="Sélectionner un patient…"
+                className="h-11"
+              />
+              {patientReadFailed && (
+                <LoadFailureNotice
+                  variant="inline"
+                  message="Le dossier du patient n'a pas pu être chargé."
+                  onRetry={() => setPatientReadRetry((n) => n + 1)}
+                />
+              )}
             </div>
 
             {/* Cabinet de groupe A1 — who signs. Only at 2+ dentists: a one-dentist cabinet sees what it always saw. */}

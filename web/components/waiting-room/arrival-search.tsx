@@ -10,11 +10,10 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { LoadFailureNotice } from "@/components/ui/load-failure"
-import { patientsApi } from "@/lib/api/patients"
-import type { PatientDto, WaitingRoomDto, WaitingRoomOtherDayVisitDto, WaitingRoomVisitDto } from "@/lib/api/types"
+import type { WaitingRoomDto, WaitingRoomOtherDayVisitDto, WaitingRoomVisitDto } from "@/lib/api/types"
 import { waitingRoomApi } from "@/lib/api/waiting-room"
-import { getErrorMessage } from "@/lib/errors"
 import { quoteFr } from "@/lib/format"
+import { patientResultDetail, usePatientSearch } from "@/lib/patient-search"
 import { runBoardAction } from "@/lib/hooks/use-waiting-room"
 import { cn } from "@/lib/utils"
 import { availableDentists, boardTime, phoneDigits } from "@/lib/waiting-room"
@@ -39,8 +38,6 @@ interface ArrivalSearchProps {
 
 type Pending = { patientId: string; patientName: string }
 
-const SEARCH_DELAY_MS = 250
-
 function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim()
 }
@@ -48,17 +45,14 @@ function fold(text: string): string {
 export function ArrivalSearch({ board, reload }: ArrivalSearchProps) {
   const inputId = useId()
   const [term, setTerm] = useState("")
-  const [found, setFound] = useState<PatientDto[] | null>(null)
-  const [searching, setSearching] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [retryKey, setRetryKey] = useState(0)
   const [creating, setCreating] = useState<string | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
   const [busy, setBusy] = useState(false)
-  const latest = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const query = term.trim()
+  const search = usePatientSearch(term, 6)
+  const { query } = search
+  const found = search.results
   const groupPractice = board.dentists.length > 1
   const dentists = useMemo(() => availableDentists(board), [board])
   const [otherDay, setOtherDay] = useState<Map<string, WaitingRoomOtherDayVisitDto>>(new Map())
@@ -86,30 +80,6 @@ export function ArrivalSearch({ board, reload }: ArrivalSearchProps) {
     for (const visit of [...board.waiting, ...board.inChair]) ids.set(visit.patientId, visit)
     return ids
   }, [board.waiting, board.inChair])
-
-  useEffect(() => {
-    if (query.length < 2) {
-      setFound(null)
-      setError(null)
-      return
-    }
-    const ticket = ++latest.current
-    const timer = window.setTimeout(async () => {
-      setSearching(true)
-      try {
-        const patients = await patientsApi.list({ searchTerm: query, limit: 6 })
-        if (ticket === latest.current) {
-          setFound(patients)
-          setError(null)
-        }
-      } catch (err) {
-        if (ticket === latest.current) setError(getErrorMessage(err, "La recherche n'a pas abouti."))
-      } finally {
-        if (ticket === latest.current) setSearching(false)
-      }
-    }, SEARCH_DELAY_MS)
-    return () => window.clearTimeout(timer)
-  }, [query, retryKey])
 
   const upcomingIds = useMemo(() => new Set(todays.map((visit) => visit.patientId)), [todays])
   const walkIns = useMemo(
@@ -141,7 +111,6 @@ export function ArrivalSearch({ board, reload }: ArrivalSearchProps) {
 
   const clear = () => {
     setTerm("")
-    setFound(null)
     setCreating(null)
     setPending(null)
     inputRef.current?.focus()
@@ -194,7 +163,7 @@ export function ArrivalSearch({ board, reload }: ArrivalSearchProps) {
         Signaler une arrivée
       </h2>
       <Label htmlFor={inputId} className="sr-only">
-        Qui arrive ? Nom ou téléphone du patient
+        Qui arrive ? Nom, téléphone ou N° du patient
       </Label>
       <div className="relative">
         <Search
@@ -220,7 +189,7 @@ export function ArrivalSearch({ board, reload }: ArrivalSearchProps) {
               void markArrived(todays[0])
             }
           }}
-          placeholder="Qui arrive ? Nom ou téléphone"
+          placeholder="Qui arrive ? Nom, téléphone ou N°"
           autoComplete="off"
           className="h-12 ps-10 pe-10 text-base md:text-base"
           disabled={busy}
@@ -257,9 +226,9 @@ export function ArrivalSearch({ board, reload }: ArrivalSearchProps) {
             </ResultGroup>
           )}
 
-          {error ? (
-            <LoadFailureNotice variant="inline" message={error} onRetry={() => setRetryKey((key) => key + 1)} />
-          ) : searching && !found ? (
+          {search.status === "failed" ? (
+            <LoadFailureNotice variant="inline" message={search.error ?? "La recherche n'a pas abouti."} onRetry={search.retry} />
+          ) : search.status === "pending" && walkIns.length === 0 ? (
             <p className="flex items-center gap-2 px-1 text-sm text-muted-foreground" role="status">
               <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
               Recherche…
@@ -288,7 +257,7 @@ export function ArrivalSearch({ board, reload }: ArrivalSearchProps) {
                     <ResultRow
                       key={patient.id}
                       name={name}
-                      detail={here ? "Déjà dans la salle d'attente" : (patient.phoneNumber ?? "Sans RDV")}
+                      detail={here ? "Déjà dans la salle d'attente" : patientResultDetail(patient) || "Sans RDV"}
                       icon={UserPlus}
                       action="Sans RDV"
                       disabled={busy || Boolean(here)}
@@ -300,13 +269,13 @@ export function ArrivalSearch({ board, reload }: ArrivalSearchProps) {
             )
           )}
 
-          {found && !error && todays.length === 0 && walkIns.length === 0 && (
+          {search.status === "answered" && todays.length === 0 && walkIns.length === 0 && (
             <p className="px-1 text-sm text-muted-foreground" role="status">
               Aucun patient pour {quoteFr(query)}.
             </p>
           )}
 
-          {query.length >= 2 && found && !error && (
+          {query.length >= 2 && search.status === "answered" && (
             <Button
               type="button"
               variant="outline"

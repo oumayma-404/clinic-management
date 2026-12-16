@@ -273,6 +273,29 @@ public class AppointmentsController : ApiControllerBase
     }
 
     /// <summary>
+    /// Free starts for a visit not booked yet — a practitioner (or the whole cabinet) and a length, day by day.
+    /// « Reporter »'s list, for the booking dialog (« Planifier la pose » from a bon de laboratoire). A literal
+    /// segment, so it never reaches <c>{id}</c>.
+    /// </summary>
+    [HttpGet("free-slots")]
+    public async Task<ActionResult<FreeSlotsDto>> GetBookingFreeSlots(
+        [FromQuery] int durationMinutes,
+        [FromQuery] Guid? doctorId = null,
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] int days = 14)
+    {
+        var result = await _mediator.Send(new GetBookingFreeSlotsQuery
+        {
+            DoctorId = doctorId,
+            DurationMinutes = durationMinutes,
+            From = from,
+            Days = days,
+        });
+
+        return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
+    }
+
+    /// <summary>
     /// Where this visit can move to: its practitioner's free starts for its own length, day by day — « Reporter »'s
     /// list, built from the booking guard's own rules so a listed time is one the save accepts.
     /// </summary>

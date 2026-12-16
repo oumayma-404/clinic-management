@@ -59,6 +59,7 @@ import { useDoctors } from "@/lib/hooks/use-doctors"
 import { useSession } from "@/lib/auth/session"
 import { isAdminDoctorOrManager } from "@/lib/nav"
 import { PractitionerSelect, isGroupPractice } from "@/components/practitioner-select"
+import { listSearchPlaceholder } from "@/lib/patient-search"
 
 /** « Factures » is the Finances zone — an empty state here wears the hue the rail and the eyebrow already do. */
 const MONEY_CHIP = zoneChipClass(ZONES.money)
@@ -592,7 +593,7 @@ export function InvoicesTable({
             id="invoices-search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher une facture (numéro, patient)…"
+            placeholder={listSearchPlaceholder("N° de facture")}
             className="min-w-[200px] flex-1 sm:max-w-sm"
           />
           <Button onClick={openCreate} className="gap-2">

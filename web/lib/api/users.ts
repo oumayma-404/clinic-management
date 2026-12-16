@@ -12,7 +12,7 @@ export type UserRole = (typeof USER_ROLES)[number];
 export const USER_ROLE_LABELS_FR: Record<UserRole, string> = {
   admin: 'Administrateur',
   doctor: 'Médecin',
-  secretary: 'Secrétaire',
+  secretary: 'Assistant(e) / Secrétaire',
   manager: 'Gestionnaire',
 };
 

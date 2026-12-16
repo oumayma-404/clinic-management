@@ -1,0 +1,14 @@
+{
+  "run": "74823",
+  "patientId": "384392b1-1f13-484c-bd40-48035f6e9d77",
+  "patientName": "Pose QA74823",
+  "lastName": "QA74823",
+  "doctorId": "9ed3d280-e3a1-4f11-ad19-8c993dd0da94",
+  "v0": "e5188f93-fe06-4a41-b52b-8e8be27c6b24",
+  "v1": "80e13d08-13fc-4411-bf2f-975dc8930eb7",
+  "v1At": "2026-12-18T09:00:00Z",
+  "b1": "cbcf60a2-8754-41c4-ad5e-9bfd7e96589f",
+  "b2": "433f9516-ad38-4e6b-810e-445f670cf341",
+  "b3": "aae6e7f4-d60d-41c8-abac-37ee44f45929",
+  "b4": "00c52e03-e897-4b28-89e0-11c63c3819e8"
+}

@@ -51,3 +51,14 @@ export function ficheHref(patientId: string, appointmentId?: string | null): str
   const visit = appointmentId ? `&appointmentId=${encodeURIComponent(appointmentId)}` : ""
   return `/patients/${encodeURIComponent(patientId)}?addRecord=1${visit}`
 }
+
+/**
+ * The patient page, opening a new « Saisie libre » — a date, a note and what was cashed, no act. With a visit,
+ * the saisie closes that visit's « À clôturer » line exactly as a fiche would.
+ *
+ * ⚠️ The only composer of `?addLibre=1`, for `ficheHref`'s reason (`fiche-door-has-one-composer`).
+ */
+export function libreHref(patientId: string, appointmentId?: string | null): string {
+  const visit = appointmentId ? `&appointmentId=${encodeURIComponent(appointmentId)}` : ""
+  return `/patients/${encodeURIComponent(patientId)}?addLibre=1${visit}`
+}

@@ -36,6 +36,7 @@ import {
   leaveCancelVerb,
 } from "./staff-leave-decision-dialogs"
 import { StaffLeaveDateTile, StaffLeaveStatusPill, staffLeaveDecisionLine } from "./staff-leave-bits"
+import { USER_ROLE_LABELS_FR } from "@/lib/api/users"
 
 export type LeaveDialogKind = "accept" | "reject" | "cancel"
 export type OpenLeaveDialog = (kind: LeaveDialogKind, request: StaffLeaveRequestDto) => void
@@ -338,7 +339,7 @@ export function StaffLeaveHistory({
         <Table>
           <TableHeader>
             <TableRow>
-              {showName && <TableHead className="ps-5">Secrétaire</TableHead>}
+              {showName && <TableHead className="ps-5">{USER_ROLE_LABELS_FR.secretary}</TableHead>}
               <TableHead className={cn(!showName && "ps-5")}>Dates</TableHead>
               <TableHead>Type</TableHead>
               <TableHead className="text-right">Jours</TableHead>

@@ -47,7 +47,7 @@ import type {
   AppointmentProcedureDto,
   TreatmentPlanItemStepDto,
 } from "@/lib/api/types"
-import { formatAmount, formatDT, parseAmountInput, quoteFr, roundMillimes, todayLocalIso } from "@/lib/format"
+import { formatAmount, formatDT, formatDate, parseAmountInput, quoteFr, roundMillimes, todayLocalIso } from "@/lib/format"
 import type { BilledNoteFigures } from "@/lib/fiche-note-figures"
 import { conditionStyle, needsTreatment, serializeSurfaces } from "@/components/odontogram-conditions"
 import { ARCH_QUADRANTS_BY_VIEW, FDI_BY_VIEW, isAdultTooth } from "@/components/tooth-multiselect"
@@ -67,6 +67,7 @@ import { medicalDocumentsApi } from "@/lib/api/medical-documents"
 import { appointmentsApi } from "@/lib/api/appointments"
 import { printPdfBlob } from "@/lib/print"
 import { ficheHref, isSeanceRunning } from "@/lib/visits/fiche-door"
+import { CORRECTABLE_FICHE_CODES, announceSeanceSave } from "@/lib/dental-records/save-outcome"
 import { PRESCRIPTION_KINDS, prescriptionKind, type PrescriptionKind, type PrescriptionLine } from "@/lib/documents"
 import type { MedicationDto } from "@/lib/api/types"
 import {
@@ -327,11 +328,6 @@ type CarriedFiche = Omit<FicheFormValues, "acts"> & {
  * acts per session, mixed dentition) is still here, folded into sections whose headers state their own
  * contents so nothing is hidden by being collapsed.
  */
-/**
- * The refusals a correction can get past. Mirrors `DentalRecordBillingRefusals.IsCorrectable` on the server —
- * the two are codes, not sentences, precisely so rewording a French refusal cannot change what this offers.
- */
-const CORRECTABLE_CODES = new Set(["dental_record_acts_changed_after_billing", "dental_record_payment_lowered"])
 
 export function PatientRecordModal({
   open,
@@ -1873,6 +1869,9 @@ export function PatientRecordModal({
   // paying the rest of a balance in a second visit had to be taken to « Factures » and recorded there, on a screen
   // reception does not necessarily have. The server has always accepted it, and its guard is authoritative.
   const overpaid = roundMillimes(paidAmount) > roundMillimes(grandTotal)
+  /** « Compléter en fiche »: the libre's money is already there, so « Payé dépasse » waits for the first priced act. */
+  const completingLibre = record?.kind === "Libre"
+  const libreAlreadyPaid = completingLibre ? (record?.collectedOnNote ?? record?.amountPaid ?? 0) : 0
 
   /**
    * The amount already on the note. Lowering it is a correction (`dental_record_payment_lowered` without a
@@ -2203,6 +2202,8 @@ export function PatientRecordModal({
         doctorId: groupPractice && effectiveDoctorId ? effectiveDoctorId : undefined,
         // « Terminer la séance ». Otherwise the server decides by the clock (`FicheVisitCompletion`).
         finishSeance: mode === "finish",
+        // A saisie libre opened here is being completed into a fiche; omitted otherwise (« unchanged »).
+        kind: record?.kind === "Libre" ? ("Fiche" as const) : undefined,
         /*
          * What this séance prescribed. **Always sent**, `[]` included — the same discipline as `acts` and the
          * two bridge role lists above, and for the same reason: a field a routine re-save forgets is how this
@@ -2236,103 +2237,12 @@ export function PatientRecordModal({
       // save. Say which, and say it plainly: the whole reason that field was a trap is that it looked like a
       // receipt while nothing downstream read it, so the one thing this must never do is stay quiet.
       const base = record ? "Fiche de soins mise à jour" : "Fiche de soins enregistrée"
-      // Every outcome is surfaced, and each one gets the tone it deserves (AC-3). The old version had three
-      // branches and let AlreadyBilled fall into a plain green « enregistrée » — indistinguishable from a fiche
-      // that had just put money in the till, on the one screen whose whole history is money silently not moving.
-      switch (saved.billing?.outcome) {
-        case "Billed":
-          toast.success(base, {
-            description: `Note n° ${saved.billing.invoiceNumber} émise — ${formatDT(
-              saved.billing.amountCollected ?? 0,
-            )} payés`,
-          })
-          break
-        case "ToppedUp":
-          // The edit this part exists for. It names the *increment*, not the note's new total: the dentist typed
-          // a cumulative figure, and what they need confirmed is what this save moved.
-          toast.success(base, {
-            description: `${formatDT(saved.billing.amountCollected ?? 0)} payés en plus sur la note n° ${
-              saved.billing.invoiceNumber
-            }`,
-          })
-          break
-        case "AlreadyBilled":
-          // Informational, not plain green: nothing moved, and « enregistrée » on its own would let a dentist
-          // believe an amount they just changed had reached the till.
-          toast.info(base, {
-            description:
-              saved.billing.message ?? "Déjà facturée — rien de plus payé.",
-          })
-          break
-        case "Refused":
-          // A rule said no and the message names the next step (an avoir). ⚠️ The *record* is saved either way on
-          // this path — the refusals that would leave the fiche disagreeing with its note are raised pre-commit
-          // by the server and arrive as a thrown error, not here.
-          toast.warning(base, {
-            description: saved.billing.message ?? "La facturation a été refusée.",
-            duration: 10000,
-          })
-          break
-        case "Failed":
-          // The record IS saved; only the money failed. Both halves have to be said, or the user either loses
-          // work they still have or trusts cash that never landed.
-          toast.warning(base, {
-            description:
-              saved.billing.message ??
-              "La facturation a échoué — facturez la séance à la main.",
-            duration: 10000,
-          })
-          break
-        // NotCollected — a fiche with no payment. Not news: nothing was supposed to move.
-        default:
-          // ⚠️ Only when the treatment took nothing either, or a séance whose only money went to the devis would
-          // report a bare « enregistrée » — the silence this whole feature exists to end.
-          if (saved.treatmentCollection?.outcome !== "Collected") {
-            toast.success(base)
-          }
-      }
-
-      /*
-       * The treatment's own money, reported separately and always — for `billing`'s reason, one quantity over. A
-       * mixed séance legitimately produces both toasts: a note d'honoraires for the filling and an échéance
-       * receipt for the bridge.
-       */
-      switch (saved.treatmentCollection?.outcome) {
-        case "Collected": {
-          const collection = saved.treatmentCollection
-          const devis = collection.noteNumber
-            ? ` (note n° ${collection.noteNumber})`
-            : collection.planNumber
-              ? ` (devis n° ${collection.planNumber})`
-              : ""
-          toast.success(base, {
-            description:
-              `${formatDT(collection.amountCollected ?? 0)} payés sur le traitement${devis}` +
-              // The number this save minted, named. It cannot be released except by a cancellation with a motif,
-              // so the dentist has to see that it happened even though they were warned before pressing.
-              (collection.devisIssued ? " — devis créé" : "") +
-              ` · reste à payer ${formatDT(collection.outstanding ?? 0)}`,
-          })
-          break
-        }
-        case "Refused":
-          // A rule said no. The record is saved; the money is not — both halves have to be said.
-          toast.warning(base, {
-            description:
-              saved.treatmentCollection.message ??
-              "Le paiement sur le traitement a été refusé.",
-            duration: 10000,
-          })
-          break
-        // NotCollected / AlreadyCollected — nothing was supposed to move, or nothing moved on a re-save.
-        default:
-          break
-      }
+      announceSeanceSave(saved, base)
 
       /*
        * The ordonnances this save emitted, named — for the same reason the money is. A fiche that issues a legal
        * prescription and confirms « Fiche dentaire enregistrée » has told the dentist nothing about the document
-       * now sitting in the patient's file, which is the silence the two switches above exist to end.
+       * now sitting in the patient's file, which is the silence `announceSeanceSave` above exists to end.
        *
        * ⚠️ It says which SHEETS, plural when both were written: two separate papers leave this save and the
        * patient hands one to the pharmacie and the other to the laboratoire. It is a toast with no action on
@@ -2370,7 +2280,7 @@ export function PatientRecordModal({
       // action it named lives in another page's row menu, and an avoir is the wrong document anyway — it records
       // money handed back, and a mis-keyed amount handed nothing back. So the refusal now opens the way out it
       // was describing. Branched on the CODE, never the sentence: rewording a refusal must not change behaviour.
-      if (!correctionReason && err instanceof ApiError && CORRECTABLE_CODES.has(err.code ?? "")) {
+      if (!correctionReason && err instanceof ApiError && CORRECTABLE_FICHE_CODES.has(err.code ?? "")) {
         correctionModeRef.current = mode
         setCorrection(correctionPreview())
         setLoading(false)
@@ -2629,6 +2539,21 @@ export function PatientRecordModal({
           made adding a second act look like losing the first.
         */}
         <div ref={actsAnchorRef} className="space-y-2" data-guide="record-acts">
+          {completingLibre && record && (
+            <p
+              role="status"
+              className="rounded-xl border border-teal-600/25 bg-teal-600/[0.06] p-3 text-sm dark:border-teal-400/30 dark:bg-teal-400/10"
+            >
+              Vient de la saisie libre du {formatDate(record.interventionDate)}
+              {libreAlreadyPaid > 0 && (
+                <>
+                  {" · "}
+                  <strong className="font-semibold">{formatDT(libreAlreadyPaid)} déjà payés</strong>
+                </>
+              )}
+              {" — ajoutez les actes."}
+            </p>
+          )}
           <div className="flex flex-wrap items-baseline gap-x-2">
             <Label className="text-xs font-semibold">Actes de la séance</Label>
             <span className="text-2xs tabular-nums text-muted-foreground">{actsSummary}</span>
@@ -3404,7 +3329,7 @@ export function PatientRecordModal({
             */}
             {!withholdSeanceMoneyFields && (
             <div className="w-full text-xs sm:w-auto">
-              {overpaid ? (
+              {overpaid && !(completingLibre && grandTotal === 0) ? (
                 <p role="status" className="font-medium text-destructive">
                   {twoPaidFields ? "« Payé (séance) »" : "« Payé »"} dépasse le total de la séance ({formatDT(grandTotal)}).{" "}
                   {/*

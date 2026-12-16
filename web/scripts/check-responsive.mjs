@@ -4712,7 +4712,7 @@ check(
 check(
   "fiche-door-has-one-composer",
   "N57",
-  "The link that opens a visit's fiche de soins is built in one place (`lib/visits/fiche-door.ts`)",
+  "The links that open a visit's fiche de soins or saisie libre are built in one place (`lib/visits/fiche-door.ts`)",
   "`seance-au-fauteuil`: the fiche is written while the patient is in the chair, so the agenda, the RDV window, " +
     "« Au fauteuil », the patient's « Rendez-vous » tab and a treatment's séances all offer it — and the patient page " +
     "opens the visit's EXISTING fiche when the link names its visit. Nine places used to compose `?addRecord=1` by " +
@@ -4724,10 +4724,13 @@ check(
       return [{ file: OWNER, text: "missing — the one composer this check protects is gone; retarget or retire the check" }];
     }
     const owner = ALL_FILES.find((f) => rel(f) === OWNER);
-    if (scanLines([owner], /addRecord=1/).length === 0) {
-      return [{ file: OWNER, text: "no longer composes `addRecord=1` — this check is blind, fix it" }];
+    // `saisie-libre`: `?addLibre=1` opens the same visit's other door, so it has the same one composer (`libreHref`).
+    for (const door of ["addRecord=1", "addLibre=1"]) {
+      if (scanLines([owner], new RegExp(door)).length === 0) {
+        return [{ file: OWNER, text: `no longer composes \`${door}\` — this check is blind, fix it` }];
+      }
     }
-    return scanLines(tsx().filter((f) => rel(f) !== OWNER), /addRecord=1/);
+    return scanLines(tsx().filter((f) => rel(f) !== OWNER), /add(?:Record|Libre)=1/);
   },
 );
 
@@ -4842,7 +4845,7 @@ check(
 
 check(
   "endo-fold-has-one-owner",
-  "N64",
+  "N67",
   "An act's endo record is read inside `lib/endo/` only — never `.endo.teeth` / `.endo?.session` in a component",
   "The endo record has rules a reader must not re-derive: a tooth is « bouché » only when every canal is closed " +
     "and one is filled, a carried act seeds from the last séance, and a canal list may be absent. `lib/endo/` " +
@@ -4862,7 +4865,7 @@ check(
 
 check(
   "endo-passes-through-whole",
-  "N65",
+  "N68",
   "The fiche reads an act's `endo` back whole and sends it through `endoToSave`, never as a rebuilt object",
   "`SetActs` replaces the whole act list, so the editor is what keeps the endo record alive. N36 asserts the key " +
     "travels both ways; this asserts it travels WHOLE: an `endo: { teeth: … }` literal on either side drops every " +
@@ -4892,6 +4895,171 @@ check(
       }
     }
     return hits;
+  },
+);
+
+check(
+  "record-door-routes-by-kind",
+  "N64",
+  "A saved record opens on its own editor: a saisie libre on its sheet, a fiche on the fiche modal",
+  "`saisie-libre`: a saisie libre is a DentalRecord with no act, and the fiche modal's save sends `kind: \"Fiche\"` " +
+    "for it — i.e. opening a libre in that modal and pressing Enregistrer completes it into a fiche, a decision " +
+    "nobody made. The patient page has ONE door (`openRecord`) that branches on `record.kind`; every place that " +
+    "hands a record to the fiche modal (`setEditingRecord(<record>)`) must sit in a function that names `Libre` — " +
+    "`openRecord` itself, or the explicit « Compléter en fiche ». Derived from the setter's calls, no list.",
+  () => {
+    const OWNER = "app/patients/[id]/page.tsx";
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "missing — the page holding the one record door is gone; retarget this check" }];
+    // Non-vacuity: the one door must still exist and still branch on the kind.
+    const door = /const openRecord = [\s\S]*?\r?\n {2}\}\r?\n/.exec(read(owner));
+    if (!door || !/"Libre"/.test(door[0])) {
+      return [{ file: OWNER, text: "`openRecord` no longer branches on `\"Libre\"` — this check is blind, fix it" }];
+    }
+    const hits = [];
+    for (const file of tsx()) {
+      const src = read(file);
+      const re = /setEditingRecord\(\s*(?!null\s*\))/g;
+      let m;
+      while ((m = re.exec(src)) !== null) {
+        // From the nearest enclosing `const name =` (a handler or a callback) to the call itself.
+        const before = src.slice(0, m.index);
+        const start = Math.max(before.lastIndexOf("\n  const "), before.lastIndexOf("\nconst "), 0);
+        if (/Libre/.test(src.slice(start, m.index))) continue;
+        hits.push({
+          file: rel(file),
+          line: before.split(/\r?\n/).length,
+          text: "hands a record to the fiche modal without asking whether it is a saisie libre — go through `openRecord`",
+        });
+      }
+    }
+    return hits;
+  },
+);
+
+check(
+  "role-labels-have-one-owner",
+  "N62",
+  "A role's French name is the same on both sides of the wire",
+  "A role is stored as an English key and named in French twice: `USER_ROLE_LABELS_FR` for every screen, and " +
+    "`RoleLabels.French` for what the SERVER writes — the feedback e-mail, the congé notices, the join refusal. " +
+    "Renaming « Secrétaire » to « Assistant(e) / Secrétaire » on one side only would leave the other printing the " +
+    "old name with no error. Compared in BOTH directions, keyed on the stored role.",
+  () => {
+    const TS = "lib/api/users.ts";
+    const CS = "../api/ClinicManagement.Application/Common/RoleLabels.cs";
+    const USER = "../api/ClinicManagement.Domain/Entities/User.cs";
+
+    const tsFile = ALL_FILES.find((f) => rel(f) === TS);
+    if (!tsFile) return [{ file: TS, text: "the browser's role map is gone — the pair needs retargeting" }];
+    let csSrc, userSrc;
+    try {
+      csSrc = readFileSync(join(WEB_ROOT, CS), "utf8");
+      userSrc = readFileSync(join(WEB_ROOT, USER), "utf8");
+    } catch {
+      return [{ file: TS, text: `the server's half is unreadable at ${CS} or ${USER} — the pairing would break silently` }];
+    }
+
+    const tsBody = read(tsFile).split("USER_ROLE_LABELS_FR")[1]?.split("};")[0] ?? "";
+    const tsPairs = new Map([...tsBody.matchAll(/^\s*(\w+)\s*:\s*'([^']+)'/gm)].map((m) => [m[1], m[2]]));
+
+    const roleKey = new Map([...userSrc.matchAll(/const string (Role\w+) = "([^"]+)"/g)].map((m) => [m[1], m[2]]));
+    const consts = new Map([...csSrc.matchAll(/const string (\w+) = "([^"]+)"/g)].map((m) => [m[1], m[2]]));
+    const csPairs = new Map();
+    for (const m of csSrc.matchAll(/User\.(Role\w+)\s*=>\s*(?:"([^"]+)"|(\w+))/g)) {
+      csPairs.set(roleKey.get(m[1]) ?? m[1], m[2] ?? consts.get(m[3]) ?? `<unresolved ${m[3]}>`);
+    }
+
+    if (tsPairs.size === 0 || csPairs.size === 0) {
+      return [{ file: TS, text: `one half parsed empty (browser ${tsPairs.size}, server ${csPairs.size}) — the shape changed and this check can no longer see drift` }];
+    }
+    const problems = [];
+    for (const [key, label] of tsPairs) {
+      if (!csPairs.has(key)) problems.push({ file: TS, text: `« ${key} » has no server label in RoleLabels.French` });
+      else if (csPairs.get(key) !== label) problems.push({ file: TS, text: `« ${key} » reads « ${label} » here and « ${csPairs.get(key)} » on the server` });
+    }
+    for (const [key] of csPairs) {
+      if (!tsPairs.has(key)) problems.push({ file: TS, text: `« ${key} » is named only on the server` });
+    }
+    return problems;
+  },
+);
+
+check(
+  "patient-pickers-search-the-server",
+  "N63",
+  "A patient is searched through ONE hook, and « aucun patient » names the term it answered",
+  "A patient is found by name, phone or N° through ONE rule, applied in SQL (`PatientRepository.ApplySearch`). " +
+    "Seven pickers once loaded `patientsApi.list()` and filtered in the browser; then the five searching boxes " +
+    "each kept their own effect, and four of them printed « Aucun patient pour « Mrad » » while « Mrad » was still " +
+    "being asked — the last empty answer relabelled with the new term. `usePatientSearch` (lib/patient-search.ts) " +
+    "ties every answer to the term it answers: no `.tsx` calls `patientsApi.list(`, and a screen using the hook " +
+    "that prints « Aucun patient » must gate it on the `\"answered\"` status.",
+  () => {
+    const OWNER = "lib/patient-search.ts";
+    const hits = [];
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "the shared patient search is gone — retarget this check" }];
+    const ownerCall = read(owner).match(/patientsApi\.list\(([^)]*)\)/);
+    if (!ownerCall || !/\bsearchTerm\b/.test(ownerCall[1])) {
+      hits.push({ file: OWNER, text: "`usePatientSearch` no longer asks the server with a `searchTerm`" });
+    }
+    let users = 0;
+    for (const file of ALL_FILES.filter((f) => f.endsWith(".tsx"))) {
+      const src = read(file);
+      for (const m of src.matchAll(/patientsApi\.list\(/g)) {
+        const line = src.slice(0, m.index).split(/\r?\n/).length;
+        hits.push({ file: rel(file), line, text: "searches patients by hand — use `usePatientSearch` or `PatientPicker`" });
+      }
+      if (!/\busePatientSearch\(/.test(src)) continue;
+      users++;
+      if (/Aucun patient/.test(src) && !/"answered"/.test(src)) {
+        hits.push({ file: rel(file), text: "prints « Aucun patient » without checking the answer is for the term on screen" });
+      }
+    }
+    if (users === 0) hits.push({ file: OWNER, text: "no screen uses `usePatientSearch` — this check is blind, fix it" });
+    return hits;
+  },
+);
+
+check(
+  "seance-paid-has-one-owner",
+  "N65",
+  "What a séance took is summed in `lib/dental-records/seance-paid.ts` and nowhere else",
+  "`saisie-libre`: « payé » on a séance is the note's figure (or `amountPaid`) PLUS what it collected on a treatment " +
+    "(`collectedOnTreatment`). The « Historique » band, the Fiches tab and the sheet all show it, and a second hand-" +
+    "written sum is how one of them forgets the treatment half and reads 0 on a séance paid on a devis. Derived: " +
+    "any `+` arithmetic beside `collectedOnTreatment` outside the owner fails; the owner must still do the sum.",
+  () => {
+    const OWNER = "lib/dental-records/seance-paid.ts";
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "missing — the one summing rule is gone; retarget this check" }];
+    const sum = /\+[^+=\n]*\bcollectedOnTreatment\b|\bcollectedOnTreatment\b[^;\n]*?\s\+\s/;
+    if (scanLines([owner], sum).length === 0) {
+      return [{ file: OWNER, text: "no longer sums `collectedOnTreatment` — this check is blind, fix it" }];
+    }
+    return scanLines(tsx().filter((f) => rel(f) !== OWNER), sum);
+  },
+);
+
+check(
+  "record-title-has-one-owner",
+  "N66",
+  "A séance is titled through `recordTitle()`, never by reading `procedureType` alone",
+  "`saisie-libre`: a saisie libre is a record with no act, so the server's `procedureType` on it is the placeholder " +
+    "« Soins dentaires ». Three screens read that field as the séance's name and called a saisie libre « Soins " +
+    "dentaires » (the notes strip, the patient summary, « Facturer »). Derived: any `.procedureType` read on a line " +
+    "that does not decide on the record's kind fails; `lib/dental-records/libre.ts` is the one place that does.",
+  () => {
+    const OWNER = "lib/dental-records/libre.ts";
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "missing — the one titling rule is gone; retarget this check" }];
+    const read = /\.procedureType\b/;
+    const decides = (line) => /libre/i.test(line);
+    if (scanLines([owner], read, decides).length === 0) {
+      return [{ file: OWNER, text: "no longer reads `procedureType` beside the kind — this check is blind, fix it" }];
+    }
+    return scanLines(tsx().filter((f) => rel(f) !== OWNER), read, (line) => !decides(line));
   },
 );
 

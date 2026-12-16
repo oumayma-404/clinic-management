@@ -1765,6 +1765,9 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<bool>("IsAdultTeeth")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Notes")
                         .IsRequired()
                         .HasColumnType("text");
@@ -5272,6 +5275,9 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<DateTime?>("ExplicitEndsOn")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("IncludesReminders")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsCancelled")
                         .HasColumnType("boolean");
 
@@ -5298,6 +5304,9 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<string>("Reference")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("RemindersStartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<uint>("Version")
                         .IsConcurrencyToken()
