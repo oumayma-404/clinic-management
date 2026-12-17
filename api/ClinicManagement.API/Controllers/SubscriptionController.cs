@@ -86,11 +86,11 @@ public class SubscriptionController : ApiControllerBase
 
     /// <summary>
     /// « Parrainage » (<c>clinic-referral</c>): this cabinet's code, the colleagues it invited and the remises they
-    /// earned. Admin only — the remise is about what the cabinet pays its software vendor, and the code is the
-    /// practitioner's to share.
+    /// earned. Admin or gestionnaire (« Abonnement » is his screen too) — the remise is about what the cabinet pays
+    /// its software vendor, and the code is the practitioner's to share.
     /// </summary>
     [HttpGet("referrals")]
-    [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
+    [Authorize(Policy = AuthorizationPolicies.AdminOrManager)]
     [AllowsWithoutSubscription("clinic-referral — an owner deciding whether to renew reads the remises waiting for it.")]
     public async Task<ActionResult<ReferralSummaryDto>> GetReferrals(CancellationToken cancellationToken = default)
     {
@@ -108,7 +108,7 @@ public class SubscriptionController : ApiControllerBase
     /// « Vous avez un code de parrainage ? » — the code a cabinet forgot at sign-up, typed before its first payment.
     /// </summary>
     [HttpPost("referral")]
-    [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
+    [Authorize(Policy = AuthorizationPolicies.AdminOrManager)]
     [AllowsWithoutSubscription(
         "clinic-referral — saying who invited the cabinet records no clinical work, and a trial that has just lapsed "
         + "is exactly the one about to make its first payment.")]

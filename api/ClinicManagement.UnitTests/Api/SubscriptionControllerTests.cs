@@ -93,13 +93,13 @@ public class SubscriptionControllerTests
         Assert.Null(MethodPolicy(nameof(SubscriptionController.GetSubscription)));
     }
 
-    // clinic-referral: the parrainage card and « enter a code later » are the owner's — the remise is about what the
-    // cabinet pays its vendor, and the code is the practitioner's to share.
+    // clinic-referral: the parrainage card and « enter a code later » are for whoever runs the cabinet (admin or
+    // gestionnaire, like the history) — the remise is about what the cabinet pays its vendor, never reception's.
     [Fact]
-    public void The_Parrainage_Actions_Are_Admin_Only()
+    public void The_Parrainage_Actions_Are_For_Whoever_Runs_The_Cabinet()
     {
-        Assert.Equal(AuthorizationPolicies.AdminOnly, MethodPolicy(nameof(SubscriptionController.GetReferrals)));
-        Assert.Equal(AuthorizationPolicies.AdminOnly, MethodPolicy(nameof(SubscriptionController.ApplyReferralCode)));
+        Assert.Equal(AuthorizationPolicies.AdminOrManager, MethodPolicy(nameof(SubscriptionController.GetReferrals)));
+        Assert.Equal(AuthorizationPolicies.AdminOrManager, MethodPolicy(nameof(SubscriptionController.ApplyReferralCode)));
     }
 
     // A new action here must decide its own policy. Without this, an action added later inherits `AnyClinicRole` —

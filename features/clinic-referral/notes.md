@@ -14,7 +14,7 @@ option A, 2026-11-19); this is what the code does.
 | Limit | the code works for any number of friends; only the first 5 who pay (by payment date) earn a remise |
 | Stacking | every available remise applies to the **same** next payment (3 → −60 %), capped at 100 % |
 | Spent by | the vendor, in the console payment sheet, ticked by default |
-| Seen by | cabinet **admin** only (« Abonnement » card); the vendor (console cabinet page) |
+| Seen by | cabinet **admin** and **gestionnaire** (« Abonnement » card — merged after `gestionnaire-role` gave him that screen); the vendor (console cabinet page) |
 
 ## Nothing about the reward is stored — it is a fold
 
