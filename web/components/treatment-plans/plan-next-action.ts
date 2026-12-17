@@ -876,6 +876,28 @@ export function isPlanStopped(status: TreatmentPlanDto["status"]): boolean {
   return status === "Stopped"
 }
 
+/**
+ * How much a séance may still put on this treatment — 0 when it can take nothing.
+ *
+ * <p>The browser's half of `CollectOnTreatmentCommand`'s room: an un-numbered treatment (a followed `Draft`) can
+ * take its whole total, because collecting **mints** its devis number; a numbered one takes what it still owes.
+ * `TreatmentPlan.EnsurePayable` admits `Accepted` · `InProgress` · `Completed` · `Stopped`, plus the `Draft` the
+ * collection numbers; a cancelled or written-off devis takes nothing. The server re-checks every figure — this
+ * only decides what « Pour » offers.</p>
+ */
+export function treatmentCollectRoom(
+  plan: Pick<TreatmentPlanDto, "status" | "number" | "totalPlanned" | "outstanding">,
+): number {
+  const payable =
+    plan.status === "Accepted" ||
+    plan.status === "InProgress" ||
+    plan.status === "Completed" ||
+    plan.status === "Stopped" ||
+    (plan.status === "Draft" && plan.number == null)
+  if (!payable) return 0
+  return Math.max(0, plan.number == null ? plan.totalPlanned : plan.outstanding)
+}
+
 /** Has this devis' unpaid balance been abandoned (S4)? A different fact from « arrêté » and from « annulé ». */
 export function isPlanWrittenOff(status: TreatmentPlanDto["status"]): boolean {
   return status === "WrittenOff"

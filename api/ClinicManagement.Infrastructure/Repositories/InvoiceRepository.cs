@@ -79,14 +79,11 @@ public class InvoiceRepository : IInvoiceRepository
         var pattern = SearchTerm.ToLikePattern(searchTerm);
         if (pattern is not null)
         {
+            // The patient half is the patients page's own rule (name either order, any phone, N°).
+            var patientIds = PatientRepository.MatchingIds(_context.Patients, searchTerm);
             query = query.Where(i =>
                 EF.Functions.ILike(SqlSearch.Unaccent(i.Number)!, pattern, SqlSearch.EscapeString)
-                // BOTH name orders: the app renders « Nom Prénom » — see `PatientRepository.ApplySearch`.
-                || _context.Patients.Any(p => p.Id == i.PatientId
-                    && (EF.Functions.ILike(
-                            SqlSearch.Unaccent(p.FirstName + " " + p.LastName)!, pattern, SqlSearch.EscapeString)
-                        || EF.Functions.ILike(
-                            SqlSearch.Unaccent(p.LastName + " " + p.FirstName)!, pattern, SqlSearch.EscapeString))));
+                || patientIds.Contains(i.PatientId));
         }
 
         return await query

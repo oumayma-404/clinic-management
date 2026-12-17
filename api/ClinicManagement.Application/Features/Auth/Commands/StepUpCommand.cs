@@ -1,7 +1,6 @@
 using ClinicManagement.Application.Common;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
-using ClinicManagement.Application.Features.Clinics;
 using ClinicManagement.Domain.Repositories;
 using MediatR;
 
@@ -14,9 +13,9 @@ public record StepUpDto(string ConfirmationToken);
 /// Re-authenticates the signed-in user for one sensitive action
 /// (<c>hosted-security-hardening</c> FR-1.8; applied to the archive export by FR-4.3).
 ///
-/// <para>⚠️ <b>It accepts the password OR a current TOTP code</b> (OQ-2), and the alternative is what keeps AC-7
-/// true: a user who signs into the shell by biometrics may genuinely not remember their password, and demanding
-/// it would make the guarded action unreachable for them. Either proves presence, which is what a step-up is
+/// <para>⚠️ <b>It accepts the password OR a current TOTP code</b> (OQ-2), for <b>every</b> action: « Afficher
+/// l'argent » and the PC de secours actions used to demand the code alone, which made them unreachable once the code
+/// became optional (<c>sign-in-without-authenticator</c>). Either proves presence, which is what a step-up is
 /// for.</para>
 ///
 /// <para>⚠️ <b>It spends its OWN failure counter and never the login lockout.</b> Three wrong attempts refuse
@@ -41,19 +40,6 @@ public class StepUpCommandHandler : IRequestHandler<StepUpCommand, Result<StepUp
 
     private const string WrongProof =
         "Mot de passe ou code de vérification incorrect.";
-
-    private const string WrongCode = "Code de vérification incorrect.";
-
-    /// <summary>Actions a password cannot confirm: they exist to prove the authenticator is in hand.</summary>
-    private static readonly HashSet<string> CodeOnlyActions = new(StringComparer.Ordinal)
-    {
-        ClinicMoneyMask.ShowStepUpAction,
-        Relay.RelayStepUpActions.Pairing,
-        Relay.RelayStepUpActions.Lost,
-        Relay.RelayStepUpActions.Reclaim,
-        Relay.RelayStepUpActions.Retire,
-        Relay.RelayStepUpActions.Erase,
-    };
 
     private readonly IClinicContext _clinicContext;
     private readonly IUserRepository _userRepository;
@@ -102,16 +88,10 @@ public class StepUpCommandHandler : IRequestHandler<StepUpCommand, Result<StepUp
                 return Result<StepUpDto>.Failure(ErrorMessages.Generic);
             }
 
-            var codeOnly = CodeOnlyActions.Contains(request.Action.Trim());
-            if (codeOnly && !user.IsTotpEnrolled)
-            {
-                return Result<StepUpDto>.Failure(ClinicMoneyMask.NotEnrolled, ClinicAuthRefusals.TotpNotEnrolled);
-            }
-
             // Either proof will do. Checked in this order because a password is the one every account has.
             var proved = false;
 
-            if (!codeOnly && !string.IsNullOrWhiteSpace(request.Password) && user.IsLocalAccount())
+            if (!string.IsNullOrWhiteSpace(request.Password) && user.IsLocalAccount())
             {
                 proved = _localAuthService.VerifyPassword(user.PasswordHash!, request.Password)
                          != PasswordVerificationOutcome.Failed;
@@ -136,7 +116,7 @@ public class StepUpCommandHandler : IRequestHandler<StepUpCommand, Result<StepUp
                 var exhausted = _confirmations.RecordFailureAndCheckExhausted(user.Id);
                 // Note what does NOT happen here: no RecordFailedLogin, no attempt tracker, no TokenVersion.
                 // The session is deliberately untouched.
-                return Result<StepUpDto>.Failure(exhausted ? TooManyAttempts : codeOnly ? WrongCode : WrongProof);
+                return Result<StepUpDto>.Failure(exhausted ? TooManyAttempts : WrongProof);
             }
 
             _confirmations.ClearFailures(user.Id);

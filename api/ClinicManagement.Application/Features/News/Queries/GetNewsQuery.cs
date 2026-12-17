@@ -42,7 +42,7 @@ public class GetNewsQueryHandler : IRequestHandler<GetNewsQuery, Result<NewsFeed
 
             var marker = await _newsRepository.GetReadMarkerAsync(user.Id, cancellationToken);
             var readUpTo = NewsReading.ReadUpTo(marker, user);
-            var rows = await _newsRepository.ListVisibleInAppAsync(cancellationToken);
+            var rows = await _newsRepository.ListVisibleInAppAsync(user.ClinicId, cancellationToken);
 
             var entries = rows.Select(row => NewsReading.ToEntry(row, readUpTo)).ToList();
             return Result<NewsFeedDto>.Success(new NewsFeedDto(entries.Count(e => e.IsUnread), entries));

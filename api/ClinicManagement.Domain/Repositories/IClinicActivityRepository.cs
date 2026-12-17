@@ -80,6 +80,10 @@ public interface IClinicActivityRepository
     /// </summary>
     Task<IReadOnlyList<PlatformNewsAudienceClinic>> GetNewsAudienceAsync(
         DateTime clinicToday, CancellationToken cancellationToken = default);
+
+    /// <summary>One cabinet and its admin addresses, whatever its subscription; null when the cabinet is unknown.</summary>
+    Task<PlatformNewsAudienceClinic?> GetNewsAudienceForClinicAsync(
+        Guid clinicId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>One cabinet a news e-mail may reach, and the admin addresses it would reach there.</summary>
@@ -232,6 +236,12 @@ public enum PlatformPortfolioSort
 /// envoyé » is a claim about the practice. It is a separate flag rather than a null in the two figures below so no screen
 /// can get the distinction wrong by forgetting one of them.
 /// </param>
+/// <param name="MessagingAllowance">
+/// What the cabinet can spend <b>this month</b>: the month's forfait plus what last month left over (unused messages
+/// roll over — <c>ClinicMessagingMonth.AvailableMessages</c>). Every « reste » and « épuisé » is measured against it.
+/// </param>
+/// <param name="MessagingCarriedIn">The part of <paramref name="MessagingAllowance"/> carried in from last month.</param>
+/// <param name="RemindersIncluded">Whether the vendor switched the reminders option on (<c>ClinicSubscription</c>).</param>
 /// <param name="ClinicPhone">The cabinet's own number — the one the sign-up form asks for.</param>
 public record PlatformClinicRow(
     Guid ClinicId,
@@ -257,7 +267,9 @@ public record PlatformClinicRow(
     int MessagingConsumed = 0,
     string? ClinicPhone = null,
     long HostedBytes = 0,
-    long? StorageQuotaBytes = null);
+    long? StorageQuotaBytes = null,
+    int MessagingCarriedIn = 0,
+    bool RemindersIncluded = false);
 
 /// <summary>
 /// Portfolio-wide counts for the summary strip (AC-2.7).

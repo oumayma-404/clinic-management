@@ -32,6 +32,9 @@ public class ClinicMessagingMonthConfiguration : IEntityTypeConfiguration<Clinic
         builder.Property(m => m.ConsumedMessages)
             .IsRequired();
 
+        // Nullable on purpose: null is « written before roll-over existed », which carries nothing (MessagingCarryOver).
+        builder.Property(m => m.CarriedInMessages);
+
         builder.Property(m => m.CreatedAt)
             .IsRequired();
 

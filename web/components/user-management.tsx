@@ -19,6 +19,16 @@ import { useUserStatus } from "@/lib/hooks/use-user-status"
 // The seven English storage keys + their French labels — the same list the setup and join wizards offer, so a
 // practitioner created here is filed under a value every other screen already renders.
 import { DOCTOR_SPECIALTIES, specialtyLabel } from "@/lib/specialties"
+import { useDoctors } from "@/lib/hooks/use-doctors"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  PractitionerChoice,
+  defaultPractitionerChoice,
+  linkablePractitioners,
+  practitionerChoiceReady,
+  practitionerPayload,
+} from "@/components/users/practitioner-choice"
+import { LinkPractitionerDialog } from "@/components/users/link-practitioner-dialog"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,7 +48,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Users, KeyRound, UserX, UserCheck, UserPlus, RefreshCw, Copy, Check, MoreHorizontal, Send, ShieldOff, CalendarOff } from "lucide-react"
+import { Users, KeyRound, UserX, UserCheck, UserPlus, RefreshCw, Copy, Check, MoreHorizontal, Send, ShieldOff, CalendarOff, Stethoscope } from "lucide-react"
 import { StepUpDialog } from "@/components/security/step-up-dialog"
 import { securityApi } from "@/lib/api/security"
 import { ZONES, zoneChipClass } from "@/lib/zones"
@@ -105,6 +115,11 @@ export function UserManagement() {
    * question a third deployment kind could answer differently — and if one ever does, it has one place to change.
    */
   const canResetPasswords = true
+  // A gestionnaire manages every account but an admin's, and never hands out the admin role — the server refuses
+  // both (`StaffAccountAuthority`); this only stops offering what would be refused.
+  const viewerIsManager = currentUser?.role === "manager"
+  const grantableRoles = viewerIsManager ? USER_ROLES.filter((r) => r !== "admin") : USER_ROLES
+  const mayManage = (u: ClinicUserDto) => !viewerIsManager || u.role?.toLowerCase() !== "admin"
   /**
    * US-3: same underlying question as `canResetPasswords` — does this product own its accounts — asked
    * separately because the two are genuinely independent of the *third* one below. `POST /api/users` stays open
@@ -171,7 +186,19 @@ export function UserManagement() {
   const [createFirstName, setCreateFirstName] = useState("")
   const [createLastName, setCreateLastName] = useState("")
   const [createSpecialty, setCreateSpecialty] = useState<string>(DOCTOR_SPECIALTIES[0])
+  /** An « Administrateur » who is also a dentist gets a practitioner record too (cabinet-de-groupe US-3). */
+  const [createAdminIsDentist, setCreateAdminIsDentist] = useState(false)
+  /** Link a roster record or create one; null = not chosen yet, so the e-mail match decides. */
+  const [createPractitionerChoice, setCreatePractitionerChoice] = useState<string | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
+  // The roster's practitioners with no account yet — the ones an invitation may link instead of duplicating.
+  const { allDoctors } = useDoctors()
+  const linkable = linkablePractitioners(allDoctors)
+  const createIsPractitioner = createRole === "doctor" || (createRole === "admin" && createAdminIsDentist)
+  const createChoice = createPractitionerChoice ?? defaultPractitionerChoice(linkable, createEmail)
+  const createFields = { firstName: createFirstName, lastName: createLastName, specialty: createSpecialty }
+  /** « Lier à un praticien » — the account it is open for. */
+  const [linkFor, setLinkFor] = useState<ClinicUserDto | null>(null)
   const [creating, setCreating] = useState(false)
 
   /*
@@ -243,7 +270,7 @@ export function UserManagement() {
 
   // « Réinitialiser le second facteur » — the way back for a colleague whose phone and recovery codes are gone.
   const [totpResetFor, setTotpResetFor] = useState<ClinicUserDto | null>(null)
-  // Which proof the step-up offers first; unknown offers the code, as `clinic-archive-card.tsx` does.
+  // Which proof the step-up offers first; unknown offers the password, as `clinic-archive-card.tsx` does.
   const [ownHasTotp, setOwnHasTotp] = useState<boolean | null>(null)
 
   useEffect(() => {
@@ -340,17 +367,9 @@ export function UserManagement() {
         email: createEmail.trim(),
         fullName: createFullName.trim(),
         role: createRole,
-        // Only for the practitioner role — the server ignores it otherwise, and sending a half-filled object for a
-        // secretary would be a doctor record nobody asked for.
-        ...(createRole === "doctor"
-          ? {
-              doctorInfo: {
-                firstName: createFirstName.trim(),
-                lastName: createLastName.trim(),
-                specialty: createSpecialty,
-              },
-            }
-          : {}),
+        // Only for a practitioner — a « médecin », or an admin who said so. Sending it for a secretary would be a
+        // doctor record nobody asked for. An existing roster record is LINKED rather than created a second time.
+        ...(createIsPractitioner ? practitionerPayload(createChoice, createFields) : {}),
       })
       setCreateOpen(false)
       setCreateEmail("")
@@ -359,6 +378,8 @@ export function UserManagement() {
       setCreateFirstName("")
       setCreateLastName("")
       setCreateSpecialty(DOCTOR_SPECIALTIES[0])
+      setCreateAdminIsDentist(false)
+      setCreatePractitionerChoice(null)
       // The response says which door was used, not the mode probe: online without a public address the server
       // still hands back a temporary password, because a link to nowhere is worse.
       if (created.temporaryPassword) {
@@ -418,6 +439,7 @@ export function UserManagement() {
    * two trees two lists to keep in step.
    */
   const rowMenu = (u: ClinicUserDto) => {
+    if (!mayManage(u)) return null
     // The server forbids self-deactivation (an unrecoverable lockout), and « Sécurité » is where you replace your own factor.
     const isSelf = !!u.email && u.email === currentUser?.email
     return (
@@ -434,6 +456,13 @@ export function UserManagement() {
                 <CalendarOff className="size-4" aria-hidden="true" />
                 {staffFileLabel(u)}
               </Link>
+            </DropdownMenuItem>
+          )}
+          {(u.role === "admin" || u.role === "doctor") && !u.doctorId && u.isActive && (
+            // An admin or doctor account with no practitioner record prints no cachet and is credited nothing.
+            <DropdownMenuItem onSelect={() => setLinkFor(u)}>
+              <Stethoscope className="size-4" aria-hidden="true" />
+              Lier à un praticien
             </DropdownMenuItem>
           )}
           {canResendInvitation(u) ? (
@@ -686,6 +715,7 @@ export function UserManagement() {
                   getKey={(u) => u.id}
                   title={(u) => u.fullName || u.email || "Compte sans nom"}
                   subtitle={(u) => (u.fullName ? u.email : null)}
+                  underTitle={(u) => <PractitionerLine user={u} />}
                   muted={(u) => !u.isActive}
                   status={(u) => (
                     <>
@@ -717,21 +747,23 @@ export function UserManagement() {
                   fields={(u) => [
                     {
                       label: "Rôle",
-                      value: knownRole(u.role) ? (
+                      value: knownRole(u.role) && mayManage(u) ? (
                         <Select
                           value={knownRole(u.role)!}
                           onValueChange={(value) => setPending({ type: "role", user: u, role: value as UserRole })}
                           disabled={working}
                         >
-                          {/* Card side: a card field is label-left / value-right, so a fixed 150px control
-                              plus the « Rôle » label plus the gap overruns a 288px card. Full width here;
-                              the desktop table below keeps its 150px column. Also 44px, not 32 — this is a
-                              real control a secretary changes, not a read-out. */}
-                          <SelectTrigger className="min-h-11 w-full text-sm" aria-label="Rôle">
-                            <SelectValue />
+                          {/* Full width and 44px; the label WRAPS — « Assistant(e) / Secrétaire » is wider than a 320px card. */}
+                          <SelectTrigger
+                            className="min-h-11 w-full text-start text-sm data-[size=default]:h-auto"
+                            aria-label="Rôle"
+                          >
+                            <SelectValue>
+                              <span className="block whitespace-normal">{USER_ROLE_LABELS_FR[knownRole(u.role)!]}</span>
+                            </SelectValue>
                           </SelectTrigger>
                           <SelectContent>
-                            {USER_ROLES.map((role) => (
+                            {grantableRoles.map((role) => (
                               <SelectItem key={role} value={role} className="text-sm">
                                 {USER_ROLE_LABELS_FR[role]}
                               </SelectItem>
@@ -784,6 +816,7 @@ export function UserManagement() {
                             ) : (
                               user.fullName || "-"
                             )}
+                            <PractitionerLine user={user} />
                           </TableCell>
                           <TableCell className="text-muted-foreground">{user.email || "-"}</TableCell>
                           <TableCell>
@@ -791,7 +824,7 @@ export function UserManagement() {
                                 wrong one had to be deactivated and re-registered. A legacy value outside the
                                 closed set keeps the read-only badge: pre-selecting a role we did not store
                                 would misreport what the account actually holds. */}
-                            {knownRole(user.role) ? (
+                            {knownRole(user.role) && mayManage(user) ? (
                               <Select
                                 value={knownRole(user.role)!}
                                 onValueChange={(value) =>
@@ -799,11 +832,12 @@ export function UserManagement() {
                                 }
                                 disabled={working}
                               >
-                                <SelectTrigger className="h-8 w-[150px] text-sm" aria-label="Rôle">
+                                {/* 14rem holds « Assistant(e) / Secrétaire » whole; the trigger truncates its value. */}
+                                <SelectTrigger className="h-8 w-[14rem] text-sm" aria-label="Rôle">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  {USER_ROLES.map((role) => (
+                                  {grantableRoles.map((role) => (
                                     <SelectItem key={role} value={role} className="text-sm">
                                       {USER_ROLE_LABELS_FR[role]}
                                     </SelectItem>
@@ -936,6 +970,13 @@ export function UserManagement() {
         </AlertDialogContent>
       </AlertDialog>
 
+      <LinkPractitionerDialog
+        user={linkFor}
+        linkable={linkable}
+        onClose={() => setLinkFor(null)}
+        onLinked={() => void loadData()}
+      />
+
       {/* The step-up IS the confirmation: its sentence names who loses what, so a second dialog would only repeat it. */}
       <StepUpDialog
         open={totpResetFor !== null}
@@ -949,7 +990,7 @@ export function UserManagement() {
             ? `Le second facteur de ${totpResetFor.email || totpResetFor.fullName} et ses codes de récupération seront supprimés, et ses sessions fermées.`
             : ""
         }
-        hasTotp={ownHasTotp ?? true}
+        hasTotp={ownHasTotp === true}
         onConfirmed={(confirmationToken) => {
           const target = totpResetFor
           setTotpResetFor(null)
@@ -1009,7 +1050,7 @@ export function UserManagement() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {USER_ROLES.map((role) => (
+                  {grantableRoles.map((role) => (
                     <SelectItem key={role} value={role}>
                       {USER_ROLE_LABELS_FR[role]}
                     </SelectItem>
@@ -1028,54 +1069,34 @@ export function UserManagement() {
               « Mon profil » had nothing to edit, the money they collected was unattributed, and their ordonnances
               and certificats printed with **no** cachet and no n° d'ordre CNOMDT.
             */}
-            {createRole === "doctor" && (
-              <div className="space-y-4 rounded-lg border bg-muted/40 p-3">
-                <p className="text-xs text-muted-foreground">
-                  Ces informations créent la fiche praticien : elles apparaissent sur les ordonnances et les
-                  certificats.
-                </p>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="create-user-firstname">Prénom du praticien</Label>
-                    <Input
-                      id="create-user-firstname"
-                      value={createFirstName}
-                      onChange={(e) => setCreateFirstName(e.target.value)}
-                      autoComplete="off"
-                      disabled={creating}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="create-user-lastname">Nom du praticien</Label>
-                    <Input
-                      id="create-user-lastname"
-                      value={createLastName}
-                      onChange={(e) => setCreateLastName(e.target.value)}
-                      autoComplete="off"
-                      disabled={creating}
-                    />
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="create-user-specialty">Spécialité</Label>
-                  <Select
-                    value={createSpecialty}
-                    onValueChange={setCreateSpecialty}
-                    disabled={creating}
-                  >
-                    <SelectTrigger id="create-user-specialty" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {DOCTOR_SPECIALTIES.map((specialty) => (
-                        <SelectItem key={specialty} value={specialty}>
-                          {specialtyLabel(specialty)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+            {createRole === "admin" && (
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="create-user-admin-dentist"
+                  checked={createAdminIsDentist}
+                  onCheckedChange={(checked) => setCreateAdminIsDentist(checked === true)}
+                  disabled={creating}
+                  className="mt-0.5"
+                />
+                <Label htmlFor="create-user-admin-dentist" className="font-normal">
+                  C&apos;est aussi un praticien (dentiste)
+                </Label>
               </div>
+            )}
+            {createIsPractitioner && (
+              <PractitionerChoice
+                idPrefix="create-user"
+                linkable={linkable}
+                choice={createChoice}
+                onChoiceChange={setCreatePractitionerChoice}
+                fields={createFields}
+                onFieldsChange={(f) => {
+                  setCreateFirstName(f.firstName)
+                  setCreateLastName(f.lastName)
+                  setCreateSpecialty(f.specialty)
+                }}
+                disabled={creating}
+              />
             )}
           </div>
           {/* `coarse:h-11` — the default Button is `h-9` (36 px), under the § 2 floor on a finger. */}
@@ -1098,8 +1119,7 @@ export function UserManagement() {
                 creating ||
                 !createEmail.trim() ||
                 !createFullName.trim() ||
-                (createRole === "doctor" &&
-                  (!createFirstName.trim() || !createLastName.trim() || !createSpecialty))
+                (createIsPractitioner && !practitionerChoiceReady(createChoice, createFields))
               }
             >
               {invitesByLink
@@ -1212,4 +1232,18 @@ function useTrackedIds(enabled: boolean): ReadonlySet<string> {
   }, [load])
   useClinicRealtime(RealtimeResource.Team, () => void load())
   return ids
+}
+
+/**
+ * Who this account is on the roster (cabinet-de-groupe US-3): the practitioner's name, or — on an admin or doctor
+ * account — that it has no practitioner record, which is what « Lier à un praticien » in the row menu repairs.
+ */
+function PractitionerLine({ user }: { user: ClinicUserDto }) {
+  if (user.practitionerName) {
+    return <span className="block text-xs font-normal text-muted-foreground">Praticien : {user.practitionerName}</span>
+  }
+  if (user.role === "admin" || user.role === "doctor") {
+    return <span className="block text-xs font-normal text-muted-foreground">Sans fiche praticien</span>
+  }
+  return null
 }

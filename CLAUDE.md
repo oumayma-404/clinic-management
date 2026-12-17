@@ -22,7 +22,7 @@ from **no screen** — see [`features/cnam-ui-withdrawal/notes.md`](features/cna
 | Backend API | .NET 8, Clean Architecture, ASP.NET Core, MediatR (CQRS), Hangfire | `api/` |
 | Database | PostgreSQL 16 (EF Core) | docker-compose `postgres` |
 | Object storage | MinIO (S3-compatible) | docker-compose `minio` |
-| Auth | **Self-issued** email+password accounts, HS256 JWTs signed with a per-install key — on the offline LAN install **and** the hosted multi-tenant backend alike. Clinic membership resolved server-side. ⚠️ Auth0 (`Auth:Mode=Cloud`) is **retired** along with the `CloudBrowser` deployment kind; `Auth:Mode` has one value and every deployment difference is a named capability on `Deployment:Profile`. | both |
+| Auth | **Self-issued** email+password accounts, HS256 JWTs signed with a per-install key — on the offline LAN install **and** the hosted multi-tenant backend alike. Clinic membership resolved server-side. **The clinic second factor (TOTP) is optional, off by default** since 2026-11-28 — anyone turns it on in « Sécurité », those enrolled keep being asked ([`sign-in-without-authenticator`](features/sign-in-without-authenticator/notes.md)); the vendor console's TOTP stays mandatory. ⚠️ Auth0 (`Auth:Mode=Cloud`) is **retired** along with the `CloudBrowser` deployment kind; `Auth:Mode` has one value and every deployment difference is a named capability on `Deployment:Profile`. | both |
 | External | Google Calendar (two-way sync), SMS/WhatsApp reminders, Meta WhatsApp onboarding | `api/...Infrastructure/Services` |
 
 ⚠️ **There is no AI subsystem.** No code in this product reaches an inference endpoint: the chat, the patient
@@ -37,8 +37,8 @@ product's own accounts). They are a `DeploymentProfile` of ~18 **named capabilit
 ⚠️ There was a third, `CloudBrowser` (one hosted backend, Auth0), and it is **retired** — the profile, the
 `@auth0/nextjs-auth0` dependency, both session providers, the management-API client and its no-op twin are all
 gone. `Auth:Mode` no longer selects anything, and an absent `Deployment:Profile` with a non-`Local` auth mode
-now **throws** rather than guessing between two profiles that disagree about accounts, storage, subscriptions
-and the second factor. What deliberately stayed is the `User.Auth0Sub` **column name** — it is the token
+now **throws** rather than guessing between two profiles that disagree about accounts, storage and
+subscriptions. What deliberately stayed is the `User.Auth0Sub` **column name** — it is the token
 subject, written and read on every authenticated request, so the name is a legacy of where it came from and
 not a live dependency.
 
@@ -118,8 +118,12 @@ clinic-management/
 │                                                       → `deploy/updates/APEXA-<v>.apk`, which phones 1.5.0+ fetch
 │                                                       through « Mettre à jour » (features/android-in-app-update)
 │                                   deploy-hosted.yml = `workflow_dispatch` deploy to a VPS: build the three heavy
-│                                                       images → GHCR → ssh `pull` + `up -d --no-build` → /health →
-│                                                       verify-schema. Builds THROUGH compose, so `web`'s build args
+│                                                       images → GHCR → ssh `pull` → infra images rebuilt only if
+│                                                       their source changed → api/web/console swapped behind a
+│                                                       stand-in (NO gap; stop-first only for a breaking migration)
+│                                                       → `up -d --no-build` → /health →
+│                                                       verify-schema → prune unused images + week-old build cache
+│                                                       (never volumes). Builds THROUGH compose, so `web`'s build args
 │                                                       have one home. See deploy/README.md § Déploiement depuis GitHub
 ├── docker-compose.yml            postgres (5432) + minio (9000 API / 9001 console) — LOCAL DEV only
 └── *.md (root setup docs, see below)
@@ -219,7 +223,15 @@ how it was built, `notes.md` is what shipped.
   devis · un seul constructeur d'avenant pour le formulaire et l'édition en ligne
 - [`time-24h-clock`](features/time-24h-clock/notes.md) — L'heure se saisit et se lit sur 24 heures, partout — et `lang="fr"` n'y était pour rien
 - [`patient-form-density`](features/patient-form-density/notes.md) — La fiche patient tient sur onze lignes, et la denture en a trois
+- [`salle-attente`](features/salle-attente/notes.md) — « Arrivé », « Patient suivant » et la sonnerie à l'accueil :
+  l'état vit sur le RDV (3 heures + `IsWalkIn`), la colonne est dérivée, tout s'annule, l'encaissement libère le fauteuil
 - [`visit-closure-worklist`](features/visit-closure-worklist/notes.md) — A séance is not finished until three things are answered, and the app now asks
+- [`saisie-libre`](features/saisie-libre/notes.md) — « Saisie libre » : une fiche sans acte (date · note · encaissé),
+  liée à un RDV ou non, qui clôt la séance comme une fiche · « Historique » remplace « À compléter » · un libre
+  s'appelle par `recordTitle()`, jamais par `procedureType` (« Soins dentaires »)
+- [`seance-au-fauteuil`](features/seance-au-fauteuil/notes.md) — La fiche se remplit pendant la séance et
+  l'ordonnance s'imprime sur place · « Enregistrer » ne termine pas le RDV · « Payé » part vide, l'accueil encaisse
+  depuis « À encaisser » · une séance = une note · « Corriger la note » reporte les paiements de l'accueil
 - [`post-visit-late-and-postpone`](features/post-visit-late-and-postpone/notes.md) — « Séance terminée » asks Plus tard · Reporter · Absent · Venu · a retard never moves the RDV nor grows the slot, it only pushes when the séance counts as over (`Appointment.ExpectedEnd`) · « Absent » can become « Terminé » · « Reporter » lists the practitioner's free times, computed by the save's own rules (`FreeSlotFinder`)
 - [`unfinished-act-continuation`](features/unfinished-act-continuation/notes.md) — Un acte peut être noté « non terminé », et ce qui reste apparaît quelque part · « Suites à planifier » n'est PAS une quatrième question de la clôture
 - [`calendar-import-revert`](features/calendar-import-revert/notes.md) — An import was a run, a run can be undone — and then the import was retired · A séance leaves the list without claiming anything about it
@@ -241,6 +253,16 @@ how it was built, `notes.md` is what shipped.
 - [`patient-multiple-phone-numbers`](features/patient-multiple-phone-numbers/notes.md) — Un numéro
   enregistré rouvre sur le pays que son auteur a choisi (et la moitié coûteuse : le save ORDINAIRE suivant
   était refusé) · Un patient porte plusieurs numéros, le principal reste le principal
+- [`patient-original-creation-date`](features/patient-original-creation-date/notes.md) — Un patient venu d'un
+  ancien logiciel garde la date d'ouverture de son dossier (« Inscrit le »), et n'est pas un « nouveau patient » du
+  mois de l'import · une règle, deux portes · midi à Tunis, jamais minuit
+- [`old-software-history`](features/old-software-history/notes.md) — Ce que l'ancien logiciel apporte a une
+  place : profession, situation familiale, pays d'origine (≠ adresse) sur la fiche, et un onglet « Ancien logiciel »
+  en lecture seule — jamais une fiche de soins
+- [`legacy-import-missing-check`](features/legacy-import-missing-check/notes.md) — « Vérifier ce qui manque » :
+  le dossier de l'ancien logiciel contre le cabinet en quelques secondes (noms de fichiers + 2 lectures), puis
+  n'importer que le manquant · les décisions voyagent, jamais redevinées par le nom · « Séparer » deux personnes
+  fusionnées, l'historique compté copie par copie, le PDF déplacé en dernier
 - [`patient-file-uploads`](features/patient-file-uploads/notes.md) — What may be uploaded has one authority, and the browser is told rather than trusted
 - [`clinic-file-decoders`](features/clinic-file-decoders/notes.md) — A file you upload is a file you can look at: HEIC, TIFF and ZIP decode in the browser, and every hosted file finally carries a thumbnail
 - [`camera-photo-import`](features/camera-photo-import/notes.md) — Les photos de l'appareil sont rangées par l'agenda · l'application Windows garde l'original et le copie sur le disque d'archive · un quota par cabinet, visible et réglable dans la console
@@ -250,18 +272,26 @@ how it was built, `notes.md` is what shipped.
 
 **Reads, lists and catalogues**
 
+- [`patient-number`](features/patient-number/notes.md) — Each patient has a number, 1, 2, 3… per cabinet, given by a database trigger, never reused
 - [`list-pagination`](features/list-pagination/notes.md) — Every list read is a page, and search is a database question
 - [`dashboard-insights`](features/dashboard-insights/notes.md) — The dashboard is a composed read, not a KPI bag
 - [`stock-fournisseurs`](features/stock-fournisseurs/notes.md) — A fournisseur is a record with a number, not a name on a row
 
 **Getting back in**
 
+- [`sign-in-without-authenticator`](features/sign-in-without-authenticator/notes.md) — E-mail + password and you're in: 2FA optional and off by default, the sign-up link / invitation / reset each open the session (not a reset of an account holding 2FA), nobody already signed in was signed out
 - [`password-recovery-gaps`](features/password-recovery-gaps/notes.md) — A forgotten password has a way back its owner can take alone, and it never touches the second factor · The vendor's console can re-credential an account, and says so in the journal · `platform-account --reset-password`
 
 **Who may do what, and whose data it is**
 
+- [`cabinet-de-groupe`](features/cabinet-de-groupe/notes.md) — Every patient RDV names its dentist (filled in for a
+  one-dentist cabinet, refused without one in a group) · the visit prompt reaches the dentist and whoever booked · the
+  agenda shows whose RDV is whose and remembers each person's dentist filter · one practitioner record per dentist
+
 - [`adoption-qa-i-access-control-and-audit`](features/adoption-qa-i-access-control-and-audit/notes.md) — Who may do what, and who did it · The patient AI summary is gone, and the claim that used to be here was false on both halves (I4)
-- [`money-discreet-mode`](features/money-discreet-mode/notes.md) — « Mode discret » : un clic masque l'argent du cabinet sur tous les postes, seul un code d'authentificateur le réaffiche
+- [`gestionnaire-role`](features/gestionnaire-role/notes.md) — « Gestionnaire » : tout l'admin sauf le tableau de bord, Factures / Caisse / Chèques, le journal et le mode discret, et jamais un compte admin
+- [`secretary-wider-access`](features/secretary-wider-access/notes.md) — La secrétaire fait les devis, supprime dans le dossier patient, gère les patients et les catalogues (2026-11-28) · les corrections d'argent restent fermées
+- [`money-discreet-mode`](features/money-discreet-mode/notes.md) — « Mode discret » : un clic masque l'argent du cabinet sur tous les postes, le mot de passe (ou un code) de l'admin le réaffiche
 - [`multi-tenant-cloud`](features/multi-tenant-cloud/notes.md) — Three deployment topologies, one capability per question (US-1 / Part A) · The hosted runtime can be watched, and it cannot race itself (US-6 / Part F) · Every blob knows whose it is (US-5 / Part E)
 - [`windows-desktop-app`](features/windows-desktop-app/notes.md) — Local-disk file storage (Phase 2) · Connectivity awareness (Phase 3, Local mode) · LAN hosting & security gates (Phase 4, Local mode) · Packaging, installers & manual backup (Phase 5, Local mode)
 
@@ -280,6 +310,10 @@ how it was built, `notes.md` is what shipped.
 
 **Reaching people, and the devices they use**
 
+- [`sms-rappels-tunisie-sms`](features/sms-rappels-tunisie-sms/notes.md) — Rappels SMS par Tunisie SMS : le cabinet
+  active, le texte s'écrit à l'envoi, jamais plus de 157 caractères, mobiles tunisiens seulement, un SMS = un message
+  du forfait · Tunisie SMS répond 200 et dit « crédit insuffisant » dans le corps
+
 - [`adoption-qa-l-residual-blockers`](features/adoption-qa-l-residual-blockers/notes.md) — A reminder queue that cannot starve, and never announces the wrong day (L3) · Backup is automatic, verified, and restorable (L4) · A cheque has an identity, and it travels with the money (L8, slice A) · Data comes back in as CSV, and the dry run is the product (L5, import half) · Data leaves the product as CSV (L5, export half) · La caisse says *how* the money came in, and a cheque has somewhere to be chased (L8 slice B) · A reimbursement estimate now knows what is left (L10) · An arrêt de travail is printed on the caisse's own form (L11) · Money and clinical work know who earned them (L9)
 - [`mobile-native-shells`](features/mobile-native-shells/notes.md) — A backgrounded phone still knows, and a lock screen learns nothing (P6) · The clinic runs on a phone, and the phone is a shell not a second frontend (Part 4) · A phone that has been in a pocket is unlocked, not signed out (P7 step 2) · A stale app says so, once, instead of failing screen by screen (P3)
 - [`android-in-app-update`](features/android-in-app-update/notes.md) — The sideloaded APK updates itself from the cabinet's own server · the phone has its own floor and release, so a desktop release can never lock it out
@@ -294,6 +328,13 @@ touching the area.
   the differ emits `AddColumn<uint>("xmin")` for all 38 entities. Three migrations ship a deliberately **empty
   `Up()`**, kept for their model snapshot alone. Check any new migration for it — and for a scaffolded
   `DropColumn` placed *above* a backfill that reads the column it drops.
+- **A hosted deploy runs the OLD and the NEW API side by side for a few seconds, after the new one has migrated.**
+  `deploy/swap-service.sh` keeps a stand-in answering while each app container is recreated, so a migration whose
+  `Up()` drops, renames or alters a column breaks the old version for those seconds, and a backfill misses the
+  rows the old version writes meanwhile; `.github/scripts/breaking-migrations.sh` spots both and that one deploy falls back to stop-first (~30 s freeze).
+  Drop a column in the release *after* the code stops reading it. ⚠️ And never `docker compose build` the infra
+  images by hand on the server: an unchanged rebuild gets a new image ID and **restarts postgres** — which every
+  deploy did until 2026-11-30. [`features/zero-downtime-deploy/notes.md`](features/zero-downtime-deploy/notes.md)
 - **A handler catch-all must carry `when (ex is not ConflictException)`** or a 409 is flattened into a generic
   failure. Only catches that *return a `Result`* are filtered; a log-only post-commit catch must still swallow.
 - **`Version == 0` means "not supplied" and skips the concurrency check.** That is what keeps the jobs and the
@@ -735,6 +776,13 @@ touching the area.
   navigation id — which is precisely how the handler came to blame `_config.BaseUrl` for failures that never
   addressed it. The test is now positive and narrow (the clinic app's own document, remembered from
   `NavigationStarting`), never a list of failures to forgive. See `desktop/CLAUDE.md` → `ExternalNavigation.cs`.
+- **Saving a fiche does not end the visit, and « Payé » is never the total by default.** A visit becomes « Terminé »
+  on « Terminer la séance » or once its slot has ended (`FicheVisitCompletion.ShouldComplete`, retard included); the
+  minute job completes a fiche-bearing visit at its end. Completing on the first save told the agenda the patient had
+  left while they were in the chair. And « Payé » used to mirror the total, recording money nobody took — which the
+  desk then collected again. A reopened fiche reads « Payé » from its note (`CollectedOnNote`), never the reverse:
+  the desk's payments are not written back onto the fiche. See
+  [`features/seance-au-fauteuil/notes.md`](features/seance-au-fauteuil/notes.md).
 - **Never recover an outcome by matching French prose.** Branch on a `Result.Code` or an enum member's own
   name — a `Contains("déjà facturée")` once made rewording a sentence change behaviour.
 - **A raw `history.replaceState({}, …)` makes Next reload the page on the next Back.** Next keeps `__NA` in each

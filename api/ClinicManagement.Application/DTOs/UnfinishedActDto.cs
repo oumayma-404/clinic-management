@@ -32,6 +32,9 @@ public class UnfinishedActDto
 
     public Guid PatientId { get; set; }
 
+    /// <summary>The dentist the fiche attributes the séance to — what « Planifier » pre-picks (cabinet de groupe A5).</summary>
+    public Guid? DoctorId { get; set; }
+
     /// <summary>
     /// Resolved from the patient aggregate, and <c>null</c> when the patient could not be read. Null is « je ne
     /// sais pas » and the row renders a placeholder; an empty string would render as a nameless row nobody can

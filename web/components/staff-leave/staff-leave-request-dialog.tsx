@@ -37,6 +37,7 @@ import {
 } from "@/lib/staff-leave"
 import { cn } from "@/lib/utils"
 import { StaffDaysStepper } from "./staff-leave-bits"
+import { USER_ROLE_LABELS_FR } from "@/lib/api/users"
 
 /**
  * Whose congé: the signed-in secretary's own request, or one an admin records for her. An admin target without a
@@ -54,7 +55,7 @@ interface StaffLeaveRequestDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   target: StaffLeaveFormTarget
-  /** Admin without a preselected person: the secretaries offered by the « Secrétaire » picker. */
+  /** Admin without a preselected person: the secretaries offered by the role-named person picker. */
   people?: ReadonlyArray<StaffLeavePerson>
   onSaved?: () => void
 }
@@ -238,7 +239,7 @@ export function StaffLeaveRequestDialog({ open, onOpenChange, target, people = [
           <form id="staff-leave-form" noValidate onSubmit={handleSubmit} className="space-y-4">
             {picking && (
               <div className="space-y-2">
-                <Label htmlFor="staff-leave-person">Secrétaire</Label>
+                <Label htmlFor="staff-leave-person">{USER_ROLE_LABELS_FR.secretary}</Label>
                 {people.length > 0 ? (
                   <Select
                     value={pickedId}

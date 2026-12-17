@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Authorization;
 using MediatR;
 using ClinicManagement.Application.DTOs;
+using ClinicManagement.Application.Features.LabOrders;
 using ClinicManagement.Application.Features.LabOrders.Commands;
 using ClinicManagement.Application.Features.LabOrders.Queries;
 
@@ -46,7 +47,8 @@ public class LabOrdersController : ApiControllerBase
         [FromQuery] string? status = null,
         [FromQuery] string? search = null,
         [FromQuery] Guid? supplierId = null,
-        [FromQuery] string? sortBy = null)
+        [FromQuery] string? sortBy = null,
+        [FromQuery] string? fitting = null)
     {
         var result = await _mediator.Send(new GetLabWorkOrdersQuery
         {
@@ -55,6 +57,7 @@ public class LabOrdersController : ApiControllerBase
             SearchTerm = search,
             SupplierId = supplierId,
             SortBy = sortBy,
+            Fitting = fitting,
         });
 
         if (result.IsFailure)
@@ -78,7 +81,8 @@ public class LabOrdersController : ApiControllerBase
         [FromQuery] int? pageSize = null,
         [FromQuery] string? search = null,
         [FromQuery] Guid? supplierId = null,
-        [FromQuery] string? sortBy = null)
+        [FromQuery] string? sortBy = null,
+        [FromQuery] string? fitting = null)
     {
         var result = await _mediator.Send(new GetLabWorkOrdersQuery
         {
@@ -88,7 +92,8 @@ public class LabOrdersController : ApiControllerBase
             PageSize = pageSize,
             SearchTerm = search,
             SupplierId = supplierId,
-            SortBy = sortBy
+            SortBy = sortBy,
+            Fitting = fitting
         });
         return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
     }
@@ -117,6 +122,23 @@ public class LabOrdersController : ApiControllerBase
         command.Id = id;
         var result = await _mediator.Send(command);
         return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
+    }
+
+    /// <summary>
+    /// « Rattacher au RDV du … » / « Détacher le RDV » — point the bon at an existing visit as its « RDV de pose »,
+    /// or clear it (<c>appointmentId: null</c>). A stale <c>version</c> is a 409.
+    /// </summary>
+    [HttpPut("{id:guid}/fitting")]
+    public async Task<ActionResult<LabWorkOrderDto>> LinkLabWorkOrderFitting(Guid id, [FromBody] LinkLabOrderFittingCommand command)
+    {
+        command.LabWorkOrderId = id;
+        var result = await _mediator.Send(command);
+        if (result.IsSuccess)
+            return Ok(result.Value);
+
+        return HandleFailure(result, result.Code is LabOrderAppointmentLink.OrderNotFoundCode or LabOrderAppointmentLink.AppointmentNotFoundCode
+            ? StatusCodes.Status404NotFound
+            : StatusCodes.Status400BadRequest);
     }
 
     /// <summary>Delete a lab work order.</summary>

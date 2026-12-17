@@ -226,28 +226,20 @@ function LocalLoginForm() {
   const [sessionsEnded, setSessionsEnded] = useState(false)
 
   /*
-   * « Rester connecté sur cet appareil » — unticked in a browser, ticked inside the apps.
-   *
-   * In a browser the right answer for the reception PC half the practice shares is « no », and a default is exactly
-   * what a shared machine gets: nobody unticks a box on a screen they pass through twice a day.
-   *
-   * Inside the Windows or phone app it starts ticked (guided-first-days A): somebody installed the app on this
-   * device for themselves, and unticked meant the authenticator every morning plus a full sign-out after 30 minutes
-   * idle — the screen most trial cabinets met on day two and never got past. Set after mount, so the server render
-   * (always unticked) matches; nobody can have touched the box before hydration.
+   * « Rester connecté sur cet appareil » — ticked by default everywhere (`sign-in-without-authenticator`, owner's
+   * call 2026-11-28): a cabinet's PCs are the cabinet's, and unticked meant a full sign-out after 30 minutes idle —
+   * the screen most trial cabinets met on day two and never got past. It used to be ticked only inside the apps.
    *
    * ⚠️ It lives at the top level of this component, not inside the password step, because the two-step sign-in
    * unmounts that step: the box is ticked on the password screen and the value has to survive into the request
    * that carries the code, which is the one that actually opens the session.
    */
-  const [trustDevice, setTrustDevice] = useState(false)
+  const [trustDevice, setTrustDevice] = useState(true)
   // « Plus tard » on the voluntary activation only. Arriving from a refused session (`?enrol=1` with no `from`),
   // the app would refuse again at once, so « Plus tard » would loop straight back here.
   const [enrolFromSecurite, setEnrolFromSecurite] = useState(false)
 
   useEffect(() => {
-    if (appSurface() !== 'browser') setTrustDevice(true)
-
     const params = new URLSearchParams(window.location.search)
     setPasswordChanged(params.get('passwordChanged') === '1')
     setSessionsEnded(params.get('sessionsEnded') === '1')
@@ -768,8 +760,8 @@ function LocalLoginForm() {
             {/* Says what it costs as well as what it gives. « 30 jours » is the fact a user needs to decide,
                 and « votre code » names the thing they are actually trying to stop being asked for. */}
             <p className="text-xs text-muted-foreground">
-              Pendant 30 jours, cet appareil ne redemandera ni votre mot de passe ni votre code. À n&apos;utiliser
-              que sur un poste qui vous appartient.
+              Pendant 30 jours, cet appareil ne redemandera ni votre mot de passe ni votre code. Décochez sur un
+              ordinateur partagé ou public.
             </p>
           </div>
         </div>

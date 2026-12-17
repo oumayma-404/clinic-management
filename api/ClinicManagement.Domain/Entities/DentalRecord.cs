@@ -14,6 +14,18 @@ public class DentalRecord : Entity<Guid>, IAuditable
 {
     private const int ProcedureSummaryMaxLength = 200;
 
+    /// <summary>
+    /// The one line a saisie libre puts on its note d'honoraires. Never the typed note: a note is a paper the
+    /// patient takes away, and what was written about the séance stays in the file (medical secrecy).
+    /// </summary>
+    public const string LibreDesignation = "Soins dentaires";
+
+    /// <summary>
+    /// A full fiche, or a « saisie libre » (date · note · encaissé, no act). Same row, so every reader that asks
+    /// « does a record point at this RDV? » treats both alike.
+    /// </summary>
+    public DentalRecordKind Kind { get; private set; } = DentalRecordKind.Fiche;
+
     public Guid PatientId { get; private set; }
 
     /// <summary>The owning clinic, denormalised from <see cref="Patient"/>. See <see cref="PatientMedicalHistory.ClinicId"/>.</summary>
@@ -203,6 +215,10 @@ public class DentalRecord : Entity<Guid>, IAuditable
     /// </summary>
     public void SetActs(IEnumerable<DentalRecordActInput> acts)
     {
+        // A libre has no acts; turning it into a fiche goes through CompleteAsFiche, so no caller zeroes its total.
+        if (Kind == DentalRecordKind.Libre)
+            throw new InvalidOperationException("Une saisie libre n'a pas d'acte : complétez-la en fiche de soins.");
+
         _acts.Clear();
         _teeth.Clear();
         var teethSeen = new HashSet<int>();
@@ -220,6 +236,55 @@ public class DentalRecord : Entity<Guid>, IAuditable
 
         RecomputeDerived();
         UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Make this record a saisie libre: no act, its total is what was collected. Called once, on creation.
+    /// </summary>
+    public void MarkAsLibre()
+    {
+        if (_acts.Count > 0)
+            throw new InvalidOperationException("Une saisie libre n'a pas d'acte.");
+
+        Kind = DentalRecordKind.Libre;
+        RecomputeDerived();
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// A billed libre's total is its note's: a lowered or voided payment leaves it owed, never erases it. Only
+    /// « Corriger la note » moves it down; a raise still moves it up (and meets the note guard).
+    /// </summary>
+    public void HoldLibreTotal(decimal billedTotal)
+    {
+        if (Kind != DentalRecordKind.Libre)
+            throw new InvalidOperationException("Seule une saisie libre a un total tenu par sa note.");
+
+        Cost = InvoiceCalculator.RoundMoney(Math.Max(billedTotal, AmountPaid));
+    }
+
+    /// <summary>Ties a record saved with « Aucun » to the visit it documents. A linked record keeps its visit.</summary>
+    public void AttachToVisit(Guid appointmentId)
+    {
+        if (AppointmentId is { } current && current != appointmentId)
+            throw new InvalidOperationException("Cette séance est déjà liée à un autre rendez-vous.");
+
+        AppointmentId = appointmentId;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>« Compléter en fiche » — the libre becomes a full fiche carrying these acts.</summary>
+    public void CompleteAsFiche(IEnumerable<DentalRecordActInput> acts)
+    {
+        if (Kind != DentalRecordKind.Libre)
+            throw new InvalidOperationException("Seule une saisie libre peut être complétée en fiche.");
+
+        var list = acts.ToList();
+        if (list.Count == 0)
+            throw new InvalidOperationException("Au moins un acte est requis.");
+
+        Kind = DentalRecordKind.Fiche;
+        SetActs(list);
     }
 
     public void Update(
@@ -245,11 +310,29 @@ public class DentalRecord : Entity<Guid>, IAuditable
             _importantNotes.AddRange(importantNotes.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()));
         }
 
+        // A libre's total is its amount, so changing the amount moves the total.
+        if (Kind == DentalRecordKind.Libre)
+            RecomputeDerived();
+
         UpdatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>The one rule for the derived total and summary — by kind.</summary>
     private void RecomputeDerived()
     {
+        switch (Kind)
+        {
+            case DentalRecordKind.Libre:
+                // Encaissé only: a libre never leaves a « reste à payer ».
+                Cost = InvoiceCalculator.RoundMoney(AmountPaid);
+                ProcedureType = LibreDesignation;
+                return;
+            case DentalRecordKind.Fiche:
+                break;
+            default:
+                throw new InvalidOperationException($"Type de fiche inconnu : {Kind}.");
+        }
+
         Cost = InvoiceCalculator.RoundMoney(_acts.Sum(a => a.Cost));
 
         var names = _acts

@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/sheet";
 import type { PlatformPaymentRecorded } from "@/lib/api/platform";
 import { formatDate } from "@/lib/format";
+import { remindersLine } from "@/lib/reminders-line";
 
 /**
  * « Enregistrer un paiement » (`platform-console` US-4) — the console's only write.
@@ -37,15 +38,20 @@ import { formatDate } from "@/lib/format";
  *
  * ⚠️ **The refusal shown is the server's own sentence.** Nothing here rewords a refusal or infers one from a
  * status — the server is the only participant that knows why a payment was refused.
+ *
+ * « Inclure les rappels SMS » (owner, 2026-12-15): the SMS reminders and their forfait switch on by themselves on the
+ * period's first day — the day after the trial. Offered only while the cabinet's reminders are off and sold here.
  */
 export function RecordPaymentSheet({
   clinicId,
   clinicName,
   endsOn,
+  remindersOffered,
 }: {
   clinicId: string;
   clinicName: string;
   endsOn: string | null;
+  remindersOffered: boolean;
 }) {
   const router = useRouter();
   const fieldId = useId();
@@ -63,6 +69,7 @@ export function RecordPaymentSheet({
   const [method, setMethod] = useState("Transfer");
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
+  const [withReminders, setWithReminders] = useState(false);
 
   function openChanged(next: boolean) {
     if (next) {
@@ -107,6 +114,7 @@ export function RecordPaymentSheet({
           method: complimentary ? null : method,
           reference: reference.trim() === "" ? null : reference.trim(),
           note: note.trim() === "" ? null : note.trim(),
+          includesReminders: remindersOffered && withReminders,
         }),
       });
 
@@ -256,6 +264,20 @@ export function RecordPaymentSheet({
               </>
             ) : null}
 
+            {remindersOffered ? (
+              <div className="flex items-center gap-3">
+                <input
+                  id={`${fieldId}-reminders`}
+                  type="checkbox"
+                  className="size-4"
+                  checked={withReminders}
+                  onChange={(e) => edited(setWithReminders)(e.target.checked)}
+                  disabled={submitting}
+                />
+                <Label htmlFor={`${fieldId}-reminders`}>Inclure les rappels SMS</Label>
+              </div>
+            ) : null}
+
             <div className="space-y-1.5">
               <Label htmlFor={`${fieldId}-note`}>Note (facultatif)</Label>
               <Input
@@ -299,6 +321,9 @@ function Outcome({ recorded }: { recorded: PlatformPaymentRecorded }) {
         {recorded.endsOn ? ` · jusqu'au ${formatDate(recorded.endsOn)}` : " · sans échéance"}
         {recorded.previousEndsOn ? ` (auparavant ${formatDate(recorded.previousEndsOn)})` : ""}
       </p>
+      {recorded.includesReminders ? (
+        <p className="mt-1 text-muted-foreground">{remindersLine(recorded)}</p>
+      ) : null}
     </div>
   );
 }

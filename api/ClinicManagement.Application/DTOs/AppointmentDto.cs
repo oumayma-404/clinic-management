@@ -68,6 +68,19 @@ public class AppointmentDto
     /// <summary>« Retard » — minutes the patient arrived after the booked start; null when nobody recorded one.</summary>
     public int? LateArrivalMinutes { get; set; }
 
+    /// <summary>
+    /// The visit on the « Salle d'attente » board (`salle-attente`): its lane and its three presence times. Filled
+    /// at all four sites that build this DTO through <c>AppointmentWaitingRoomMapping.ToWaitingRoomDto</c> —
+    /// <c>AppointmentDtoWaitingRoomCoverageTests</c> fails on a fifth that forgets it.
+    /// </summary>
+    public AppointmentWaitingRoomDto? WaitingRoom { get; set; }
+
+    /// <summary>
+    /// The bons de prothèse whose « RDV de pose » is this visit (<c>lab-order-fitting-booking</c>) — what lets the
+    /// appointment say « Prothèse : couronne · 46 ». Filled at every build site by <c>AppointmentLabOrderLinks</c>.
+    /// </summary>
+    public List<AppointmentLabOrderDto> LabOrders { get; set; } = new();
+
     public DateTime CreatedAt { get; set; }
 
     /// <summary>
@@ -123,4 +136,36 @@ public class AppointmentProcedureDto
     public decimal? AgreedCost { get; set; }
 
     public int SequenceNumber { get; set; }
+}
+
+/// <summary>Where a visit sits on the salle d'attente board, and the times it got there.</summary>
+/// <summary>One bon de prothèse to be fitted at a visit.</summary>
+public class AppointmentLabOrderDto
+{
+    public Guid Id { get; set; }
+    public string WorkDescription { get; set; } = string.Empty;
+    public int? ToothNumber { get; set; }
+
+    /// <summary><c>LabOrderStatus</c>'s member name.</summary>
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>Round-tripped by « Marquer posé ».</summary>
+    public uint Version { get; set; }
+}
+
+public class AppointmentWaitingRoomDto
+{
+    /// <summary><c>None</c> · <c>Upcoming</c> · <c>Waiting</c> · <c>InChair</c> · <c>Done</c> · <c>Left</c>.</summary>
+    public string Lane { get; set; } = string.Empty;
+    public DateTime? ArrivedAtUtc { get; set; }
+    public DateTime? CalledInAtUtc { get; set; }
+    public DateTime? LeftChairAtUtc { get; set; }
+    public bool IsWalkIn { get; set; }
+
+    /// <summary>
+    /// The booked start while the RDV shows the real chair time (round 2, Q1) — the agenda prints « prévu 10:00 ».
+    /// Null when the RDV holds its booking.
+    /// </summary>
+    public DateTime? PlannedStartUtc { get; set; }
+    public int? PlannedDurationMinutes { get; set; }
 }

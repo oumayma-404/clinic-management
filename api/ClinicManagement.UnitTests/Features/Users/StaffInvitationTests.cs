@@ -1,3 +1,4 @@
+using ClinicManagement.Application.Features.Auth.Sessions;
 using ClinicManagement.Application.Common.Email;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Features.Auth.Commands;
@@ -81,6 +82,10 @@ public class StaffInvitationTests
             .ReturnsAsync(new Clinic(ClinicId, "Cabinet Dr Geller", city: "Tunis"));
         _auth.Setup(a => a.GenerateTemporaryPassword()).Returns("Temp-Pass-42");
         _auth.Setup(a => a.HashPassword(It.IsAny<string>())).Returns<string>(p => $"hash({p})");
+        _auth.Setup(a => a.GenerateToken(It.IsAny<User>(), It.IsAny<Guid?>()))
+            .Returns(new LocalAuthToken("access-jwt", DateTime.UtcNow.AddMinutes(30)));
+        _auth.Setup(a => a.GenerateRefreshToken(It.IsAny<User>(), It.IsAny<Guid?>(), It.IsAny<bool>()))
+            .Returns(new LocalAuthToken("refresh-jwt", DateTime.UtcNow.AddHours(12)));
         _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
         _policy.SetupGet(p => p.InvitesStaffByLink).Returns(true);
         _appUrl.SetupGet(a => a.IsConfigured).Returns(true);
@@ -109,7 +114,9 @@ public class StaffInvitationTests
     private static string TokenOf(string url) => Uri.UnescapeDataString(url[(url.IndexOf("#t=", StringComparison.Ordinal) + 3)..]);
 
     private AcceptStaffInvitationCommandHandler Accept() => new(
-        _invitations, _users.Object, _auth.Object, _unitOfWork.Object, NullLogger<AcceptStaffInvitationCommandHandler>.Instance);
+        _invitations, _users.Object, _auth.Object, _unitOfWork.Object,
+        new SessionOpener(_users.Object, _auth.Object, new Mock<ISessionFamilyRepository>().Object, Mock.Of<IAuditActorProvider>()),
+        NullLogger<AcceptStaffInvitationCommandHandler>.Instance);
 
     private ResendStaffInvitationCommandHandler Resend() => new(
         _context.Object, _users.Object, _clinics.Object, _invitations, _email.Object, _appUrl.Object, _unitOfWork.Object,
@@ -227,6 +234,8 @@ public class StaffInvitationTests
         var second = await Accept().Handle(new AcceptStaffInvitationCommand { Token = token, Password = "Un-autre-mot-de-passe-2026" }, CancellationToken.None);
 
         Assert.True(first.IsSuccess, first.Error);
+        // [sign-in-without-authenticator] She lands signed in.
+        Assert.Equal("access-jwt", first.Value!.Session!.AccessToken);
         Assert.Equal("hash(Un-bon-mot-de-passe-2026)", user.PasswordHash);
         Assert.False(user.MustChangePassword);
         Assert.True(second.IsFailure);

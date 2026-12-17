@@ -25,6 +25,7 @@ import { DataTablePagination } from "@/components/ui/data-table-pagination"
 import { DEFAULT_PAGE_SIZE } from "@/lib/api/paging"
 import type { ReceivablesPageDto } from "@/lib/api/types"
 import { PatientNameLink } from "@/components/patient-name-link"
+import { PATIENT_SEARCH_PLACEHOLDER } from "@/lib/patient-search"
 
 /** « Créances » is the Finances zone — the empty state's chip wears the hue the rail and the eyebrow already do. */
 const MONEY_CHIP = zoneChipClass(ZONES.money)
@@ -151,7 +152,7 @@ export function ReceivablesTable() {
                   id="receivables-search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Rechercher un patient…"
+                  placeholder={PATIENT_SEARCH_PLACEHOLDER}
                 />
               </div>
               <ExportButton

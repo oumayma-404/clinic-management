@@ -21,6 +21,7 @@ public static class PatientMappingExtensions
         {
             Id = patient.Id,
             ClinicId = patient.ClinicId,
+            Number = patient.Number,
             FirstName = patient.FirstName,
             LastName = patient.LastName,
             DateOfBirth = patient.DateOfBirth,
@@ -42,6 +43,9 @@ public static class PatientMappingExtensions
             EmergencyContactName = patient.EmergencyContactName,
             EmergencyContactPhone = patient.EmergencyContactPhone?.Value,
             ReferredBy = patient.ReferredBy,
+            Occupation = patient.Occupation,
+            MaritalStatus = patient.MaritalStatus,
+            CountryOfOrigin = patient.CountryOfOrigin,
             Notes = patient.Notes,
             ImportantNotes = patient.ImportantNotes,
             IsArchived = patient.IsArchived,

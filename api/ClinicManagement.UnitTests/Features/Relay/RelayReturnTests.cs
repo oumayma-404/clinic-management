@@ -94,6 +94,38 @@ public class RelayReturnTests
         Assert.NotNull(relay.PcHoldingSinceUtc);
     }
 
+    // 2026-11-16 (Dr Hamdane): an unreadable lease file reads as « holding since 1970 ». The cloud ignores that claim, so it
+    // must say so — or the PC asks to return a cut the cloud refuses as « not holding », for ever, and copies nothing.
+    [Fact]
+    public void A_Claim_Older_Than_The_Returned_Cut_Is_Told_Stale_And_A_New_Takeover_Is_Not()
+    {
+        var now = DateTime.UtcNow;
+        var cut = now.AddMinutes(-30);
+        var relay = HoldingRelay(now, cut);
+        var id = Guid.NewGuid();
+        relay.RecordHandbackApplied(id, cut, now);
+        relay.ConfirmReturn(id, now);
+
+        var fromAnUnreadableFile = Beat(holding: true, since: DateTime.UnixEpoch, stuck: now.AddDays(1));
+        relay.RecordHeartbeat(fromAnUnreadableFile, 40, now.AddDays(1));
+        Assert.True(relay.IsStaleHolding(fromAnUnreadableFile));
+        Assert.False(relay.IsStaleHolding(Beat(holding: false, since: DateTime.UnixEpoch)));
+
+        var newTakeover = Beat(holding: true, since: now.AddDays(1).AddSeconds(-5));
+        relay.RecordHeartbeat(newTakeover, 40, now.AddDays(1));
+        Assert.False(relay.IsStaleHolding(newTakeover));
+    }
+
+    // [D18] A PC no cut was ever returned from is fenced for, whatever date its claim carries: no claim is stale yet.
+    [Fact]
+    public void No_Claim_Is_Stale_Before_Any_Cut_Was_Returned()
+    {
+        var now = DateTime.UtcNow;
+        var relay = HoldingRelay(now, DateTime.UnixEpoch);
+
+        Assert.False(relay.IsStaleHolding(Beat(holding: true, since: DateTime.UnixEpoch)));
+    }
+
     // [AC-5.9] The stuck moment is the PC's, never in the cloud's future, and it means nothing once the PC holds nothing.
     [Fact]
     public void A_Stuck_Return_Is_Recorded_Only_While_The_Pc_Holds()
@@ -156,6 +188,24 @@ public class RelayReturnTests
             Holding: holding, HoldingSinceUtc: since, ReturnedHandbackId: returned)), CancellationToken.None);
         Assert.True(result.IsSuccess, result.Error);
         return (result.Value!, journal);
+    }
+
+    // 2026-11-16: the answer carries the verdict, or the PC never learns its claim is stale and retries for ever.
+    [Fact]
+    public async Task The_Answer_Tells_The_Pc_Its_Cut_Was_Already_Taken_Back()
+    {
+        var now = DateTime.UtcNow;
+        var cut = now.AddMinutes(-30);
+        var relay = HoldingRelay(now, cut);
+        var id = Guid.NewGuid();
+        relay.RecordHandbackApplied(id, cut, now);
+        relay.ConfirmReturn(id, now);
+
+        var (stale, _) = await BeatAsync(relay, holding: true, returned: null, since: DateTime.UnixEpoch);
+        var (following, _) = await BeatAsync(relay, holding: false, returned: null);
+
+        Assert.True(stale.StaleCut);
+        Assert.False(following.StaleCut);
     }
 
     // [D18, FR-8] The PC no longer holding, naming the handback the cloud applied: the cloud takes the saves back, says

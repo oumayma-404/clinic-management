@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace ClinicManagement.Application.Common;
 
@@ -28,6 +29,20 @@ public static class SearchTerm
     /// pattern to <c>ILike</c> must pass this as the escape character or the escaping is inert.
     /// </summary>
     public const char LikeEscape = '\\';
+
+    // Six digits: room for a million patients per cabinet, and never a Tunisian phone number (eight).
+    private static readonly Regex PatientNumberTerm = new(
+        @"^\s*(?:n\s*[°º]?|no\.?|#)?\s*(\d{1,6})\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>The « N° patient » a search box names — « 247 », « N° 247 », « #247 » — or null.</summary>
+    public static int? ToPatientNumber(string? value)
+    {
+        var match = value is null ? null : PatientNumberTerm.Match(value);
+        return match is { Success: true } && int.TryParse(match.Groups[1].Value, out var number) && number > 0
+            ? number
+            : null;
+    }
 
     /// <summary>
     /// Lowercase + strip diacritics, or empty for a blank term. Returns empty (never null) so callers can test

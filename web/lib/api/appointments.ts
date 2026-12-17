@@ -1,5 +1,6 @@
 import { apiGet, apiPost, apiPut } from './client';
 import type {
+  SeanceToCollectDto,
   AppointmentDto,
   FreeSlotsDto,
   RecurringAppointmentDto,
@@ -92,6 +93,8 @@ export const appointmentsApi = {
     patientId?: string;
     doctorId?: string;
     doctorName?: string;
+    /** With `doctorId`: keep the RDV that name no dentist too. */
+    includeUnassigned?: boolean;
   }): Promise<AppointmentDto[]> => {
     return apiGet<AppointmentDto[]>('/appointments', params);
   },
@@ -124,6 +127,14 @@ export const appointmentsApi = {
     },
   ): Promise<VisitsToCloseResponse> =>
     apiGet<VisitsToCloseResponse>('/appointments/to-close', params),
+
+  /**
+   * « À encaisser » (`seance-au-fauteuil`): the day's séances whose fiche is saved and whose money the desk still has to
+   * take — the amount is the server's (the fiche's total, the note's balance), never summed here. `day` is a
+   * clinic-local `YYYY-MM-DD`, today by default. ⚠️ 403 while « Mode discret » hides money.
+   */
+  toCollect: (day?: string): Promise<SeanceToCollectDto[]> =>
+    apiGet<SeanceToCollectDto[]>('/appointments/to-collect', day ? { day } : undefined),
 
   /**
    * « Retirer de la liste » — take séances off « À clôturer » without claiming anything clinical about them,
@@ -218,6 +229,17 @@ export const appointmentsApi = {
   freeSlots: async (id: string, params?: { from?: string; days?: number }): Promise<FreeSlotsDto> =>
     apiGet<FreeSlotsDto>(`/appointments/${id}/free-slots`, params),
 
+  /**
+   * Free starts for a visit NOT booked yet — « Reporter »'s list, for the booking dialog. `doctorId` omitted reads
+   * the whole cabinet; `durationMinutes` is 5–480.
+   */
+  freeSlotsForBooking: async (params: {
+    durationMinutes: number;
+    doctorId?: string;
+    from?: string;
+    days?: number;
+  }): Promise<FreeSlotsDto> => apiGet<FreeSlotsDto>('/appointments/free-slots', params),
+
   create: async (data: {
     patientId?: string | null;
     appointmentDateTime: string;
@@ -241,6 +263,11 @@ export const appointmentsApi = {
     procedures?: AppointmentProcedurePayload[];
     treatmentPlanId?: string | null;
     treatmentPlanItemId?: string | null;
+    /**
+     * Bons de prothèse whose « RDV de pose » this visit becomes — linked in the same transaction as the booking,
+     * so a refusal of either leaves both untouched (`lab-order-fitting-booking`).
+     */
+    labWorkOrderIds?: string[];
   }): Promise<AppointmentDto> => {
     return apiPost<AppointmentDto>('/appointments', {
       patientId: data.patientId || null,
@@ -260,6 +287,8 @@ export const appointmentsApi = {
       allowOverlap: data.allowOverlap,
       treatmentPlanId: data.treatmentPlanId || null,
       treatmentPlanItemId: data.treatmentPlanItemId || null,
+      // Listed for the same reason as `allowOverlap`: a key missing here books the visit and links no bon.
+      labWorkOrderIds: data.labWorkOrderIds?.length ? data.labWorkOrderIds : undefined,
     });
   },
 

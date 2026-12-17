@@ -11,6 +11,7 @@ import {
 } from "@/lib/dashboard/day-summary"
 import { appointmentActsSummary, isBusySlot } from "@/components/appointment-labels"
 import { cn } from "@/lib/utils"
+import { ficheHref } from "@/lib/visits/fiche-door"
 
 interface NowNextCardsProps {
   summary: DaySummary
@@ -47,12 +48,21 @@ interface NowNextCardsProps {
  * on the screen.</p>
  */
 export function NowNextCards({ summary, nowMinutes }: NowNextCardsProps) {
-  const { current, next, needsClosure } = summary
-  if (!current && !next && !needsClosure) return null
+  // One « Au fauteuil » per busy chair: a cabinet de groupe has one per dentist (`summary.chairs`).
+  const { chairs, next, needsClosure, grouped } = summary
+  if (chairs.length === 0 && !next && !needsClosure) return null
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
-      {current && <SlotCard slot={current} nowMinutes={nowMinutes} kind="chair" />}
+      {chairs.map((chair) => (
+        <SlotCard
+          key={chair.appointment.id}
+          slot={chair}
+          nowMinutes={nowMinutes}
+          kind="chair"
+          dentistName={grouped ? chair.appointment.doctorName : undefined}
+        />
+      ))}
       {/* `needsClosure` is already null while anything holds the chair, so these two are never both present. */}
       {needsClosure && <SlotCard slot={needsClosure} nowMinutes={nowMinutes} kind="closure" />}
       {next && <SlotCard slot={next} nowMinutes={nowMinutes} kind="next" />}
@@ -67,10 +77,13 @@ function SlotCard({
   slot,
   nowMinutes,
   kind,
+  dentistName,
 }: {
   slot: DaySlot
   nowMinutes: number
   kind: SlotCardKind
+  /** Whose chair, on a cabinet de groupe — several « Au fauteuil » cards side by side. */
+  dentistName?: string | null
 }) {
   const { appointment } = slot
   const live = kind === "chair"
@@ -85,7 +98,7 @@ function SlotCard({
   const delta = closure
     ? nowMinutes - slot.endMinutes
     : live
-      ? nowMinutes - slot.startMinutes
+      ? nowMinutes - (slot.chairSinceMinutes ?? slot.startMinutes)
       : slot.startMinutes - nowMinutes
   // The block's own note is the reason it exists (« réunion », « congé ») and lives nowhere else.
   const reason = appointment.notes?.trim() || undefined
@@ -93,7 +106,15 @@ function SlotCard({
 
   return (
     <Link
-      href={closure ? "/a-cloturer" : `/appointments?appointmentId=${appointment.id}`}
+      // The patient in the chair opens THEIR FICHE — it is written during the séance (`seance-au-fauteuil`); the next
+      // visit opens in the agenda. The label used to promise « Ouvrir la fiche » for both while opening the RDV.
+      href={
+        closure
+          ? "/a-cloturer"
+          : live && !busy && appointment.patientId
+            ? ficheHref(appointment.patientId, appointment.id)
+            : `/appointments?appointmentId=${appointment.id}`
+      }
       className={cn(
         "group relative block overflow-hidden rounded-xl border p-4 shadow-sm transition-shadow sm:p-5",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
@@ -109,11 +130,13 @@ function SlotCard({
           ? `Séance à clôturer : ${appointment.patientName}, terminée depuis ${formatDuration(Math.max(0, Math.round(delta)))}. Ouvrir les séances à clôturer.`
           : busy
             ? `Créneau bloqué à ${formatClock(slot.startMinutes)}${reason ? ` : ${reason}` : ""}. Ouvrir l'agenda.`
-            : `${live ? "Au fauteuil" : "Prochain rendez-vous"} : ${appointment.patientName} à ${formatClock(slot.startMinutes)}. Ouvrir la fiche.`
+            : live && appointment.patientId
+              ? `Au fauteuil${dentistName ? ` avec ${dentistName}` : ""} : ${appointment.patientName} à ${formatClock(slot.startMinutes)}. Ouvrir la fiche de soins.`
+              : `Prochain rendez-vous : ${appointment.patientName} à ${formatClock(slot.startMinutes)}. Ouvrir le rendez-vous.`
       }
     >
-      {/* The act's colour, at full strength — a 4px edge is exactly the small mark that a pastel would erase.
-          A blocked slot has no act, so it takes the amber the agenda paints it in. */}
+      {/* The RDV's colour (the dentist's at 2+ dentists, else the act's), at full strength — a 4px edge is
+          exactly the small mark that a pastel would erase. A blocked slot takes the amber the agenda paints it in. */}
       <span
         aria-hidden="true"
         className="absolute inset-x-0 top-0 h-1"
@@ -145,7 +168,9 @@ function SlotCard({
           : busy && live
             ? "Créneau bloqué"
             : live
-              ? "Au fauteuil"
+              ? dentistName
+                ? `Au fauteuil · ${dentistName}`
+                : "Au fauteuil"
               : "Ensuite"}
       </p>
 

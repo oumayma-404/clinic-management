@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { writeSessionCookies } from '@/lib/auth/session-cookie';
 import { forwardedForHeader } from '@/lib/auth/forwarded-for';
+import { respondWithSession } from '@/lib/auth/session-response';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -96,19 +96,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Store the REFRESH token, never the access token (AC-5.5): the API rejects the refresh audience as a
-    // bearer, so the cookie carries nothing that can call the API — it can only be exchanged.
-    const { refreshToken, accessToken, expiresAt, refreshExpiresAt, mustChangePassword } = data.value;
-    const mustChange = Boolean(mustChangePassword);
-    const response = NextResponse.json({ mustChangePassword: mustChange });
-    // The cookie's lifetime tracks the credential it holds, so only the access-token fallback uses `expiresAt`:
-    // keying the 12 h session off the 30-minute one made the browser discard it after half an hour.
-    writeSessionCookies(response, request, {
-      credential: refreshToken || accessToken,
-      expiresAt: refreshToken ? refreshExpiresAt : expiresAt,
-      mustChangePassword: mustChange,
-    });
-    return response;
+    // The one writer of the session cookies for every door that opens a session (`lib/auth/session-response.ts`).
+    return respondWithSession(data.value, request);
   } catch {
     return NextResponse.json(
       { error: 'Impossible de joindre le serveur du cabinet. Veuillez réessayer.' },

@@ -53,6 +53,7 @@ self-generated HTTPS trust material, and per-clinic reference-catalog seeding. A
 
 ## EF Core Persistence (`Persistence/`)
 
+- **`WaitingRoomPaymentInterceptor.cs`** (`salle-attente`) — any added `Payment` / `InstallmentPayment` ends the chair of the visit its note or fiche names (`Appointment.EndChairIfOpen`); never throws. ⚠️ Registered **first** in `AddInterceptors`, before the audit one, or the appointment it closes is missing from that save's audit rows (`WaitingRoomCoverageTests`).
 - **`AuditSaveChangesInterceptor.cs`** — writes the audit ledger (`adoption-qa-i-access-control-and-audit` I6).
   One row per mutated **aggregate root**, carrying the actor (`IAuditActorProvider`), the clinic, the entity, the
   action, and for updates/deletes a compact changed-field summary.
@@ -70,6 +71,11 @@ self-generated HTTPS trust material, and per-clinic reference-catalog seeding. A
   rolled-back transaction leaves its audit row behind. That is the deliberate direction of the error:
   over-recording an attempt is a reading problem, under-recording a real change is the failure the ledger exists to
   prevent.
+  ⚠️ **Except while the save holds an audit chain lock** (`ApplicationDbContext.HoldsAuditChainLock` — it staged
+  explicit ledger rows in this transaction): the rows then wait for the transaction to end and are written from the
+  interceptor's `IDbTransactionInterceptor` hooks. Written at once, on their other connection, they queued behind
+  their own save's lock — every archive download stalled 60 s, lost its « dernière archive » row and broke the chain
+  (`features/archive-download-audit-lock/notes.md`).
   **Aggregate roots only**, derived from `AggregateRoot<>` rather than a name list (so a new aggregate is audited
   the day it is written) — saving one invoice touches its lines and payments, and a row per tracked entity would
   answer « qui a annulé cette facture ? » with eleven rows for one action. Two exclusions, both structural:
@@ -218,7 +224,7 @@ self-generated HTTPS trust material, and per-clinic reference-catalog seeding. A
   is null and every global clinic filter is inactive — no `IgnoreQueryFilters()` needed. `SchemaVerificationReader`
   is the only class here that queries **PostgreSQL's own catalog** (`pg_extension`, `pg_constraint`, `pg_index`,
   `information_schema.columns`) over raw ADO, because those views are not in the EF model at all; it also projects
-  the **model's** declared indexes/FKs/precisions so the service can diff the two sides. ⚠️ « admins without a factor holding a live session » is read only where `RequiresAdminSecondFactor` (hosted, PC de secours): on the LAN install and the demo it is the allowed state, and on the demo every visitor is that admin. Note it excludes owned-type
+  the **model's** declared indexes/FKs/precisions so the service can diff the two sides. ⚠️ « admins without a factor holding a live session » is read only where `RequiresAdminSecondFactor` — which no profile sets since 2026-11-28 (`sign-in-without-authenticator`: the factor is optional), so it reports « not applicable » everywhere. Note it excludes owned-type
   and table-splitting identity "foreign keys" (`Patients(Id) -> Patients`) — PostgreSQL has no such constraint and
   reporting them produced 7 false positives on the first run.
 - **`UnitOfWork.cs`** — `IUnitOfWork`: wraps `SaveChangesAsync` + `BeginTransaction/Commit/Rollback`.
@@ -407,6 +413,33 @@ documents, nullable-patient appointments, and the multi-tenant clinic/user/docto
   Verified end to end at Part 5 against a throwaway database rehearsing the whole batch: `verify-schema` went
   **6 DRIFT → 0**, the diff naming only the three indexes, two FKs and the `(18,3)` amount, and the three new
   checks moving « not applicable » → green over two real cabinets.
+- **`20261130093306_AddRemindersOptionAndCarryOver`** — `ClinicSubscriptions.RemindersIncluded` (+ who/when) and
+  `ClinicMessagingMonths.CarriedInMessages` (nullable: null = before roll-over). Data: a standing 0 this month for each
+  cabinet still on a system-provisioned figure, the option ON where the vendor recorded the figure, the current month's
+  rows start the chain at 0. `Down()` cancels its entries, never deletes. (`LowerDefaultMessagingAllowance`, 200 → 100,
+  was deleted before shipping — see `features/sms-rappels-tunisie-sms/notes.md`.)
+
+- **`20261204194522_AddPatientNumber`** (`patient-number`) — `Patients.Number`, backfilled per cabinet oldest first
+  (`CreatedAt`, `Id`), then given on every insert by the trigger `trg_patients_assign_number` from an **unmapped**
+  `PatientNumberCounters` row per cabinet (so the archive, the relay and the purge never see it; a lost or stale row
+  heals from `MAX(Number)`; FK cascade with `Clinics`). ⚠️ The counter is **not** on `Clinics`: that row's `xmin` is
+  round-tripped by the settings forms, so a new patient would 409 an admin's save. ⚠️ The uniqueness is a
+  **`DEFERRABLE INITIALLY IMMEDIATE`** constraint named like the model's index (`IX_Patients_ClinicId_Number`), for
+  the relay's `SET CONSTRAINTS ALL DEFERRED`. ⚠️ **Two writers outside the trigger, both through
+  `fn_patients_reserve_numbers`** (one block of numbers, above `GREATEST(counter, MAX(Number), floor)`): the return
+  (`ClinicRelayRowStore.Handback` keeps the cloud's `Number` through `ClinicRelayScope.ReturnKept`, then renumbers a
+  PC-made patient whose number the cloud gave meanwhile, in creation order) and the archive restore
+  (`ClinicArchiveStore` renumbers a restored patient whose N° is held, and names each move in the restore's warnings).
+  Every SQL name comes from `Persistence/PatientNumbering`, and `PatientNumberPersistenceTests` holds it to the
+  migration — plus « no later migration turns the constraint back into a plain index ». EF maps it `ValueGeneratedOnAdd` with
+  `NpgsqlValueGenerationStrategy.None` (else Npgsql scaffolds IDENTITY). The backfill moves every patient's `xmin`
+  once — a patient form open at deploy gets one 409. Verified on a DB copy: `verify-schema` diff = that index only.
+- **`20261202173953_AddPlatformNewsAudience`** — `PlatformNewsBroadcasts.AudienceClinicId` (nullable, no FK, not a
+  tenant column) + `Topic` (int, default 0 = product news) + one index. No backfill: every existing news stays
+  « every cabinet ». Verified on a DB copy: `verify-schema` diff = that index only. See `features/rappels-announcement/`.
+- **`20261215200307_AddSubscriptionPeriodReminders`** — `SubscriptionPeriods.IncludesReminders` (bool, default
+  false) + `RemindersStartedAtUtc` (nullable). No backfill: every existing period was sold without reminders. Verified
+  on a DB copy: `verify-schema` diff = nothing (no index, no FK). See `features/sms-with-abonnement/`.
 
 ## Repositories (`Repositories/`)
 Concrete EF Core impls of Domain repo interfaces. Pattern: ctor-inject `ApplicationDbContext`; `GetById*` uses
@@ -549,7 +582,10 @@ no consent flag and no audit of which patient was sent.
   `ProbeTimeoutSeconds` (3), `ProbeCacheSeconds` (5).
 
 ### Reminders — SMS/WhatsApp + recall (live outbound)
-- **`IReminderChannelSender`** + `HttpSmsSender` (config-driven HTTP gateway, alphanumeric sender id) and
+- **`IReminderChannelSender`** + `TunisieSmsSender` (Tunisie SMS; it **replaced** the generic `HttpSmsSender` — one
+  sender per channel, and the provider answers 200 with its verdict in the body, so `ClassifySuccess` reads it and
+  `SmsProviderBreaker` pauses the sends on « no credit / sender not approved »; request shape provisional until the
+  provider's API document, see `features/sms-rappels-tunisie-sms/notes.md`) and
   `WhatsAppSender` (WhatsApp Business Graph API, pre-approved utility template — never free-text) over a shared
   **`HttpReminderChannelSender`** base (15s-bounded JSON POST → `Sent`/`TransientFailure`/`NotConfigured`).
   ⚠️ **The gateway's response body never reaches the result** — it used to, truncated to 200 bytes, and that string
@@ -562,6 +598,11 @@ no consent flag and no audit of which patient was sent.
   **post-commit** from the appointment handlers (swallow-and-log; never fails the core op). Also
   `ScheduleRecallAsync` (patient recall nudge — `Notification` with null appointmentId, distinct subject). French
   wording, Tunisia-local time formatting, per-clinic message template placeholders (`{patient}/{date}/{clinic}`).
+  `ResyncUpcomingForClinicAsync` re-enqueues every future visit after « Activer » or a cabinet's on/off / send-time
+  save, and **skips a visit already reminded** (else a changed send time is a second SMS). **No « send now »
+  catch-up** (owner, 2026-11-30): a visit already inside its last tier gets no SMS — `ReminderSchedule`.
+- **WhatsApp is not offered for now** — `RemindersConfig.WhatsAppOffered` (`Reminders:WhatsApp:Offered`, false unless
+  set) via `IVendorMessagingAvailability.OffersWhatsApp`; `ReminderSettingsProvider` drops the channel when off.
 - **`ReminderSettingsProvider`** (`IReminderSettingsProvider`, scoped) — resolves effective per-clinic settings
   (`ClinicReminderSettings` override ?? per-install `RemindersConfig`): channel toggles (`bool?` = inherit),
   identity, endpoint URLs, lead-time tiers, wording. Secrets decrypted in-process; a broken/rotated key ⇒
@@ -616,7 +657,9 @@ no consent flag and no audit of which patient was sent.
   good — it is never re-seeded toward), `RelayCloudClient`, `RelayCredentialStore` (`.local/relay.json`, key-ring
   encrypted) and `RelayFollowerStateStore` (`.local/relay-state.json` — ⚠️ never in the DB, which a re-seed replaces;
   an unreadable file reads as stopped). Small files go through `AtomicFile`, which retries the move (Windows refuses
-  replacing a just-written file). Driven by the API's `RelayFeedJob`. Reasoning: `features/clinic-pc-copy/`.
+  replacing a just-written file), writes to disk before the move, and **every read of a PC file goes through
+  `AtomicFile.ReadAllText`** (retries a file held a moment — a held read was turning into « stopped » or « holding
+  since 1970 »; `RelayFileReadCoverageTests`). Driven by the API's `RelayFeedJob`. Reasoning: `features/clinic-pc-copy/`.
   ⚠️ A stopped copy reports **`CopyStopped`** on every heartbeat — a flag, never the French reason — so the cloud
   reads it as « Copie arrêtée » instead of « Prêt » (its copy holds *more* than the cloud).
 - **Watching (cloud)**: the API's `RelayWatchJob` (minutely, `PublishesChangeFeed` only) syncs each cabinet's admin
@@ -646,7 +689,7 @@ no consent flag and no audit of which patient was sent.
 - **The write lease (PC side, D13/D14)** — `Relay/RelayLease.cs`. **`RelayLease`** (singleton) owns the last ack
   received and whether this PC **holds the cabinet's saves**, in memory under one lock and in **`.local/relay-lease.json`**
   — ⚠️ never in `relay-state.json`, which the copy loop rewrites from its tick-start copy, so a takeover or a pulse
-  saved there mid-tick would be put back. ⚠️ An unreadable lease file reads as **holding**. Every heartbeat goes
+  saved there mid-tick would be put back. ⚠️ An unreadable lease file reads as **holding** (since 1970) — and when the cloud answers `StaleCut` (that cut was already taken back) the PC lets it go (`RelayHandback.LetGoStaleCutAsync`): a person's saves in it are first listed « À reprendre » on the cloud (`ListOverruledCutCommand` accepts a stale cut, `ClinicRelay.IsStaleCut`, keyed on the day its saves began) and the copy re-seeds; the agenda job's writes are not saves. Before any let-go a whole copy is written to `.local/dropped-cuts` (`RelayDroppedCuts`, newest 5, erased with the copy); kept, the reason rides the heartbeat as `LastError`; 2026-11-16 one froze a copy 13 days, see `features/clinic-pc-copy/investigation-2026-11-29.md`. Every heartbeat goes
   through `RelayLease.ExchangeAsync` (one at a time, 15 s bound): an ack is timed on the monotonic clock, an exchange
   that brought none sets « asked and not answered ». **`RelayLeaseKeeper`** takes over when the copy is sound, the last
   ack said « armé », the cloud was asked and did not answer, 90 s passed (`ClinicWriteLease.SinceLastAckReceived`:
@@ -976,7 +1019,7 @@ ubuntu runner, where `Harden` itself short-circuits.
   mode-resolved dir (Local → `.local/dataprotection-keys`, DPAPI machine-scoped on Windows; Cloud →
   `DataProtection:KeyRingPath` if set, else framework default) + `IReminderSecretProtector` (**Singleton**).
 - **Reminders** — `IReminderSettingsProvider`, `IReminderScheduler` (scoped); `IReminderChannelSender` ×2
-  (`HttpSmsSender`, `WhatsAppSender`, scoped); `IWhatsAppOnboardingService` (scoped).
+  (`TunisieSmsSender`, `WhatsAppSender`, scoped) + `SmsProviderBreaker` (singleton); `IWhatsAppOnboardingService` (scoped).
   `ITtnClient` ×2 (Sandbox + Http) scoped; `IQrCodeGenerator` + **`ITtnSecretProtector`** Singleton.
 - `IGoogleCalendarService`, `IGoogleCalendarSyncService`, `IPdfGenerationService`, `IClinicCatalogSeeder`,
   `IBackupService` — all scoped.

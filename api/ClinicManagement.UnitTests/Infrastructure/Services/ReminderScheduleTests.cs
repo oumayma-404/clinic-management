@@ -62,15 +62,15 @@ public class ReminderScheduleTests
         Assert.Equal(appt.AddHours(-6), single.SendAtUtc);
     }
 
+    /// <summary>
+    /// Owner, 2026-11-30: « keep send at 24h, that's it ». A visit inside its last tier gets no SMS — it used to get
+    /// one at once (a « send now » catch-up), which also fired for every visit under 24 h when a cabinet was switched on.
+    /// </summary>
     [Fact]
-    public void Sends_Promptly_When_Inside_Smallest_Tier_But_Outside_Min_Lead()
+    public void No_Catch_Up_When_Every_Tier_Has_Passed()
     {
-        var appt = Now.AddHours(3); // closer than 6h, still more than 1h out
-
-        var single = Assert.Single(Compute(appt));
-
-        Assert.Equal(ReminderSendTime.PromptLeadHours, single.LeadHours);
-        Assert.Equal(Now, single.SendAtUtc); // prompt → due on the next tick
+        Assert.Empty(Compute(Now.AddHours(3)));                                                   // inside 6 h and 24 h
+        Assert.Empty(ReminderSchedule.ComputeSendTimesUtc(Now.AddHours(20), Now, [24], MinLead, NoQuietHours));
     }
 
     [Fact]

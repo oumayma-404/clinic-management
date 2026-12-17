@@ -174,13 +174,17 @@ public class ClinicActivityRepository : IClinicActivityRepository
     private static Expression<Func<PortfolioJoin, bool>> MessagingPredicate(PlatformMessagingFilter messaging) =>
         messaging switch
         {
+            // Measured against what the cabinet can spend this month — its forfait plus what last month left over —
+            // which is `ClinicMessagingMonth.AvailableMessages` spelled in SQL (a computed property has no translation).
             PlatformMessagingFilter.Exhausted => x =>
                 x.messagingMonth != null
-                && x.messagingMonth.ConsumedMessages >= x.messagingMonth.AllowanceMessages,
+                && x.messagingMonth.ConsumedMessages
+                    >= x.messagingMonth.AllowanceMessages + (x.messagingMonth.CarriedInMessages ?? 0),
             _ => x =>
                 x.messagingMonth != null
                 && x.messagingMonth.ConsumedMessages * 100
-                    >= x.messagingMonth.AllowanceMessages * PlatformPortfolioFilter.MessagingNearExhaustedPercent
+                    >= (x.messagingMonth.AllowanceMessages + (x.messagingMonth.CarriedInMessages ?? 0))
+                        * PlatformPortfolioFilter.MessagingNearExhaustedPercent
         };
 
     /// <summary>
@@ -245,11 +249,38 @@ public class ClinicActivityRepository : IClinicActivityRepository
             .Select(x => new { x.clinic.Id, x.clinic.Name })
             .ToListAsync(cancellationToken);
 
-        var ids = clinics.Select(c => c.Id).ToList();
+        var byClinic = await NewsAdminsAsync(clinics.Select(c => c.Id).ToList(), cancellationToken);
 
+        return clinics
+            .Select(c => new PlatformNewsAudienceClinic(c.Id, c.Name, byClinic[c.Id].ToList()))
+            .ToList();
+    }
+
+    public async Task<PlatformNewsAudienceClinic?> GetNewsAudienceForClinicAsync(
+        Guid clinicId, CancellationToken cancellationToken = default)
+    {
+        var clinic = await _context.Clinics
+            .AsNoTracking()
+            .Where(c => c.Id == clinicId)
+            .Select(c => new { c.Id, c.Name })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (clinic is null)
+        {
+            return null;
+        }
+
+        var byClinic = await NewsAdminsAsync([clinic.Id], cancellationToken);
+        return new PlatformNewsAudienceClinic(clinic.Id, clinic.Name, byClinic[clinic.Id].ToList());
+    }
+
+    // Who a news reaches in a cabinet: its active admins with an address — one rule for both audiences.
+    private async Task<ILookup<Guid, PlatformNewsAudienceAdmin>> NewsAdminsAsync(
+        IReadOnlyCollection<Guid> clinicIds, CancellationToken cancellationToken)
+    {
         var admins = await _context.Users
             .AsNoTracking()
-            .Where(u => ids.Contains(u.ClinicId)
+            .Where(u => clinicIds.Contains(u.ClinicId)
                 && u.Role == User.RoleAdmin
                 && u.IsActive
                 && u.Email != null
@@ -258,14 +289,7 @@ public class ClinicActivityRepository : IClinicActivityRepository
             .Select(u => new { u.ClinicId, Email = u.Email!, u.FullName })
             .ToListAsync(cancellationToken);
 
-        var byClinic = admins.ToLookup(a => a.ClinicId);
-
-        return clinics
-            .Select(c => new PlatformNewsAudienceClinic(
-                c.Id,
-                c.Name,
-                byClinic[c.Id].Select(a => new PlatformNewsAudienceAdmin(a.Email.Trim(), a.FullName)).ToList()))
-            .ToList();
+        return admins.ToLookup(a => a.ClinicId, a => new PlatformNewsAudienceAdmin(a.Email.Trim(), a.FullName));
     }
 
     /// <summary>
@@ -316,11 +340,16 @@ public class ClinicActivityRepository : IClinicActivityRepository
             // for an absent row exactly as they would for a quiet month, which are opposite facts (AC-8.3). Nothing
             // downstream may look at them without looking at this first.
             x.messagingMonth != null,
-            x.messagingMonth != null ? x.messagingMonth.AllowanceMessages : 0,
+            // What can be spent this month — the forfait plus what last month left over (AvailableMessages, in SQL).
+            x.messagingMonth != null
+                ? x.messagingMonth.AllowanceMessages + (x.messagingMonth.CarriedInMessages ?? 0)
+                : 0,
             x.messagingMonth != null ? x.messagingMonth.ConsumedMessages : 0,
             x.clinic.Phone,
             x.hostedBytes,
-            x.clinic.StorageQuotaBytes);
+            x.clinic.StorageQuotaBytes,
+            x.messagingMonth != null ? x.messagingMonth.CarriedInMessages ?? 0 : 0,
+            x.subscription != null && x.subscription.RemindersIncluded);
 
     public async Task<PlatformPortfolioTotals> GetPortfolioTotalsAsync(
         DateTime clinicToday, int expiringWithinDays, CancellationToken cancellationToken = default)

@@ -58,12 +58,15 @@ export interface PlatformClinicRow {
    * that case, and the exhausted/near filters match neither state. Read this before rendering any of them.
    */
   messagingMeasured: boolean;
+  /** What the cabinet can spend this month: its forfait plus what last month left over (unused messages roll over). */
   messagingAllowance: number | null;
   messagingConsumed: number | null;
   /** Floored at zero server-side: a cancelled allocation can put consumption above the forfait. */
   messagingRemaining: number | null;
   /** The server's own verdict, false where nothing was measured — an unknown is not an exhaustion. */
   messagingExhausted: boolean;
+  /** Whether the vendor switched this cabinet's reminders option on (owner, 2026-11-30). Off, nothing is sent. */
+  remindersIncluded: boolean;
   /**
    * The cabinet's PC de secours (`clinic-pc-copy` AC-9.1) — `none` · `ready` · `late` · `off` · `mismatch` ·
    * `stopped` · `retired` · … — from the predicate the cabinet's own card and bell read. Branch on this, never on
@@ -263,7 +266,18 @@ export interface PlatformClinicDetail {
 export interface PlatformMessaging {
   month: string;
   monthLabel: string;
+  /** What can be spent this month: the month's forfait plus `carriedIn`. */
   allowance: number | null;
+  /** What last month left over — unused messages roll over and never expire. Null where nothing is measured. */
+  carriedIn: number | null;
+  /** « Rappels inclus » — the vendor's switch. Off, the cabinet sends nothing and accrues nothing. */
+  remindersIncluded: boolean;
+  /** Whether WhatsApp is offered at all (owner, 2026-11-30: not for now). False → no sender, no template, no WhatsApp. */
+  whatsAppOffered: boolean;
+  /** The « rappels activés » announcement of the current activation; null = never announced (or reminders off). */
+  announcement: PlatformRemindersAnnouncement | null;
+  /** While off: the day a period sold « avec rappels SMS » switches them on. Null = none waiting. */
+  remindersStartOn: string | null;
   consumed: number | null;
   remaining: number | null;
   measured: boolean;
@@ -361,6 +375,36 @@ export interface PlatformMessagingRecorded {
   alreadyRecorded: boolean;
 }
 
+/** A cabinet's « Les rappels SMS sont activés » announcement — 0 recipients: shown in the app only. */
+export interface PlatformRemindersAnnouncement {
+  broadcastId: string;
+  sentAt: string;
+  recipients: number;
+  sent: number;
+  failed: number;
+  /** Some e-mails are still to leave. */
+  inProgress: boolean;
+}
+
+/** What « Envoyer l'annonce » answers with. `alreadySent`: this activation had already been announced. */
+export interface PlatformRemindersAnnouncementQueued {
+  broadcastId: string;
+  recipients: number;
+  alreadySent: boolean;
+}
+
+/** What switching a cabinet's « Rappels inclus » answers with. */
+export interface PlatformRemindersSwitched {
+  clinicId: string;
+  remindersIncluded: boolean;
+  /** The monthly forfait in force after the switch, or null where none is recorded. */
+  standingAllowance: number | null;
+  /** What the cabinet can spend this month after the switch, or null where nothing is measured. */
+  allowance: number | null;
+  /** The announcement this switch recorded (off → on only). */
+  announcementId: string | null;
+}
+
 /**
  * What cancelling an allocation answers with (AC-7.4), read back **after** the re-fold rather than assumed from the
  * preview the vendor confirmed — the ledger may have moved between the page render and the click.
@@ -456,6 +500,10 @@ export interface PlatformSubscriptionEntry {
    * not the latest one, which is precisely the case a correction is for.
    */
   ifCancelled: PlatformCancellationPreview | null;
+  /** Sold « avec rappels SMS »: they switch on `remindersStartOn` (the period's first day); `remindersStartedAt` once they did. */
+  includesReminders: boolean;
+  remindersStartOn: string | null;
+  remindersStartedAt: string | null;
 }
 
 /** Where the cabinet would stand if one entry went. Every field is the server's. */
@@ -500,6 +548,11 @@ export interface PlatformPaymentRecorded {
   stateLabel: string;
   daysRemaining: number | null;
   alreadyRecorded: boolean;
+  includesReminders: boolean;
+  remindersStartOn: string | null;
+  remindersStartedAt: string | null;
+  /** Set when the reminders switched on with this payment: its « rappels activés » e-mail is queued. */
+  announcementId: string | null;
 }
 
 /**
@@ -618,6 +671,32 @@ export async function setStorageQuota(
     method: "PUT",
     token,
     body: { quotaBytes, reason },
+  });
+}
+
+/** « Rappels inclus » — a PUT with the state rather than a toggle, so a retried request cannot flip it back. */
+export async function setRemindersIncluded(
+  token: string,
+  clinicId: string,
+  included: boolean,
+): Promise<PlatformRemindersSwitched> {
+  return consoleFetch<PlatformRemindersSwitched>(`/platform/clinics/${clinicId}/reminders`, {
+    method: "PUT",
+    token,
+    body: { included },
+  });
+}
+
+/** « Envoyer l'annonce » — `requestId` is the press's key, so a double-click is one announcement. */
+export async function sendRemindersAnnouncement(
+  token: string,
+  clinicId: string,
+  requestId: string,
+): Promise<PlatformRemindersAnnouncementQueued> {
+  return consoleFetch<PlatformRemindersAnnouncementQueued>(`/platform/clinics/${clinicId}/reminders/announcement`, {
+    method: "POST",
+    token,
+    body: { requestId },
   });
 }
 

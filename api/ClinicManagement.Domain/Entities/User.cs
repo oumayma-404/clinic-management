@@ -23,6 +23,8 @@ public class User : AggregateRoot<string> // Using Auth0 sub as ID (Cloud) or "l
     public const string RoleAdmin = "admin";
     public const string RoleDoctor = "doctor";
     public const string RoleSecretary = "secretary";
+    /// <summary>« Gestionnaire » — runs the cabinet like an admin, minus the money screens, the journal and admin accounts.</summary>
+    public const string RoleManager = "manager";
 
     /// <summary>
     /// The closed set of roles a clinic user may hold — the single authority for "is this a real role".
@@ -33,7 +35,7 @@ public class User : AggregateRoot<string> // Using Auth0 sub as ID (Cloud) or "l
     /// silently matched no policy at all.
     /// </para>
     /// </summary>
-    public static readonly IReadOnlyList<string> AssignableRoles = new[] { RoleAdmin, RoleDoctor, RoleSecretary };
+    public static readonly IReadOnlyList<string> AssignableRoles = new[] { RoleAdmin, RoleDoctor, RoleSecretary, RoleManager };
 
     public Guid ClinicId { get; private set; }
     public string Role { get; private set; } // one of AssignableRoles
@@ -550,6 +552,23 @@ public class User : AggregateRoot<string> // Using Auth0 sub as ID (Cloud) or "l
     /// </summary>
     public void DisableTotp()
     {
+        ClearTotp();
+        TokenVersion++;
+    }
+
+    /// <summary>
+    /// The holder turns their own second factor off from « Sécurité » (<c>sign-in-without-authenticator</c>,
+    /// owner's call 2026-11-29: « if user wants to opt out, he just opts out »): no code is asked and
+    /// <see cref="TokenVersion"/> is <b>not</b> bumped, so the session doing it — and the holder's other devices —
+    /// stay signed in. <see cref="DisableTotp"/> keeps the bump for an administrator or the vendor clearing
+    /// somebody else's factor.
+    ///
+    /// <para>⚠️ The caller must have loaded <see cref="RecoveryCodes"/>, as for <see cref="DisableTotp"/>.</para>
+    /// </summary>
+    public void OptOutOfTotp() => ClearTotp();
+
+    private void ClearTotp()
+    {
         ProtectedTotpSecret = null;
         TotpEnrolledAt = null;
         TotpEnrolmentStartedAt = null;
@@ -559,7 +578,6 @@ public class User : AggregateRoot<string> // Using Auth0 sub as ID (Cloud) or "l
         // opened is moot — and the codes it was proven with are gone on the line above.
         RevokeTotpReplacementGrant();
 
-        TokenVersion++;
         UpdatedAt = DateTime.UtcNow;
     }
 
@@ -708,4 +726,12 @@ public class User : AggregateRoot<string> // Using Auth0 sub as ID (Cloud) or "l
     public bool IsDoctor() => Role.Equals(RoleDoctor, StringComparison.OrdinalIgnoreCase);
     public bool IsSecretary() => Role.Equals(RoleSecretary, StringComparison.OrdinalIgnoreCase);
     public bool IsAdmin() => Role.Equals(RoleAdmin, StringComparison.OrdinalIgnoreCase);
+    public bool IsManager() => Role.Equals(RoleManager, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Admin or gestionnaire: the people who run the cabinet (team, settings, catalogues, backup). The handler twin of
+    /// the <c>AdminOrManager</c> policy. ⚠️ Not for the money screens, the journal or anything about an admin account —
+    /// those stay on <see cref="IsAdmin"/>.
+    /// </summary>
+    public bool RunsTheClinic() => IsAdmin() || IsManager();
 }

@@ -81,8 +81,9 @@ public sealed class RelayLocalEraser
 
         var files = await _files.DeleteByClinicAsync(clinicId, cancellationToken);
         var backups = EraseBackups();
-        _logger.LogWarning("The PC de secours's copy of clinic {ClinicId} was erased: rows, {Files} file(s) and {Backups} "
-                           + "backup folder(s)", clinicId, files, backups);
+        var dropped = RelayDroppedCuts.Erase(_lease.LocalDir);
+        _logger.LogWarning("The PC de secours's copy of clinic {ClinicId} was erased: rows, {Files} file(s), {Backups} "
+                           + "backup folder(s) and {Dropped} kept cut(s)", clinicId, files, backups, dropped);
         return files;
     }
 

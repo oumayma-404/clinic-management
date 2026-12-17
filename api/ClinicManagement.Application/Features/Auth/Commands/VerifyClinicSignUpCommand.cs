@@ -5,6 +5,7 @@ using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.DTOs;
+using ClinicManagement.Application.Features.Auth.Sessions;
 using ClinicManagement.Application.Features.Clinics;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
@@ -18,9 +19,10 @@ namespace ClinicManagement.Application.Features.Auth.Commands;
 /// through <see cref="LocalClinicProvisioning"/> — the same construction first-run <c>setup</c> and the
 /// <c>provision-clinic</c> verb use, making this its third caller and requiring no change to it.
 ///
-/// <para><b>It issues no session</b> (AC-12): no access token, no cookie, no refresh credential. Whoever clicked
-/// the link is whoever received the email, which is not the same as knowing the password — and the password is
-/// the credential the visitor already chose. They sign in at <c>/login</c> like anybody else.</para>
+/// <para><b>It opens the new cabinet's session</b> (<c>sign-in-without-authenticator</c>, reversing AC-12): the
+/// link proves the mailbox, the visitor chose the password a minute ago, and asking for it again on the next screen
+/// was a login nobody needed. The cabinet is committed first; a session that cannot be opened leaves
+/// <see cref="ClinicSignUpVerificationDto.Session"/> null and the page offers « Se connecter ».</para>
 ///
 /// <para>Under <c>Features/Auth/Commands</c> for the reason its sibling documents: the namespace is what
 /// <c>RealtimeBroadcastBehavior</c> keys on, and this must not announce a <c>clinics</c> change to a clinic
@@ -29,15 +31,25 @@ namespace ClinicManagement.Application.Features.Auth.Commands;
 public class VerifyClinicSignUpCommand : IRequest<Result<ClinicSignUpVerificationDto>>
 {
     public string Token { get; set; } = string.Empty;
+
+    /// <summary>« Rester connecté »; absent means yes — the screens tick it by default.</summary>
+    public bool? TrustDevice { get; set; }
+
+    public string? DeviceLabel { get; set; }
+
+    public string? ClientSurface { get; set; }
 }
 
-/// <summary>What the verification page renders. Carries no credential and no clinic id — see AC-12.</summary>
+/// <summary>What the verification page renders, and the session it opens.</summary>
 public class ClinicSignUpVerificationDto
 {
     public string Message { get; set; } = string.Empty;
 
     /// <summary>The clinic's name, so the page can confirm what was created rather than say « c'est fait ».</summary>
     public string ClinicName { get; set; } = string.Empty;
+
+    /// <summary>The new administrator's session, or null when it could not be opened (the cabinet exists either way).</summary>
+    public LoginResultDto? Session { get; set; }
 }
 
 public class VerifyClinicSignUpCommandHandler
@@ -61,11 +73,11 @@ public class VerifyClinicSignUpCommandHandler
     private readonly IClinicSubscriptionRepository _subscriptionRepository;
     private readonly ISubscriptionPolicy _subscriptionPolicy;
     private readonly IMessagingAllowanceRepository _messagingAllowanceRepository;
-    private readonly IMessagingAllowancePolicy _messagingAllowancePolicy;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ITransactionalEmailSender _emailSender;
     private readonly IPublicAppUrlProvider _appUrl;
     private readonly IPlatformAccountRepository _platformAccounts;
+    private readonly ISessionOpener _sessionOpener;
     private readonly ILogger<VerifyClinicSignUpCommandHandler> _logger;
 
     public VerifyClinicSignUpCommandHandler(
@@ -78,11 +90,11 @@ public class VerifyClinicSignUpCommandHandler
         IClinicSubscriptionRepository subscriptionRepository,
         ISubscriptionPolicy subscriptionPolicy,
         IMessagingAllowanceRepository messagingAllowanceRepository,
-        IMessagingAllowancePolicy messagingAllowancePolicy,
         IUnitOfWork unitOfWork,
         ITransactionalEmailSender emailSender,
         IPublicAppUrlProvider appUrl,
         IPlatformAccountRepository platformAccounts,
+        ISessionOpener sessionOpener,
         ILogger<VerifyClinicSignUpCommandHandler> logger)
     {
         _signupRepository = signupRepository;
@@ -94,11 +106,11 @@ public class VerifyClinicSignUpCommandHandler
         _subscriptionRepository = subscriptionRepository;
         _subscriptionPolicy = subscriptionPolicy;
         _messagingAllowanceRepository = messagingAllowanceRepository;
-        _messagingAllowancePolicy = messagingAllowancePolicy;
         _unitOfWork = unitOfWork;
         _emailSender = emailSender;
         _appUrl = appUrl;
         _platformAccounts = platformAccounts;
+        _sessionOpener = sessionOpener;
         _logger = logger;
     }
 
@@ -179,7 +191,6 @@ public class VerifyClinicSignUpCommandHandler
                 _subscriptionRepository,
                 _subscriptionPolicy,
                 _messagingAllowanceRepository,
-                _messagingAllowancePolicy,
                 _unitOfWork,
                 _clinicCatalogSeeder,
                 _logger,
@@ -219,11 +230,14 @@ public class VerifyClinicSignUpCommandHandler
                 _logger,
                 cancellationToken);
 
+            var session = await OpenSessionAsync(provisioned.Value.Admin, request, cancellationToken);
+
             return Result<ClinicSignUpVerificationDto>.Success(new ClinicSignUpVerificationDto
             {
                 ClinicName = clinic.Name,
                 Message = "Votre cabinet est créé. Vous pouvez maintenant vous connecter avec l'adresse e-mail "
-                          + "et le mot de passe que vous avez choisis."
+                          + "et le mot de passe que vous avez choisis.",
+                Session = session
             });
         }
         catch (ConflictException ex)
@@ -238,6 +252,34 @@ public class VerifyClinicSignUpCommandHandler
             _logger.LogError(ex, "Clinic signup verification failed.");
             return Result<ClinicSignUpVerificationDto>.Failure(
                 "La vérification n'a pas pu aboutir. Veuillez réessayer.");
+        }
+    }
+
+    /// <summary>
+    /// Best-effort, after the cabinet is committed: a failure here must not turn « votre cabinet est créé » into a
+    /// refusal, since the link is already spent and a second click would be refused.
+    /// </summary>
+    private async Task<LoginResultDto?> OpenSessionAsync(
+        User admin, VerifyClinicSignUpCommand request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var session = await _sessionOpener.StageAsync(
+                admin,
+                new SessionRequest(request.TrustDevice ?? true, request.DeviceLabel, request.ClientSurface),
+                SessionProof.Mailbox,
+                cancellationToken);
+            if (session is not null)
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
+            return session;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "The new cabinet's first session could not be opened; the visitor signs in instead.");
+            return null;
         }
     }
 
@@ -264,17 +306,10 @@ public class VerifyClinicSignUpCommandHandler
     /// <summary>
     /// The « bienvenue » e-mail: the cabinet exists, here is how to get into it the first time.
     ///
-    /// <para><b>Why a second message rather than more of the verification one.</b> The verification e-mail is
-    /// read <i>before</i> the account exists and has exactly one job — one link, one click; a walk-through
-    /// of a second factor nobody can enrol yet competes with the only button that matters (see
-    /// <c>EmailContent.Action</c>). This one arrives at the moment every step in it is actually possible.</para>
-    ///
-    /// <para>⚠️ <b>The six steps are what <c>TotpEnrolmentStep</c> and the login screen really
-    /// render</b>, in that order — not a description of what enrolling a second factor is usually like. The
-    /// two that exist because people trip on them: installing the authenticator is <b>its own step</b> (the app
-    /// says « ouvrez votre application d'authentification » and a first-time owner has none), and the recovery
-    /// codes say <i>where</i> to put them, because « conservez-les » is advice everybody follows by
-    /// screenshotting the phone that is the single point of failure.</para>
+    /// <para><b>Why a second message rather than more of the verification one.</b> The verification e-mail has
+    /// exactly one job — one link, one click (see <c>EmailContent.Action</c>). This one arrives once the cabinet
+    /// exists and the visitor is already inside it, so it says how to come back and what to do first. The code is
+    /// optional (<c>sign-in-without-authenticator</c>), so it is one sentence, not a walkthrough.</para>
     ///
     /// <para>⚠️ <b>It deliberately carries NO button.</b> Every other e-mail's call to action is a link
     /// the reader must follow; this one's would be « Me connecter », and the practices this is written for are
@@ -302,14 +337,12 @@ public class VerifyClinicSignUpCommandHandler
                 {
                     Title = "Bienvenue sur APEXA",
                     Preheader =
-                        "Votre cabinet est créé. Six étapes pour votre première connexion.",
+                        "Votre cabinet est créé. Votre e-mail et votre mot de passe suffisent pour revenir.",
                     Greeting = EmailGreeting.For(fullName),
                     Intro =
                     [
-                        "Votre cabinet est créé et votre compte administrateur est prêt. Votre "
-                        + "première connexion demande une étape de plus que les suivantes : APEXA "
-                        + "protège les dossiers de vos patients avec un code à six chiffres, en plus de "
-                        + "votre mot de passe. Vous ne le mettez en place qu'une seule fois."
+                        "Votre cabinet est créé et votre compte administrateur est prêt. Pour revenir dans "
+                        + "APEXA, votre adresse e-mail et votre mot de passe suffisent."
                     ],
                     Details =
                     [
@@ -317,43 +350,28 @@ public class VerifyClinicSignUpCommandHandler
                         new EmailDetail("APEXA dans un navigateur", $"{_appUrl.BaseUrl}/login", IsLink: true),
                         new EmailDetail("Vidéos : vos premiers pas", TutorialsPageUrl, IsLink: true)
                     ],
-                    StepsTitle = "Votre première connexion, étape par étape",
+                    StepsTitle = "Vos premiers pas",
                     Steps =
                     [
                         new EmailStep(
-                            "Installez Google Authenticator sur votre téléphone",
-                            "Gratuit, sur le Play Store ou l'App Store. Microsoft Authenticator et FreeOTP "
-                            + "fonctionnent aussi si vous en avez déjà un."),
+                            "Invitez votre secrétaire",
+                            "Dans « Utilisateurs », « Inviter un collègue » : elle reçoit un lien par e-mail et "
+                            + "choisit son mot de passe."),
                         new EmailStep(
-                            "Revenez dans APEXA et saisissez votre identifiant et votre mot de passe",
-                            "Dans l'application Windows si vous l'avez installée — sinon à l'adresse "
-                            + "ci-dessus, dans votre navigateur. Le mot de passe est celui que vous venez de "
-                            + "choisir à l'inscription."),
+                            "Installez APEXA sur le poste du cabinet et sur votre téléphone",
+                            "Les applications Windows et Android se téléchargent sur " + InstallPageUrl + "."),
                         new EmailStep(
-                            "APEXA affiche un QR code : scannez-le avec l'application",
-                            "Dans Google Authenticator, touchez « + » puis « Scanner un QR code ». Si vous lisez "
-                            + "ce message sur le téléphone lui-même, utilisez plutôt le bouton "
-                            + "« Ouvrir dans mon application d'authentification »."),
-                        new EmailStep(
-                            "Recopiez dans APEXA le code à six chiffres affiché par l'application",
-                            "Il change toutes les trente secondes, c'est normal."),
-                        new EmailStep(
-                            "Mettez de côté les huit codes de secours qu'APEXA vous donne",
-                            "Imprimez-les ou notez-les, et rangez-les ailleurs que dans le téléphone : "
-                            + "ils servent précisément le jour où vous ne l'avez plus. Ils ne sont "
-                            + "affichés qu'une fois."),
-                        new EmailStep(
-                            "Connectez-vous avec un nouveau code à six chiffres",
-                            "Vous êtes dans votre cabinet. À chaque connexion suivante : mot de passe, "
-                            + "puis le code du moment.")
+                            "Enregistrez votre premier patient",
+                            "Le tableau de bord vous guide pas à pas.")
                     ],
                     Outro =
                     [
                         "Le même compte ouvre APEXA partout : l'application Windows sur le poste du "
                         + "cabinet, l'application Android sur un téléphone, ou simplement un navigateur — "
                         + "vous n'avez rien à recréer d'un appareil à l'autre.",
-                        "Les applications Windows et Android se téléchargent sur " + InstallPageUrl
-                        + ". La page prévient de l'écran bleu « Windows a protégé votre PC » "
+                        "Pour protéger davantage votre compte, vous pouvez activer la double authentification "
+                        + "dans « Sécurité ».",
+                        "La page de téléchargement prévient de l'écran bleu « Windows a protégé votre PC » "
                         + "que Windows affiche à la première installation — ce n'est pas une alerte de "
                         + "virus, et elle montre où cliquer. Sur iPhone, il n'y a rien à installer : ouvrez "
                         + "l'adresse dans Safari, touchez « Partager » puis « Sur l'écran "

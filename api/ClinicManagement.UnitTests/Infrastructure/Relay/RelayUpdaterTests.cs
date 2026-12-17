@@ -263,6 +263,34 @@ public sealed class RelayUpdaterTests : IDisposable
         Assert.Single(_launcher.Launches);
     }
 
+    // A landed build is checked against the cloud at once: its migrations may have rewritten rows outside the change log.
+    [Fact]
+    public async Task A_Landed_Update_Makes_The_Next_Tick_Compare_The_Copy_With_The_Cloud()
+    {
+        var landed = Needed with
+        {
+            UpdateBuild = "build-2", UpdateStartedAtUtc = T0, UpdateLaunchedAtUtc = T0, LastDigestAtUtc = T0.AddMinutes(-5),
+        };
+        _now = T0 + TimeSpan.FromHours(1);
+
+        var settled = await Updater().SettleAsync(landed);
+
+        Assert.Null(settled.UpdateBuild);
+        Assert.Null(settled.LastDigestAtUtc);
+    }
+
+    // A series that never launched settles without touching the hourly check.
+    [Fact]
+    public async Task A_Series_That_Never_Launched_Keeps_The_Hourly_Check_Where_It_Was()
+    {
+        var abandoned = Needed with { UpdateBuild = "build-2", UpdateStartedAtUtc = T0, LastDigestAtUtc = T0.AddMinutes(-5) };
+
+        var settled = await Updater().SettleAsync(abandoned);
+
+        Assert.Null(settled.UpdateBuild);
+        Assert.Equal(T0.AddMinutes(-5), settled.LastDigestAtUtc);
+    }
+
     // ---- « Mise à jour » on the card ----------------------------------------------------------------------------
 
     [Fact]

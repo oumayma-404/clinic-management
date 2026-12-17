@@ -101,7 +101,7 @@ public class GetCaisseSummaryQueryHandler : IRequestHandler<GetCaisseSummaryQuer
             // They used to be netted into CashIn — correct arithmetically, and wrong the moment the caisse gained
             // an « extrait »: a statement shows a refund leaving the till, so a CashIn that had already absorbed
             // it meant the lines could not sum to the total above them. CashIn is now gross.
-            var refunds = await _creditNoteRepository.GetRefundedBetweenAsync(clinicId, from, to, cancellationToken);
+            var refunds = await _creditNoteRepository.GetRefundedBetweenAsync(clinicId, from, to, cancellationToken: cancellationToken);
             var cashIn = invoiceCollected + installmentCollected;
             var cashOut = await _expenseRepository.GetTotalBetweenAsync(clinicId, from, to, cancellationToken);
 

@@ -4,8 +4,8 @@ import type { ReminderDeliveryStatus } from "@/lib/api/reminder-settings"
 /**
  * **The one place a delivery status is given a colour**, for every surface on « Rappels » that carries one.
  *
- * <p>Four surfaces read this: the counter tiles (`reminder-counters.tsx`), the log's status pill and row stripe
- * and reason line (`reminder-log-table.tsx`), the toolbar's active-filter pill, and the empty states. They used
+ * <p>Three surfaces read this: the status chips (`reminder-status-chips.tsx`), the log's status pill and row stripe
+ * and reason line (`reminder-log-table.tsx`), and the empty states. They used
  * to hold <b>three parallel maps</b> — a class map, a stripe-colour map and a reason-colour map, plus a fourth
  * dot-colour map on the page itself — which is four chances for « bloqué » to mean amber in one place and
  * something else two components over.</p>

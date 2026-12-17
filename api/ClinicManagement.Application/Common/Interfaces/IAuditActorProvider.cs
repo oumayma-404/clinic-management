@@ -111,6 +111,18 @@ public readonly record struct AuditActor(string UserId, string? Email)
         new($"{ConsolePrefix}{accountId}", email);
 
     /// <summary>
+    /// The console account a stored actor names (<c>console|{guid}</c>), or null for anyone else — the inverse of
+    /// <see cref="Console"/>, for a job acting later on a console account's decision.
+    /// </summary>
+    public static Guid? ConsoleAccountIdOf(string? userId) =>
+        userId is not null
+        && userId.StartsWith(ConsolePrefix, StringComparison.Ordinal)
+        && Guid.TryParse(userId.AsSpan(ConsolePrefix.Length), out var accountId)
+        && accountId != Guid.Empty
+            ? accountId
+            : null;
+
+    /// <summary>
     /// This same actor, marked as restoring an archive. Idempotent, so a nested declaration cannot produce
     /// <c>restore|restore|…</c>. See <see cref="RestorePrefix"/>.
     /// </summary>

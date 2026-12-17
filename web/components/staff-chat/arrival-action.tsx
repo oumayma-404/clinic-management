@@ -40,8 +40,15 @@ export interface ArrivalControl {
  *
  * `control` is null when there is nothing to offer — not today, cancelled, no patient, or the chat is unavailable.
  * `active` is the host's menu being open: the shared read only runs then, so a week of agenda blocks costs nothing.
+ * `onSent` runs after the server accepted it: the arrival also writes the visit, so a host holding its version re-reads
+ * it — the button keeps spinning until that is done, and the callback must not throw.
  */
-export function useArrivalAction(appointment: AppointmentDto | null, active: boolean, onClose: () => void): {
+export function useArrivalAction(
+  appointment: AppointmentDto | null,
+  active: boolean,
+  onClose: () => void,
+  onSent?: () => Promise<void> | void,
+): {
   control: ArrivalControl | null
   dialog: ReactNode
 } {
@@ -63,6 +70,7 @@ export function useArrivalAction(appointment: AppointmentDto | null, active: boo
       onClose()
       const dentist = message.appointment?.dentistName
       toast.success(dentist ? `Arrivée signalée au ${dentist}` : "Arrivée signalée")
+      await onSent?.()
     } catch (err) {
       // Someone announced it between the read and the press: say who, and ask (EC-5).
       if (err instanceof ApiError && err.code === StaffChatCode.ArrivalAlreadySent) {

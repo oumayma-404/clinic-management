@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation"
 import { patientOutstandingHref } from "@/components/patient/patient-outstanding-strip"
 import { paymentMethodLabel } from "@/components/factures/invoice-labels"
 import { cn } from "@/lib/utils"
+import { isPatientSearchable, PATIENT_SEARCH_PLACEHOLDER, patientResultDetail } from "@/lib/patient-search"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -118,6 +119,7 @@ import { PlanTimeline } from "./plan-timeline"
 import { seanceCountLabel } from "./plan-act-pips"
 import { InstallmentPaymentModal } from "./installment-payment-modal"
 import { ReviseInstallmentsModal } from "./revise-installments-modal"
+import { ficheHref } from "@/lib/visits/fiche-door"
 import { VoidInstallmentPayment } from "./void-installment-payment"
 import { SettlePlanModal } from "./settle-plan-modal"
 import { TreatmentPlanFormModal } from "./treatment-plan-form-modal"
@@ -433,7 +435,7 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
   useEffect(() => {
     if (!reassignOpen) return
     const term = patientQuery.trim()
-    if (term.length < 2) {
+    if (!isPatientSearchable(term)) {
       setPatientResults(null)
       return
     }
@@ -1593,7 +1595,7 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
             kind: "record",
             label: `Enregistrer la fiche : ${step?.label ?? nextAct.designationFr}`,
             icon: FilePlus2,
-            run: () => router.push(`/patients/${plan.patientId}?addRecord=1&appointmentId=${appointmentId}`),
+            run: () => router.push(ficheHref(plan.patientId, appointmentId)),
           }
         }
         return null
@@ -2890,6 +2892,8 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
         presetPatientName={plan.patientName ?? "Patient"}
         presetPlanId={plan.id}
         presetPlanActs={bookingQueue[0]}
+        // The treatment's own dentist books its next séance, not whoever is signed in (cabinet de groupe A5).
+        defaultDoctorId={plan.doctorId ?? undefined}
         onSuccess={finishCurrentBooking}
       />
 
@@ -3544,7 +3548,7 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
                   setPatientQuery(e.target.value)
                   setPatientDraft(null)
                 }}
-                placeholder="Nom ou prénom…"
+                placeholder={PATIENT_SEARCH_PLACEHOLDER}
                 disabled={busy}
                 autoComplete="off"
               />
@@ -3553,7 +3557,7 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
               </p>
             </div>
 
-            {patientQuery.trim().length >= 2 && (
+            {isPatientSearchable(patientQuery) && (
               <div className="max-h-56 space-y-1 overflow-y-auto rounded-md border p-1">
                 {patientResults === null ? (
                   <p className="p-2 text-xs text-muted-foreground">Recherche…</p>
@@ -3574,6 +3578,11 @@ export function PlanWorkspace({ plan, onChanged }: PlanWorkspaceProps) {
                     >
                       <span className="min-w-0 [overflow-wrap:anywhere]">
                         {candidate.firstName} {candidate.lastName}
+                        {patientResultDetail(candidate) && (
+                          <span className="block text-xs tabular-nums text-muted-foreground">
+                            {patientResultDetail(candidate)}
+                          </span>
+                        )}
                       </span>
                       {candidate.id === plan.patientId && (
                         <span className="shrink-0 text-2xs text-muted-foreground">patient actuel</span>

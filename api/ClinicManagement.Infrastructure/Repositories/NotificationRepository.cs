@@ -216,6 +216,45 @@ public class NotificationRepository : INotificationRepository
             .ToPagedResultAsync(paging, cancellationToken);
     }
 
+    public async Task<ReminderLogStatusCounts> GetClinicLogStatusCountsAsync(
+        Guid clinicId,
+        NotificationType? channel,
+        DateTime? fromUtc,
+        DateTime? toUtcInclusive,
+        CancellationToken cancellationToken = default)
+    {
+        // The same filters as GetClinicLogAsync minus the status — each chip counts what tapping it will list.
+        var query = _context.Notifications.Where(n => n.ClinicId == clinicId);
+
+        if (channel.HasValue)
+        {
+            query = query.Where(n => n.Type == channel.Value);
+        }
+
+        if (fromUtc.HasValue)
+        {
+            query = query.Where(n => n.ScheduledFor >= fromUtc.Value);
+        }
+
+        if (toUtcInclusive.HasValue)
+        {
+            query = query.Where(n => n.ScheduledFor <= toUtcInclusive.Value);
+        }
+
+        var byStatus = await query
+            .GroupBy(n => n.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        int Of(NotificationStatus status) => byStatus.FirstOrDefault(x => x.Status == status)?.Count ?? 0;
+
+        return new ReminderLogStatusCounts(
+            Of(NotificationStatus.Sent),
+            Of(NotificationStatus.Pending),
+            Of(NotificationStatus.Blocked),
+            Of(NotificationStatus.Failed));
+    }
+
     public async Task<ReminderLogCounts> GetClinicLogCountsAsync(
         Guid clinicId,
         DateTime todayFromUtc,

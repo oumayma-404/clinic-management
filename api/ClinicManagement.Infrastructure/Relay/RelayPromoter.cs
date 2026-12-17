@@ -89,7 +89,7 @@ public sealed class RelayPromoter
 
         return new(RelayPromotionResult.Promoted,
             $"Ce PC est maintenant le serveur local {OfTheCabinet(credentials.ClinicName)}. Redémarrez-le pour qu'il "
-            + "fonctionne comme tel. À refaire sur ce serveur : les rappels SMS / WhatsApp, le lien Google Agenda et le "
+            + "fonctionne comme tel. À refaire sur ce serveur : les rappels SMS, le lien Google Agenda et le "
             + "code du cabinet (Paramètres), ainsi que la copie automatique des archives ; les postes du cabinet doivent "
             + "maintenant se connecter à ce PC.");
     }
@@ -103,7 +103,7 @@ public sealed class RelayPromoter
         var path = Path.Combine(localDir ?? LocalInstallPaths.LocalDir, RecordFileName);
         try
         {
-            return File.Exists(path) ? JsonSerializer.Deserialize<RelayPromotionRecord>(File.ReadAllText(path), Json) : null;
+            return File.Exists(path) ? JsonSerializer.Deserialize<RelayPromotionRecord>(AtomicFile.ReadAllText(path), Json) : null;
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {
@@ -186,7 +186,7 @@ public static class RelayInstallLayer
         error = null;
         try
         {
-            var root = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions
+            var root = JsonNode.Parse(AtomicFile.ReadAllText(path), documentOptions: new JsonDocumentOptions
             {
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,

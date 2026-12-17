@@ -1,4 +1,4 @@
-using ClinicManagement.Domain.Entities;
+using ClinicManagement.Application.Common;
 
 namespace ClinicManagement.Application.Features.Feedback;
 
@@ -59,13 +59,7 @@ public static class FeedbackRules
     public const int ActiveDaysLookback = 60;
 
     /// <summary>The author's role in French, for the notice and « Retours » (an unknown role passes through).</summary>
-    public static string RoleLabel(string? role) => User.NormalizeRole(role) switch
-    {
-        User.RoleAdmin => "Administrateur",
-        User.RoleDoctor => "Médecin",
-        User.RoleSecretary => "Secrétaire",
-        _ => role ?? string.Empty,
-    };
+    public static string RoleLabel(string? role) => RoleLabels.French(role);
 
     public static string? ParseKind(string? value) => Match(value, Kinds);
 

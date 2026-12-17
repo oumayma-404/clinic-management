@@ -1,4 +1,5 @@
 "use client"
+import { runsTheClinic } from "@/lib/auth/can"
 
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
@@ -23,6 +24,7 @@ import { LoadFailureNotice } from "@/components/ui/load-failure"
 import { NotificationPanel } from "@/components/notification-panel"
 import { StaffChatLauncher } from "@/components/staff-chat/staff-chat-launcher"
 import { HelpMenu } from "@/components/help-menu"
+import { NextPatientPill } from "@/components/waiting-room/next-patient-pill"
 import { BorneLink } from "@/components/team/borne-link"
 import { ClockChip } from "@/components/team/clock-chip"
 import { useClockStatus } from "@/components/team/clock-in-gate"
@@ -32,18 +34,20 @@ import { PostVisitReviewPopup } from "@/components/post-visit-review-popup"
 import { FeedbackPromptCard } from "@/components/feedback/feedback-prompt-card"
 import { useNotifications } from "@/lib/hooks/use-notifications"
 import { appointmentsApi } from "@/lib/api/appointments"
-import { patientsApi } from "@/lib/api/patients"
-import type { NotificationDto, PatientDto } from "@/lib/api/types"
+import type { NotificationDto } from "@/lib/api/types"
 import { RELAY_CARD_ID } from "@/lib/api/relay"
 import { USERS_LEAVE_TAB, USERS_LEAVE_TAB_EVENT } from "@/lib/staff-leave"
 import { cn } from "@/lib/utils"
+import { PATIENT_SEARCH_PLACEHOLDER, patientResultDetail, usePatientSearch } from "@/lib/patient-search"
 import { Bell, Search, LogOut, KeyRound, Loader2, UserCircle, Monitor, Sun, Moon, ArrowLeft } from "lucide-react"
 import { useTheme } from "next-themes"
 import { useMediaQuery } from "@/lib/hooks/use-media-query"
 import { useUserStatus } from "@/lib/hooks/use-user-status"
+import { ficheHref } from "@/lib/visits/fiche-door"
 
 /** Paramètres → « Équipe », where the bornes and the schémas are set up. */
 const TEAM_SETTINGS_HREF = "/settings#equipe"
+
 
 export function DashboardHeader() {
   const { user, isLoading, mode, logout } = useSession()
@@ -75,13 +79,12 @@ export function DashboardHeader() {
 
   // Global patient search (AC-6): type → debounced patient lookup → navigate to the selected patient.
   const [searchQuery, setSearchQuery] = useState("")
-  const [searchResults, setSearchResults] = useState<PatientDto[]>([])
+  const search = usePatientSearch(searchQuery, 8)
+  const searchResults = search.results ?? []
+  const searching = search.status === "pending"
+  /** Failed ≠ « nothing found » — the dropdown must not conflate them. */
+  const searchFailed = search.status === "failed"
   const [searchOpen, setSearchOpen] = useState(false)
-  const [searching, setSearching] = useState(false)
-  /** The last lookup **failed** — kept apart from "returned nothing", which the dropdown must not conflate. */
-  const [searchFailed, setSearchFailed] = useState(false)
-  /** Bumped by « Réessayer » — the term is unchanged, so only a token can re-trigger the debounced effect. */
-  const [searchRetry, setSearchRetry] = useState(0)
   const searchBoxRef = useRef<HTMLDivElement>(null)
   /**
    * Which result the keyboard is on; -1 = none.
@@ -94,50 +97,12 @@ export function DashboardHeader() {
   const resultsRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
+  // An answer for THIS term opens the list and preselects the top match, so Enter opens the obvious result.
   useEffect(() => {
-    const term = searchQuery.trim()
-    if (term.length < 2) {
-      setSearchResults([])
-      setSearchFailed(false)
-      setSearching(false)
-      return
-    }
-    setSearching(true)
-    let active = true
-    const handle = setTimeout(async () => {
-      try {
-        const results = await patientsApi.list({ searchTerm: term, limit: 8 })
-        if (active) {
-          setSearchFailed(false)
-          setSearchResults(results)
-          setSearchOpen(true)
-          // Preselect the top match: after typing a name, Enter should open the obvious result without a
-          // preparatory ↓. Reset on every new result set so the highlight never points at a stale row.
-          setActiveIndex(results.length > 0 ? 0 : -1)
-        }
-      } catch {
-        /*
-         * ⚠️ Recorded, not swallowed into `[]`.
-         *
-         * The old `catch { setSearchResults([]) }` rendered « Aucun patient ne correspond. » for a network failure — about
-         * a twelve-year patient, on the fastest route to a file in the whole product. « This patient does not exist »
-         * and « we could not ask » are different answers and only one of them is ever true here.
-         */
-        if (active) {
-          setSearchFailed(true)
-          setSearchResults([])
-          setSearchOpen(true)
-          setActiveIndex(-1)
-        }
-      } finally {
-        if (active) setSearching(false)
-      }
-    }, 250)
-    return () => {
-      active = false
-      clearTimeout(handle)
-    }
-  }, [searchQuery, searchRetry])
+    if (search.status !== "answered" && search.status !== "failed") return
+    setSearchOpen(true)
+    setActiveIndex(search.status === "answered" && (search.results?.length ?? 0) > 0 ? 0 : -1)
+  }, [search.status, search.results])
 
   /*
    * ⌘K / Ctrl-K focuses the patient search.
@@ -174,7 +139,6 @@ export function DashboardHeader() {
   const goToPatient = (id: string) => {
     setSearchOpen(false)
     setSearchQuery("")
-    setSearchResults([])
     setActiveIndex(-1)
     router.push(`/patients/${id}`)
   }
@@ -221,7 +185,7 @@ export function DashboardHeader() {
         return true
       case "AttendanceBorneInstalled":
         // The admin checks it in « Équipe »; for the device's owner the row says everything.
-        if (user?.role === "admin") router.push(TEAM_SETTINGS_HREF)
+        if (runsTheClinic(user?.role)) router.push(TEAM_SETTINGS_HREF)
         return true
       case "AttendanceBorneNotReceived":
       case "AttendanceSchemaBlocked":
@@ -252,7 +216,7 @@ export function DashboardHeader() {
           return // keep it pending rather than navigate to a dead page (mirrors the popup)
         }
         if (!patientId) return
-        router.push(`/patients/${patientId}?addRecord=1&appointmentId=${encodeURIComponent(appointmentId)}`)
+        router.push(ficheHref(patientId, appointmentId))
       })()
       return
     }
@@ -294,7 +258,7 @@ export function DashboardHeader() {
       router.push("/mes-presences")
     } else if (notification.targetKind === "StaffLeaveRequest") {
       // conges-secretaires — an admin decides on « Utilisateurs → Congés », a secretary reads her answer on « Congés ».
-      if (user?.role === "admin") {
+      if (runsTheClinic(user?.role)) {
         router.push(`/users?onglet=${USERS_LEAVE_TAB}`)
         window.dispatchEvent(new CustomEvent(USERS_LEAVE_TAB_EVENT))
       } else {
@@ -365,7 +329,7 @@ export function DashboardHeader() {
           <input
             ref={searchInputRef}
             type="search"
-            placeholder="Rechercher un patient…"
+            placeholder={PATIENT_SEARCH_PLACEHOLDER}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onFocus={() => {
@@ -422,7 +386,7 @@ export function DashboardHeader() {
             </kbd>
           )}
 
-          {searchOpen && searchQuery.trim().length >= 2 && (
+          {searchOpen && search.status !== "idle" && (
             <div
               id="patient-search-results"
               ref={resultsRef}
@@ -438,36 +402,37 @@ export function DashboardHeader() {
                 <LoadFailureNotice
                   message="La recherche n'a pas abouti."
                   detail="Ce patient existe peut-être."
-                  onRetry={() => setSearchRetry((n) => n + 1)}
+                  onRetry={search.retry}
                   className="border-0 bg-transparent"
                 />
               ) : searchResults.length === 0 ? (
-                <p className="px-3 py-2 text-sm text-muted-foreground">Aucun patient ne correspond.</p>
+                search.status === "answered" && <p className="px-3 py-2 text-sm text-muted-foreground">Aucun patient ne correspond.</p>
               ) : (
-                searchResults.map((patient, index) => (
-                  <button
-                    key={patient.id}
-                    id={`patient-search-option-${index}`}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    type="button"
-                    // The keyboard highlight and the mouse hover are the same visual state on purpose —
-                    // two competing highlights in one list is how a user loses track of what Enter will do.
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => goToPatient(patient.id)}
-                    className={cn(
-                      "flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm transition-colors",
-                      index === activeIndex ? "bg-accent text-accent-foreground" : "hover:bg-accent",
-                    )}
-                  >
-                    <span className="font-medium">
-                      {patient.firstName} {patient.lastName}
-                    </span>
-                    {patient.phoneNumber && (
-                      <span className="text-xs text-muted-foreground">{patient.phoneNumber}</span>
-                    )}
-                  </button>
-                ))
+                searchResults.map((patient, index) => {
+                  const detail = patientResultDetail(patient)
+                  return (
+                    <button
+                      key={patient.id}
+                      id={`patient-search-option-${index}`}
+                      role="option"
+                      aria-selected={index === activeIndex}
+                      type="button"
+                      // The keyboard highlight and the mouse hover are the same visual state on purpose —
+                      // two competing highlights in one list is how a user loses track of what Enter will do.
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onClick={() => goToPatient(patient.id)}
+                      className={cn(
+                        "flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm transition-colors",
+                        index === activeIndex ? "bg-accent text-accent-foreground" : "hover:bg-accent",
+                      )}
+                    >
+                      <span className="font-medium">
+                        {patient.firstName} {patient.lastName}
+                      </span>
+                      {detail && <span className="text-xs tabular-nums text-muted-foreground">{detail}</span>}
+                    </button>
+                  )
+                })
               )}
             </div>
           )}
@@ -480,6 +445,8 @@ export function DashboardHeader() {
         <ClockChip onOpen={() => setClockOpen(true)} />
 
         {attendanceEnabled && <BorneLink variant="header" />}
+
+        <NextPatientPill />
 
         <HelpMenu />
 

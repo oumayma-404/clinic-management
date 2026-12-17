@@ -1,3 +1,5 @@
+using System.Globalization;
+using ClinicManagement.Application.DTOs;
 using ClinicManagement.Application.Common;
 using ClinicManagement.Application.Common.Services;
 using ClinicManagement.Domain.Entities;
@@ -27,6 +29,23 @@ public enum FreeDayState
 /// <param name="Date">The clinic-local day.</param>
 /// <param name="Starts">The free clinic-local start times, on the quarter hour, in order.</param>
 public sealed record FreeDay(DateOnly Date, FreeDayState State, IReadOnlyList<TimeOnly> Starts);
+
+/// <summary>
+/// The wire shape of <see cref="FreeSlotFinder.FindAsync"/>'s answer — one mapping for « Reporter » and the booking
+/// dialog's slot strip, so the two never format a day or a time differently.
+/// </summary>
+public static class FreeDayMapping
+{
+    public static FreeSlotsDto ToDto(this IReadOnlyList<FreeDay> days) => new()
+    {
+        Days = days.Select(day => new FreeDayDto
+        {
+            Date = day.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            State = day.State.ToString(),
+            Starts = day.Starts.Select(start => start.ToString("HH:mm", CultureInfo.InvariantCulture)).ToList(),
+        }).ToList(),
+    };
+}
 
 /// <summary>
 /// The times a practitioner is free to take a booking of a given length — answered with <b>the booking guard's own

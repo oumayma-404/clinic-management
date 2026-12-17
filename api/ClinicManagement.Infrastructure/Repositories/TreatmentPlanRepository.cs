@@ -103,6 +103,7 @@ public class TreatmentPlanRepository : ITreatmentPlanRepository
         // Matched in SQL over the whole clinic, never over the page — see the interface. Null/blank leaves the
         // list untouched rather than matching nothing.
         var pattern = string.IsNullOrWhiteSpace(searchTerm) ? null : SearchTerm.ToLikePattern(searchTerm);
+        var patientIds = PatientRepository.MatchingIds(_context.Patients, searchTerm);
         // Projected in SQL, one row per act — see the interface for why the list cannot be paged over plans.
         // The status filter is the stored TreatmentPlanItem.Status, which is exactly why that column is stored
         // and recomputed rather than derived on read: a domain property over the step rows has no translation.
@@ -203,12 +204,7 @@ public class TreatmentPlanRepository : ITreatmentPlanRepository
                       || (item.Status == TreatmentPlanItemStatus.Planned && item.Steps.Any()))
                   && (pattern == null
                       || EF.Functions.ILike(SqlSearch.Unaccent(plan.Number)!, pattern, SqlSearch.EscapeString)
-                      || _context.Patients.Any(pa =>
-                          pa.Id == plan.PatientId
-                          && (EF.Functions.ILike(
-                                  SqlSearch.Unaccent(pa.FirstName + " " + pa.LastName)!, pattern, SqlSearch.EscapeString)
-                              || EF.Functions.ILike(
-                                  SqlSearch.Unaccent(pa.LastName + " " + pa.FirstName)!, pattern, SqlSearch.EscapeString))))
+                      || patientIds.Contains(plan.PatientId))
             /*
              * ⚠️ **By what is due, not by what was quoted last.** The order was `plan.CreatedAt descending` —
              * the most recently written devis first — which answers « qu'a-t-on convenu récemment ? » on a
@@ -359,16 +355,13 @@ public class TreatmentPlanRepository : ITreatmentPlanRepository
         var pattern = SearchTerm.ToLikePattern(searchTerm);
         if (pattern is not null)
         {
+            var patientIds = PatientRepository.MatchingIds(_context.Patients, searchTerm);
             query = query.Where(p =>
                 EF.Functions.ILike(SqlSearch.Unaccent(p.Number)!, pattern, SqlSearch.EscapeString)
                 || EF.Functions.ILike(SqlSearch.Unaccent(p.Title)!, pattern, SqlSearch.EscapeString)
                 || EF.Functions.ILike(SqlSearch.Unaccent(p.Notes)!, pattern, SqlSearch.EscapeString)
-                // BOTH name orders: the app renders « Nom Prénom » — see `PatientRepository.ApplySearch`.
-                || _context.Patients.Any(pa => pa.Id == p.PatientId
-                    && (EF.Functions.ILike(
-                            SqlSearch.Unaccent(pa.FirstName + " " + pa.LastName)!, pattern, SqlSearch.EscapeString)
-                        || EF.Functions.ILike(
-                            SqlSearch.Unaccent(pa.LastName + " " + pa.FirstName)!, pattern, SqlSearch.EscapeString))));
+                // The patients page's own rule (name either order, any phone, N°).
+                || patientIds.Contains(p.PatientId));
         }
 
         return await query

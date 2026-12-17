@@ -140,6 +140,34 @@ test("CHAT-02 · « Signaler l'arrivée » from the visit's window lands in the 
   )
 })
 
+test("CHAT-09 · after « Signaler l'arrivée » the same RDV window still saves — never « modifié par quelqu'un d'autre »", async ({
+  page,
+  api,
+  arrange,
+  patient,
+}) => {
+  const dentist = await colleague(api, "doctor")
+  const p = await patient("Chat-arrivee-save")
+  const visit = await visitToday(api, arrange, p.id, dentist.doctorId!)
+
+  const dialog = await openVisit(page, visit.id)
+  await dialog.getByRole("button", { name: /^Signaler l'arrivée$/ }).click()
+  await expect(page.getByText(/Arrivée signalée au Dr /).first()).toBeVisible()
+  // The arrival wrote the visit itself — that write is what aged the version the window held.
+  expect((await api.appointment(visit.id)).waitingRoom?.lane).toBe("Waiting")
+
+  // Then what the window was opened for: a note, and « Enregistrer » — the press that was refused in production.
+  const note = `E2E après l'arrivée ${stamp()}`
+  await dialog.getByRole("button", { name: /Notes et options/ }).click()
+  await dialog.getByPlaceholder(/Ajouter des notes/).fill(note)
+  await dialog.getByRole("button", { name: /^Enregistrer$/ }).click()
+
+  await expect(dialog).toBeHidden()
+  const saved = await api.appointment(visit.id)
+  expect(saved.notes).toBe(note)
+  expect(saved.waitingRoom?.lane, "the save kept the arrival").toBe("Waiting")
+})
+
 test("CHAT-03 · an arrival already sent is refused with who sent it, unless resent on purpose", async ({
   api,
   arrange,

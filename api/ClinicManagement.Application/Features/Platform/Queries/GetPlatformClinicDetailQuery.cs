@@ -62,6 +62,8 @@ public class GetPlatformClinicDetailQueryHandler
     private readonly IClinicReminderSettingsRepository _reminderSettings;
     private readonly IVendorMessagingAvailability _vendorMessaging;
     private readonly IClinicRelayRepository _relays;
+    /// <summary>The « rappels activés » announcement's status. Optional like <see cref="_storage"/>: absent reads « none ».</summary>
+    private readonly IPlatformNewsRepository? _news;
     private readonly ILogger<GetPlatformClinicDetailQueryHandler> _logger;
 
     public GetPlatformClinicDetailQueryHandler(
@@ -77,9 +79,11 @@ public class GetPlatformClinicDetailQueryHandler
         IVendorMessagingAvailability vendorMessaging,
         IClinicRelayRepository relays,
         ILogger<GetPlatformClinicDetailQueryHandler> logger,
-        IClinicStoragePolicy? storage = null)
+        IClinicStoragePolicy? storage = null,
+        IPlatformNewsRepository? news = null)
     {
         _storage = storage;
+        _news = news;
         _relays = relays;
         _activityRepository = activityRepository;
         _userRepository = userRepository;
@@ -274,9 +278,40 @@ public class GetPlatformClinicDetailQueryHandler
                     CancelReason: e.CancelReason,
                     IfCancelled: e.IsCancelled
                         ? null
-                        : PreviewCancellation(ledger, e.Id, row, clinicToday));
+                        : PreviewCancellation(ledger, e.Id, row, clinicToday),
+                    IncludesReminders: e.IncludesReminders,
+                    RemindersStartOn: e.IncludesReminders && !e.IsCancelled ? span?.FromDay : null,
+                    RemindersStartedAt: e.RemindersStartedAtUtc);
             })
             .ToList();
+    }
+
+    /// <summary>The announcement of the reminders now on, or null when this activation was never announced.</summary>
+    private async Task<PlatformRemindersAnnouncementDto?> ReadRemindersAnnouncementAsync(
+        Guid clinicId, CancellationToken cancellationToken)
+    {
+        if (_news is null)
+        {
+            return null;
+        }
+
+        var latest = await _news.GetLatestClinicAnnouncementAsync(
+            clinicId, PlatformNewsTopic.RemindersActivated, cancellationToken);
+        if (latest is null)
+        {
+            return null;
+        }
+
+        var subscription = await _subscriptions.GetByClinicAsync(clinicId, cancellationToken);
+        return RemindersActivatedAnnouncement.BelongsToCurrentActivation(latest.CreatedAtUtc, subscription)
+            ? new PlatformRemindersAnnouncementDto(
+                latest.Id,
+                latest.CreatedAtUtc,
+                latest.Recipients,
+                latest.Sent,
+                latest.Failed,
+                InProgress: latest.CompletedAtUtc is null)
+            : null;
     }
 
     /// <summary>
@@ -352,6 +387,7 @@ public class GetPlatformClinicDetailQueryHandler
             StandingAllowance: MessagingAllowanceLedger.StandingInForce(ledger, monthKey),
             SenderState: senderState.ToString(),
             SenderStateLabel: MessagingSender.Label(senderState),
+            WhatsAppOffered: _vendorMessaging.OffersWhatsApp,
             // Null stays « we do not track a template for this cabinet », which the console states rather than
             // rendering « Modèle non soumis » about one sending perfectly well on the install's own template.
             TemplateStatus: settings?.WhatsAppTemplateStatus?.ToString(),
@@ -364,7 +400,18 @@ public class GetPlatformClinicDetailQueryHandler
             // this feature is defined against).
             TemplateCategory: settings?.WhatsAppTemplateCategory,
             TemplateCategoryLabel: MessagingAllowanceLabels.TemplateCategory(settings?.WhatsAppTemplateCategory),
-            Entries: history);
+            Entries: history,
+            CarriedIn: row.HasMessagingMonth ? row.MessagingCarriedIn : null,
+            RemindersIncluded: row.RemindersIncluded,
+            Announcement: row.RemindersIncluded
+                ? await ReadRemindersAnnouncementAsync(row.ClinicId, cancellationToken)
+                : null,
+            // A paid period sold « avec rappels SMS » that has not begun yet: the day they switch on.
+            RemindersStartOn: row.RemindersIncluded
+                ? null
+                : IncludedReminders.StartsOn(
+                    await _subscriptions.GetEntriesAsync(row.ClinicId, cancellationToken),
+                    ClinicClock.ClinicToday()));
     }
 
     /// <summary>
@@ -393,14 +440,18 @@ public class GetPlatformClinicDetailQueryHandler
             .Select(e => e.Id == entryId ? e with { IsCancelled = true } : e)
             .ToList();
 
+        // « Allowance » stays the month's FORFAIT — what the cancellation's own answer reports (`saved.Value`, the fold)
+        // — while « restants » and « épuisé » count what last month carried in too, as the counting row does. The carry
+        // is last month's leftover and does not move with this entry.
         var allowance = MessagingAllowanceLedger.Fold(without, monthKey);
+        var available = allowance is { } folded ? folded + (row.HasMessagingMonth ? row.MessagingCarriedIn : 0) : (int?)null;
         var consumed = row.HasMessagingMonth ? row.MessagingConsumed : (int?)null;
 
         return new PlatformMessagingCancellationPreviewDto(
             Allowance: allowance,
             Consumed: consumed,
-            Remaining: allowance is { } left && consumed is { } spent ? Math.Max(0, left - spent) : null,
-            Exhausted: allowance is { } cap && consumed is { } used && used >= cap);
+            Remaining: available is { } left && consumed is { } spent ? Math.Max(0, left - spent) : null,
+            Exhausted: available is { } cap && consumed is { } used && used >= cap);
     }
 
     /// <summary>

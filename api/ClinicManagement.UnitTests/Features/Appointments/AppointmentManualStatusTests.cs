@@ -66,6 +66,7 @@ public class AppointmentManualStatusTests
         new Mock<IAppointmentGoogleSyncDispatcher>().Object,
         new Mock<INotificationGenerator>().Object,
         new Mock<IReminderScheduler>().Object,
+        NoLabOrders.Repository(),
         NullLogger<UpdateAppointmentCommandHandler>.Instance);
 
     /// <summary>An elapsed visit the job has already started — the exact fixture from production.</summary>

@@ -26,6 +26,11 @@ public class PlatformNewsBroadcastConfiguration : IEntityTypeConfiguration<Platf
 
         builder.HasIndex(b => b.CreatedAtUtc);
 
+        // No FK to Clinics, like the recipients: the vendor's record of an announcement outlives the cabinet.
+        builder.Property(b => b.AudienceClinicId);
+        builder.Property(b => b.Topic).IsRequired().HasConversion<int>();
+        builder.HasIndex(b => new { b.AudienceClinicId, b.Topic, b.CreatedAtUtc });
+
         builder.OwnsMany(b => b.Items, items =>
         {
             items.ToTable("PlatformNewsItems");

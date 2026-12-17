@@ -104,20 +104,20 @@ public class CaisseLedgerTests
             .ReturnsAsync((installmentPayments ?? Array.Empty<CaisseInstallmentPaymentRow>())
                 .Where(p => !p.IsVoided).Sum(p => p.Amount));
         _creditNotes.Setup(r => r.GetRefundedBetweenAsync(
-                ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((refunds ?? Array.Empty<CreditNote>()).Sum(c => c.Amount));
         _expenses.Setup(r => r.GetTotalBetweenAsync(
                 ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((expenses ?? Array.Empty<Expense>()).Sum(e => e.Amount));
     }
 
-    private async Task<CaisseLedgerDto> LedgerAsync()
+    private async Task<CaisseLedgerDto> LedgerAsync(string? search = null)
     {
         var handler = new GetCaisseLedgerQueryHandler(
             _invoices.Object, _plans.Object, _expenses.Object, _creditNotes.Object, _patients.Object,
             _clinicResolver.Object, NullLogger<GetCaisseLedgerQueryHandler>.Instance);
         var result = await handler.Handle(
-            new GetCaisseLedgerQuery { From = From, To = ToInclusive }, CancellationToken.None);
+            new GetCaisseLedgerQuery { From = From, To = ToInclusive, SearchTerm = search }, CancellationToken.None);
         Assert.True(result.IsSuccess);
         return result.Value!;
     }
@@ -427,6 +427,46 @@ public class CaisseLedgerTests
         var movement = Assert.Single((await LedgerAsync()).Movements);
 
         Assert.Null(movement.PatientName);
+    }
+
+    private void PatientsRuleMatches(string term, params Guid[] patientIds) =>
+        _patients.Setup(r => r.GetIdsMatchingSearchAsync(ClinicId, term, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(patientIds.ToHashSet());
+
+    [Fact]
+    public async Task A_Movement_Is_Found_By_Its_Patients_Number_Or_Phone()
+    {
+        Wire(payments: new[] { Payment(100m, 3) }, installmentPayments: new[] { Installment(50m, 5) },
+            expenses: new[] { ExpenseFixture(20m, 7) });
+        PatientsRuleMatches("N° 247", PatientId);
+
+        var movements = (await LedgerAsync("N° 247")).Movements;
+
+        Assert.Equal(2, movements.Count);
+        Assert.All(movements, m => Assert.Equal(PatientId, m.PatientId));
+    }
+
+    [Fact]
+    public async Task A_Depense_Matches_Its_Own_Fields_Only()
+    {
+        Wire(payments: new[] { Payment(100m, 3) }, expenses: new[] { ExpenseFixture(20m, 7) });
+        PatientsRuleMatches("masques");
+
+        var movement = Assert.Single((await LedgerAsync("masques")).Movements);
+
+        Assert.Null(movement.PatientId);
+        Assert.Equal(20m, movement.Amount);
+    }
+
+    [Fact]
+    public async Task Without_A_Term_The_Patients_Are_Not_Searched()
+    {
+        Wire(payments: new[] { Payment(100m, 3) });
+
+        await LedgerAsync();
+
+        _patients.Verify(r => r.GetIdsMatchingSearchAsync(
+            It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

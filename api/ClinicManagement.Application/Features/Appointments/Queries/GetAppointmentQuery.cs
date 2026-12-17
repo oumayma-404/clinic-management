@@ -21,19 +21,22 @@ public class GetAppointmentQueryHandler : IRequestHandler<GetAppointmentQuery, R
     private readonly IUserRepository _userRepository;
     private readonly IDoctorRepository _doctorRepository;
     private readonly IClinicContext _clinicContext;
+    private readonly ILabWorkOrderRepository _labWorkOrderRepository;
 
     public GetAppointmentQueryHandler(
         IAppointmentRepository appointmentRepository,
         IInvoiceRepository invoiceRepository,
         IUserRepository userRepository,
         IDoctorRepository doctorRepository,
-        IClinicContext clinicContext)
+        IClinicContext clinicContext,
+        ILabWorkOrderRepository labWorkOrderRepository)
     {
         _appointmentRepository = appointmentRepository;
         _invoiceRepository = invoiceRepository;
         _userRepository = userRepository;
         _doctorRepository = doctorRepository;
         _clinicContext = clinicContext;
+        _labWorkOrderRepository = labWorkOrderRepository;
     }
 
     public async Task<Result<AppointmentDto>> Handle(GetAppointmentQuery request, CancellationToken cancellationToken)
@@ -67,6 +70,8 @@ public class GetAppointmentQueryHandler : IRequestHandler<GetAppointmentQuery, R
             // helper the list read uses, so the two cannot disagree about which invoice counts.
             var invoiceLinks = await AppointmentInvoiceLinks.ResolveAsync(
                 _invoiceRepository, user.ClinicId, new[] { appointment.Id }, cancellationToken);
+            var labOrders = await AppointmentLabOrderLinks.ResolveAsync(
+                _labWorkOrderRepository, user.ClinicId, new[] { appointment.Id }, cancellationToken);
 
             // Same helper, same reason: the practitioner's name is resolved from `DoctorId`, never read off the
             // `DoctorName` snapshot no write path fills.
@@ -102,6 +107,8 @@ public class GetAppointmentQueryHandler : IRequestHandler<GetAppointmentQuery, R
                 InvoiceId = invoiceLinks.GetValueOrDefault(appointment.Id)?.InvoiceId,
                 InvoiceNumber = invoiceLinks.GetValueOrDefault(appointment.Id)?.Number,
                 LateArrivalMinutes = appointment.LateArrivalMinutes,
+                WaitingRoom = appointment.ToWaitingRoomDto(),
+                LabOrders = labOrders.For(appointment.Id),
                 IsSyncedToGoogle = appointment.GoogleCalendarEventId != null
             };
 

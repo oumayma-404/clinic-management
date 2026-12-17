@@ -2,6 +2,7 @@
 using ClinicManagement.Application.Common.Email;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Features.Auth.Commands;
+using ClinicManagement.Application.Features.Auth.Sessions;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,6 +28,10 @@ public class CompletePasswordResetCommandHandlerTests
     public CompletePasswordResetCommandHandlerTests()
     {
         _auth.Setup(a => a.HashPassword(It.IsAny<string>())).Returns("NEW-HASH");
+        _auth.Setup(a => a.GenerateToken(It.IsAny<User>(), It.IsAny<Guid?>()))
+            .Returns(new LocalAuthToken("access-jwt", DateTime.UtcNow.AddMinutes(30)));
+        _auth.Setup(a => a.GenerateRefreshToken(It.IsAny<User>(), It.IsAny<Guid?>(), It.IsAny<bool>()))
+            .Returns(new LocalAuthToken("refresh-jwt", DateTime.UtcNow.AddHours(12)));
         _email
             .Setup(e => e.SendAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EmailContent>(), It.IsAny<CancellationToken>()))
@@ -34,8 +39,11 @@ public class CompletePasswordResetCommandHandlerTests
         _uow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
     }
 
+    private readonly Mock<ISessionFamilyRepository> _sessionFamilies = new();
+
     private CompletePasswordResetCommandHandler Handler() =>
         new(_requests.Object, _users.Object, _auth.Object, _email.Object, _uow.Object,
+            new SessionOpener(_users.Object, _auth.Object, _sessionFamilies.Object, Mock.Of<IAuditActorProvider>()),
             NullLogger<CompletePasswordResetCommandHandler>.Instance);
 
     /// <summary>A password comfortably over the served floor, so no test here restates the number.</summary>
@@ -56,7 +64,7 @@ public class CompletePasswordResetCommandHandlerTests
         return (user, row);
     }
 
-    private Task<Application.Common.Models.Result> Complete(string? token = null, string? password = null) =>
+    private Task<Application.Common.Models.Result<MailboxSessionDto>> Complete(string? token = null, string? password = null) =>
         Handler().Handle(
             new CompletePasswordResetCommand
             {
@@ -77,7 +85,42 @@ public class CompletePasswordResetCommandHandlerTests
         Assert.True(result.IsSuccess);
         Assert.Equal("NEW-HASH", user.PasswordHash);
         Assert.NotNull(row.ConsumedAtUtc);
-        _users.Verify(r => r.Update(user), Times.Once);
+        _users.Verify(r => r.Update(user), Times.AtLeastOnce);
+    }
+
+    // [sign-in-without-authenticator] An account with no code lands signed in: the link already proved the mailbox.
+    [Fact]
+    public async Task A_Reset_On_An_Account_Without_A_Code_Signs_The_Person_In()
+    {
+        var (user, _) = Staged();
+
+        var result = await Complete();
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal("access-jwt", result.Value!.Session!.AccessToken);
+        _sessionFamilies.Verify(f => f.AddAsync(It.IsAny<SessionFamily>(), It.IsAny<CancellationToken>()), Times.Once);
+        // One save for the password, the spent link and the session.
+        _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        Assert.False(user.MustChangePassword);
+    }
+
+    // [sign-in-without-authenticator] ⚠️ An account that holds a code opens NO session from a mailbox: the code is
+    // still asked at /login, which is the only reason a mailbox may reset its password at all.
+    [Fact]
+    public async Task A_Reset_On_An_Account_With_A_Code_Opens_No_Session()
+    {
+        var (user, row) = Staged();
+        user.IssueTotpSecret("protected:JBSWY3DPEHPK3PXP");
+        user.CompleteTotpEnrolment([UserRecoveryCode.NewCode()]);
+
+        var result = await Complete();
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Null(result.Value!.Session);
+        Assert.Equal("NEW-HASH", user.PasswordHash);
+        Assert.NotNull(row.ConsumedAtUtc);
+        Assert.True(user.IsTotpEnrolled);
+        _sessionFamilies.Verify(f => f.AddAsync(It.IsAny<SessionFamily>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     /// <summary>
