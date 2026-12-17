@@ -98,7 +98,10 @@ public class DeploymentProfileTests
             [nameof(DeploymentProfile.ProtectsKeyRingWithCertificate)] = (false, true, false, true),
             // demo-cabinet: the two capabilities the public demo alone holds.
             [nameof(DeploymentProfile.RefusesWrites)] = (false, false, false, true),
-            [nameof(DeploymentProfile.IssuesDemoSessions)] = (false, false, false, true)
+            [nameof(DeploymentProfile.IssuesDemoSessions)] = (false, false, false, true),
+            // server-loss-recovery Part 3: the topology whose backup sidecars the API watches. ✗ on the LAN
+            // because its in-app BackupJob already records and alerts; ✗ on a PC de secours, which runs none.
+            [nameof(DeploymentProfile.MonitorsSidecarBackups)] = (false, true, false, false)
         };
 
     private static IEnumerable<PropertyInfo> Capabilities() =>
@@ -168,7 +171,8 @@ public class DeploymentProfileTests
             // demo-cabinet: false on the LAN server — DPAPI protects its ring, and it is never the demo.
             nameof(DeploymentProfile.ProtectsKeyRingWithCertificate),
             nameof(DeploymentProfile.RefusesWrites),
-            nameof(DeploymentProfile.IssuesDemoSessions)
+            nameof(DeploymentProfile.IssuesDemoSessions),
+            nameof(DeploymentProfile.MonitorsSidecarBackups)
         };
 
         foreach (var capability in Capabilities())

@@ -43,6 +43,7 @@ public class RelayFenceCoverageTests
     private static readonly Dictionary<string, string> ReviewedAllCabinetPaths = new(StringComparer.Ordinal)
     {
         ["BackupJob.cs"] = "a LAN server's own dump (BacksUpItsOwnData); BackupRun is not carried",
+        ["BackupHealthJob.cs"] = "reads the host's backup status file and the console accounts, then e-mails; writes no table",
         ["DemoCabinetRebuilder.cs"] = "the public demo has no PC de secours; system-wide only to find the cabinet visitors enter",
         ["AttendanceDepartureReminderJob.cs"] = "bell rows and their push only, which the fenced cloud keeps writing (FR-11 set)",
         ["ClinicActivityCounterJob.cs"] = "the vendor's counters (ClinicActivityDay/Snapshot), never carried",
