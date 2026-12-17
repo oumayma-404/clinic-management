@@ -5,16 +5,16 @@ import { formatCount, formatTime } from "@/lib/format";
 
 /** One cabinet's day: who acted and on what, its RDV, its salle d'attente. Counts only — no patient, no amount. */
 export function UsageCabinetCard({ cabinet }: { cabinet: PlatformUsageCabinet }) {
-  const rdv = cabinet.appointmentsToday;
+  const rdv = cabinet.dayAppointments;
   const figures: Array<[string, number]> = [
-    ["RDV du jour", rdv.booked],
-    ["Faits", rdv.done],
-    ["Avec fiche", rdv.withFiche],
-    ["À venir", rdv.upcoming],
-    ["Absents", rdv.noShow],
-    ["Séance passée", rdv.awaitingClosure],
-    ["Annulés", rdv.cancelled],
-    ["Mis de côté", rdv.setAside],
+    ["RDV du jour", rdv.bookedCount],
+    ["Faits", rdv.doneCount],
+    ["Avec fiche", rdv.withFicheCount],
+    ["À venir", rdv.upcomingCount],
+    ["Absents", rdv.noShowCount],
+    ["Séance passée", rdv.awaitingClosureCount],
+    ["Annulés", rdv.cancelledCount],
+    ["Mis de côté", rdv.setAsideCount],
   ];
 
   return (
@@ -31,16 +31,16 @@ export function UsageCabinetCard({ cabinet }: { cabinet: PlatformUsageCabinet })
         </div>
         <div className="text-right">
           <p className="text-xl font-semibold tabular-nums">
-            {formatCount(cabinet.actions)}{" "}
-            <span className="text-sm font-normal text-muted-foreground">{cabinet.actions === 1 ? "action" : "actions"}</span>
+            {formatCount(cabinet.actionCount)}{" "}
+            <span className="text-sm font-normal text-muted-foreground">{cabinet.actionCount === 1 ? "action" : "actions"}</span>
           </p>
-          <p className="text-xs text-muted-foreground tabular-nums">{hoursOf(cabinet.firstAt, cabinet.lastAt)}</p>
+          <p className="text-xs text-muted-foreground tabular-nums">{hoursOf(cabinet.firstActionAt, cabinet.lastActionAt)}</p>
         </div>
       </header>
 
       <section aria-label={`Qui a utilisé l'application — ${cabinet.name}`} className="space-y-2">
         <h4 className="text-xs font-medium text-muted-foreground">Qui a agi</h4>
-        <div className="hidden overflow-hidden rounded-md border border-border md:block">
+        <div className="hidden overflow-hidden rounded-md border border-border lg:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -52,11 +52,11 @@ export function UsageCabinetCard({ cabinet }: { cabinet: PlatformUsageCabinet })
               </TableRow>
             </TableHeader>
             <TableBody>
-              {cabinet.staff.map((person, index) => (
-                <TableRow key={`${person.staffName}-${index}`} className={person.actions === 0 ? "text-muted-foreground" : undefined}>
+              {cabinet.staffAccounts.map((person, index) => (
+                <TableRow key={`${person.staffName}-${index}`} className={person.actionCount === 0 ? "text-muted-foreground" : undefined}>
                   <TableCell className="font-medium">{person.staffName}</TableCell>
                   <TableCell>{person.staffRole || "—"}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatCount(person.actions)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatCount(person.actionCount)}</TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums">{staffHours(person)}</TableCell>
                   <TableCell>{person.deviceLabel ?? "—"}</TableCell>
                 </TableRow>
@@ -65,35 +65,35 @@ export function UsageCabinetCard({ cabinet }: { cabinet: PlatformUsageCabinet })
           </Table>
         </div>
         <CardList
-          className="md:hidden"
-          items={cabinet.staff}
-          getKey={(person) => `${person.staffName}-${person.openedAt ?? person.firstAt ?? ""}`}
+          className="lg:hidden"
+          items={cabinet.staffAccounts}
+          getKey={(person) => `${person.staffName}-${person.lastSeenAt ?? person.firstActionAt ?? ""}`}
           title={(person) => person.staffName}
           subtitle={(person) => person.staffRole || undefined}
           fields={(person) => [
-            { label: "Actions", value: formatCount(person.actions) },
+            { label: "Actions", value: formatCount(person.actionCount) },
             { label: "Heures", value: staffHours(person) },
-            { label: "Appareil", value: person.deviceLabel ?? "—" },
+            { label: "Appareil", value: person.deviceLabel },
           ]}
         />
       </section>
 
-      <dl className="grid grid-cols-2 gap-2 min-[380px]:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {figures.map(([label, value]) => (
-          <div key={label} className="rounded-md bg-muted px-2.5 py-2">
+          <div key={label} className="flex flex-col justify-between gap-1 rounded-md bg-muted px-2.5 py-2">
             <dt className="text-xs text-muted-foreground">{label}</dt>
             <dd className="text-lg font-semibold tabular-nums">{formatCount(value)}</dd>
           </div>
         ))}
       </dl>
 
-      {cabinet.actionCounts.length > 0 ? (
+      {cabinet.actionKinds.length > 0 ? (
         <section className="space-y-2" aria-label={`Actions par type — ${cabinet.name}`}>
           <h4 className="text-xs font-medium text-muted-foreground">Actions par type</h4>
           <ul className="flex flex-wrap gap-1.5">
-            {cabinet.actionCounts.map((kind) => (
+            {cabinet.actionKinds.map((kind) => (
               <li key={kind.label} className="rounded-full border border-border bg-muted px-2.5 py-1 text-sm">
-                {kind.label} <span className="font-semibold tabular-nums">{formatCount(kind.count)}</span>
+                {kind.label} <span className="font-semibold tabular-nums">{formatCount(kind.actionCount)}</span>
               </li>
             ))}
           </ul>
@@ -102,7 +102,7 @@ export function UsageCabinetCard({ cabinet }: { cabinet: PlatformUsageCabinet })
 
       <p className="text-sm">
         <span className="font-medium">Salle d&apos;attente</span>{" "}
-        <span className="text-muted-foreground">· {waitSentence(cabinet.waitingRoomToday)}</span>
+        <span className="text-muted-foreground">· {waitSentence(cabinet.dayWaitingRoom)}</span>
       </p>
     </article>
   );
@@ -117,8 +117,8 @@ export function UsageOpenedOnly({ cabinets }: { cabinets: PlatformUsageCabinet[]
           <span className="font-medium">{cabinet.name}</span>{" "}
           <span className="text-muted-foreground">
             ·{" "}
-            {cabinet.staff
-              .map((p) => `${p.staffName}${p.staffRole ? ` (${p.staffRole})` : ""}, ${p.deviceLabel ?? "appareil inconnu"}, ${formatTime(p.openedAt)}`)
+            {cabinet.staffAccounts
+              .map((p) => `${p.staffName}${p.staffRole ? ` (${p.staffRole})` : ""}, ${p.deviceLabel ?? "appareil inconnu"}, vu à ${formatTime(p.lastSeenAt)}`)
               .join(" ; ")}
           </span>
         </li>
@@ -128,17 +128,17 @@ export function UsageOpenedOnly({ cabinets }: { cabinets: PlatformUsageCabinet[]
 }
 
 export function waitSentence(wait: PlatformUsageWait): string {
-  if (wait.arrived === 0 && wait.calledIn === 0 && wait.walkIns === 0) return "pas utilisée";
-  const parts = [`${formatCount(wait.arrived)} « arrivé »`, `${formatCount(wait.calledIn)} au fauteuil`];
+  if (wait.arrivedCount === 0 && wait.calledInCount === 0 && wait.walkInCount === 0) return "pas utilisée";
+  const parts = [`${formatCount(wait.arrivedCount)} « arrivé »`, `${formatCount(wait.calledInCount)} au fauteuil`];
   if (wait.averageWaitMinutes !== null) {
     parts.push(`attente moyenne ${wait.averageWaitMinutes} min, la plus longue ${wait.longestWaitMinutes} min`);
   }
-  parts.push(`${formatCount(wait.walkIns)} sans RDV`);
+  parts.push(`${formatCount(wait.walkInCount)} sans RDV`);
   return parts.join(" · ");
 }
 
 function staffHours(person: PlatformUsageStaff): string {
-  return person.actions === 0 ? `ouvert à ${formatTime(person.openedAt)}` : hoursOf(person.firstAt, person.lastAt);
+  return person.actionCount === 0 ? `vu à ${formatTime(person.lastSeenAt)}` : hoursOf(person.firstActionAt, person.lastActionAt);
 }
 
 function hoursOf(first: string | null, last: string | null): string {

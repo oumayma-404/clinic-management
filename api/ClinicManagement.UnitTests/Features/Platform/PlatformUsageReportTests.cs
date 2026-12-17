@@ -18,9 +18,9 @@ public class PlatformUsageReportTests
     private static DateTime Utc(int month, int day, int hour, int minute = 0) =>
         new(2026, month, day, hour, minute, 0, DateTimeKind.Utc);
 
-    private static PlatformClinicRow Clinic(Guid id, string name, int patients = 0) =>
+    private static PlatformClinicRow Clinic(Guid id, string name, int snapshotPatients = 0) =>
         new(id, name, "Tunis", Utc(11, 1, 9), true, null, new DateTime(2027, 12, 31), false,
-            SubscriptionPeriodKind.Paid, 0, patients, 0, 0, 0, 0, null, null, null);
+            SubscriptionPeriodKind.Paid, 0, snapshotPatients, 0, 0, 0, 0, null, null, null);
 
     private static PlatformUsageAuditRow Audit(
         Guid clinic, string userId, string type, AuditAction action, DateTime utc, string? email = null) =>
@@ -36,17 +36,22 @@ public class PlatformUsageReportTests
         DateTime? called = null,
         DateTime? left = null,
         bool walkIn = false) =>
-        new(clinic, Utc(12, 17, 9), status, hasPatient, setAside, fiche, arrived, called, left, walkIn);
+        new(clinic, status, hasPatient, setAside, fiche, arrived, called, left, walkIn);
+
+    private static PlatformUsageSessionRow Session(string userId, string? device, DateTime createdAt, DateTime lastRotatedAt) =>
+        new(userId, device, createdAt, lastRotatedAt);
 
     private static PlatformUsageInputs Inputs(
         IReadOnlyList<PlatformClinicRow> clinics,
         IReadOnlyList<PlatformUsageAuditRow>? audit = null,
         IReadOnlyList<PlatformUsageAppointmentRow>? visits = null,
+        IReadOnlyList<PlatformUsageWaitingRoomRow>? waitingRoom = null,
         IReadOnlyList<PlatformUsageSessionRow>? sessions = null,
         IReadOnlyList<PlatformUsageStaffRow>? staff = null,
         IReadOnlyList<PlatformUsageTotalsRow>? totals = null,
-        DateTime? day = null) =>
-        new(day ?? Day, Now, clinics, audit ?? [], visits ?? [], visits ?? [], sessions ?? [], staff ?? [], totals ?? []);
+        DateTime? day = null,
+        DateTime? now = null) =>
+        new(day ?? Day, now ?? Now, clinics, audit ?? [], visits ?? [], waitingRoom ?? [], sessions ?? [], staff ?? [], totals ?? []);
 
     [Fact]
     public void Only_Work_Done_By_A_Person_At_The_Cabinet_Counts()
@@ -63,12 +68,15 @@ public class PlatformUsageReportTests
                 Audit(A, "restore|console|5f0c", "Patient", AuditAction.Insert, at),
                 Audit(A, "local|1", "StaffNotification", AuditAction.Update, at),
                 Audit(A, "local|1", "User", AuditAction.Update, at),
+                Audit(A, "local|1", "AttendanceEntry", AuditAction.Insert, at),
+                Audit(A, "local|1", "FileUploadSession", AuditAction.Update, at),
                 Audit(A, "local|1", "PatientLegacyHistoryEntry", AuditAction.Insert, at),
+                Audit(B, "local|9", "Appointment", AuditAction.Insert, at),
             ]));
 
-        Assert.Equal(2, Assert.Single(report.Cabinets).Actions);
-        Assert.Equal(2, report.Figures.Actions);
-        Assert.Equal(1, report.Figures.ClinicsWorked);
+        Assert.Equal(2, Assert.Single(report.UsageCabinets).ActionCount);
+        Assert.Equal(2, report.UsageFigures.ActionCount);
+        Assert.Equal(1, report.UsageFigures.WorkedClinicCount);
     }
 
     [Fact]
@@ -82,11 +90,11 @@ public class PlatformUsageReportTests
                 Audit(A, "local|1", "Appointment", AuditAction.Insert, Utc(12, 16, 22, 30)),
             ]));
 
-        var cabinet = Assert.Single(report.Cabinets);
-        Assert.Equal(1, cabinet.Actions);
-        Assert.Equal(0, Assert.Single(cabinet.Hours).Hour);
-        Assert.Equal(1, report.LastDays.Single(d => d.Day == new DateOnly(2026, 12, 16)).Actions);
-        Assert.Equal(1, report.LastDays.Single(d => d.Day == new DateOnly(2026, 12, 17)).Actions);
+        var cabinet = Assert.Single(report.UsageCabinets);
+        Assert.Equal(1, cabinet.ActionCount);
+        Assert.Equal(0, Assert.Single(cabinet.ActionHours).ActionHour);
+        Assert.Equal(1, report.LastDayCounts.Single(d => d.UsageDay == new DateOnly(2026, 12, 16)).ActionCount);
+        Assert.Equal(1, report.LastDayCounts.Single(d => d.UsageDay == new DateOnly(2026, 12, 17)).ActionCount);
     }
 
     [Fact]
@@ -100,6 +108,7 @@ public class PlatformUsageReportTests
                 Audit(A, "local|1", "Appointment", AuditAction.Insert, at),
                 Audit(A, "local|old", "Appointment", AuditAction.Insert, at, "SEC@a.tn"),
                 Audit(B, "local|other", "Appointment", AuditAction.Insert, at, "sec@a.tn"),
+                Audit(B, "local|gone", "Appointment", AuditAction.Insert, at),
             ],
             staff:
             [
@@ -107,11 +116,25 @@ public class PlatformUsageReportTests
                 new PlatformUsageStaffRow("local|2", A, "sec@a.tn", "Sonia", "secretary"),
             ]));
 
-        var a = report.Cabinets.Single(c => c.ClinicId == A);
-        Assert.Contains(a.Staff, s => s.StaffName == "Dr Ali" && s.StaffRole == "Administrateur");
-        Assert.Contains(a.Staff, s => s.StaffName == "Sonia" && s.StaffRole == "Assistant(e) / Secrétaire");
-        var b = report.Cabinets.Single(c => c.ClinicId == B);
-        Assert.Equal(PlatformUsageRules.DeletedAccountName, Assert.Single(b.Staff).StaffName);
+        var a = report.UsageCabinets.Single(c => c.ClinicId == A);
+        Assert.Contains(a.StaffAccounts, s => s.StaffName == "Dr Ali" && s.StaffRole == "Administrateur");
+        Assert.Contains(a.StaffAccounts, s => s.StaffName == "Sonia" && s.StaffRole == "Assistant(e) / Secrétaire");
+        var b = report.UsageCabinets.Single(c => c.ClinicId == B);
+        Assert.Equal(2, b.StaffAccounts.Count);
+        Assert.All(b.StaffAccounts, s => Assert.Equal(PlatformUsageRules.DeletedAccountName, s.StaffName));
+    }
+
+    [Fact]
+    public void An_Account_With_No_Name_Never_Shows_Its_Email()
+    {
+        var report = PlatformUsageReport.Build(Inputs(
+            [Clinic(A, "Cabinet A")],
+            audit: [Audit(A, "local|1", "Appointment", AuditAction.Insert, Utc(12, 17, 8))],
+            staff: [new PlatformUsageStaffRow("local|1", A, "dr.ali@cabinet.tn", "  ", "admin")]));
+
+        var person = Assert.Single(Assert.Single(report.UsageCabinets).StaffAccounts);
+        Assert.Equal(PlatformUsageRules.UnnamedAccount, person.StaffName);
+        Assert.DoesNotContain("@", person.StaffName);
     }
 
     [Fact]
@@ -122,28 +145,45 @@ public class PlatformUsageReportTests
             audit: [Audit(A, "local|1", "Appointment", AuditAction.Insert, Utc(12, 17, 8))],
             sessions:
             [
-                new PlatformUsageSessionRow("local|1", "Application Windows", Utc(12, 17, 8, 5)),
-                new PlatformUsageSessionRow("local|1", null, Utc(12, 17, 8, 9)),
-                new PlatformUsageSessionRow("local|3", "Application android", Utc(12, 17, 8, 57)),
+                Session("local|1", "Application Windows", Utc(12, 10, 8), Utc(12, 17, 8, 5)),
+                Session("local|1", null, Utc(12, 10, 8), Utc(12, 17, 8, 9)),
+                Session("local|3", "Application android", Utc(12, 1, 8), Utc(12, 17, 8, 57)),
+                Session("local|4", "Chrome sur Windows", Utc(12, 9, 8), Utc(12, 17, 9)),
             ],
             staff:
             [
                 new PlatformUsageStaffRow("local|1", A, "ali@a.tn", "Dr Ali", "admin"),
                 new PlatformUsageStaffRow("local|3", B, "rawand@b.tn", "Rawand", "admin"),
+                new PlatformUsageStaffRow("local|4", Guid.Parse("dddddddd-0000-0000-0000-000000000004"), "x@d.tn", "Hors liste", "admin"),
             ]));
 
-        Assert.Equal("Application Windows, Navigateur", report.Cabinets.Single(c => c.ClinicId == A).Staff.Single().DeviceLabel);
-        var b = report.Cabinets.Single(c => c.ClinicId == B);
-        Assert.Equal(0, b.Actions);
-        var opened = Assert.Single(b.Staff);
-        Assert.Equal(("Rawand", 0, "Application android"), (opened.StaffName, opened.Actions, opened.DeviceLabel));
-        Assert.Equal(Utc(12, 17, 8, 57), opened.OpenedAt);
-        Assert.Equal(C, Assert.Single(report.NotOpened).ClinicId);
-        Assert.Equal(1, report.Figures.ClinicsWorked);
+        Assert.Equal("Application Windows, Navigateur",
+            report.UsageCabinets.Single(c => c.ClinicId == A).StaffAccounts.Single().DeviceLabel);
+        var b = report.UsageCabinets.Single(c => c.ClinicId == B);
+        Assert.Equal(0, b.ActionCount);
+        var opened = Assert.Single(b.StaffAccounts);
+        Assert.Equal(("Rawand", 0, "Application Android"), (opened.StaffName, opened.ActionCount, opened.DeviceLabel));
+        Assert.Equal(Utc(12, 17, 8, 57), opened.LastSeenAt);
+        Assert.Equal(C, Assert.Single(report.IdleCabinets).ClinicId);
+        Assert.Equal(1, report.UsageFigures.WorkedClinicCount);
     }
 
     [Fact]
-    public void Week_Last_Week_And_Same_Days_Are_Summed_On_Tunisian_Days()
+    public void A_Session_Opened_That_Day_And_Renewed_Later_Still_Counts_As_Opened()
+    {
+        var report = PlatformUsageReport.Build(Inputs(
+            [Clinic(A, "Cabinet A")],
+            sessions: [Session("local|1", "Edge sur Windows", Utc(12, 14, 8, 10), Utc(12, 16, 9))],
+            staff: [new PlatformUsageStaffRow("local|1", A, "ali@a.tn", "Dr Ali", "admin")],
+            day: new DateTime(2026, 12, 14)));
+
+        var person = Assert.Single(Assert.Single(report.UsageCabinets).StaffAccounts);
+        Assert.Equal(Utc(12, 14, 8, 10), person.LastSeenAt);
+        Assert.Empty(report.IdleCabinets);
+    }
+
+    [Fact]
+    public void Week_And_Last_Week_Are_Summed_On_Tunisian_Days()
     {
         var report = PlatformUsageReport.Build(Inputs(
             [Clinic(A, "Cabinet A")],
@@ -158,17 +198,34 @@ public class PlatformUsageReportTests
                 Audit(A, "local|1", "Appointment", AuditAction.Insert, Utc(12, 13, 22, 30)),
             ]));
 
-        var week = Assert.Single(report.Week);
+        var week = Assert.Single(report.UsageWeekRows);
         Assert.Equal(new[] { "lun. 14", "mar. 15", "mer. 16", "jeu. 17" }, report.WeekDayLabels);
-        Assert.Equal(new[] { 2, 0, 0, 1 }, week.DayActions);
-        Assert.Equal(3, week.WeekToDate);
-        Assert.Equal(4, week.LastWeek);
-        Assert.Equal(3, report.Figures.WeekToDate);
-        Assert.Equal(2, report.Figures.SameDaysLastWeek);
+        Assert.Equal(new[] { 2, 0, 0, 1 }, week.DayActionCounts);
+        Assert.Equal(3, week.WeekToDateCount);
+        Assert.Equal(4, week.LastWeekCount);
+        Assert.Equal(3, report.UsageFigures.WeekToDateCount);
     }
 
     [Fact]
-    public void Waits_Average_The_Called_Visits_And_Skip_A_Call_Before_The_Arrival()
+    public void Today_Is_Compared_With_Last_Week_Up_To_The_Same_Clock_Time_And_A_Past_Day_With_Whole_Days()
+    {
+        IReadOnlyList<PlatformUsageAuditRow> audit =
+        [
+            Audit(A, "local|1", "Appointment", AuditAction.Insert, Utc(12, 7, 9)),
+            Audit(A, "local|1", "Appointment", AuditAction.Insert, Utc(12, 10, 9)),
+            Audit(A, "local|1", "Appointment", AuditAction.Insert, Utc(12, 10, 15)),
+        ];
+
+        var today = PlatformUsageReport.Build(Inputs([Clinic(A, "Cabinet A")], audit: audit));
+        var later = PlatformUsageReport.Build(Inputs(
+            [Clinic(A, "Cabinet A")], audit: audit, now: new DateTime(2026, 12, 18, 9, 0, 0, DateTimeKind.Utc)));
+
+        Assert.Equal(2, today.UsageFigures.SameDaysLastWeekCount);
+        Assert.Equal(3, later.UsageFigures.SameDaysLastWeekCount);
+    }
+
+    [Fact]
+    public void Day_Waits_Average_The_Called_Visits_And_Skip_A_Call_Before_The_Arrival()
     {
         var report = PlatformUsageReport.Build(Inputs(
             [Clinic(A, "Cabinet A")],
@@ -181,13 +238,31 @@ public class PlatformUsageReportTests
                 Visit(A, AppointmentStatus.Scheduled, arrived: Utc(12, 17, 9, 5), walkIn: true),
             ]));
 
-        var wait = Assert.Single(report.Cabinets).WaitingRoomToday;
-        Assert.Equal((4, 3, 1, 1), (wait.Arrived, wait.CalledIn, wait.Finished, wait.WalkIns));
+        var wait = Assert.Single(report.UsageCabinets).DayWaitingRoom;
+        Assert.Equal((4, 3, 1, 1), (wait.ArrivedCount, wait.CalledInCount, wait.FinishedCount, wait.WalkInCount));
         Assert.Equal(25, wait.AverageWaitMinutes);
         Assert.Equal(30, wait.LongestWaitMinutes);
-        Assert.Equal(25, report.Figures.AverageWaitMinutes);
-        var allTime = Assert.Single(report.WaitingRoom);
-        Assert.Equal(4, allTime.Arrived);
+        Assert.Equal(25, report.UsageFigures.AverageWaitMinutes);
+        Assert.Empty(report.WaitingRoomRows);
+    }
+
+    [Fact]
+    public void The_All_Time_Waiting_Room_Comes_From_Its_Own_Read_Rounded_And_Named()
+    {
+        var report = PlatformUsageReport.Build(Inputs(
+            [Clinic(A, "Cabinet A"), Clinic(B, "Cabinet B")],
+            waitingRoom:
+            [
+                new PlatformUsageWaitingRoomRow(A, 12, 10, 9, 2, 14.5, 41.4),
+                new PlatformUsageWaitingRoomRow(B, 30, 28, 27, 0, null, null),
+                new PlatformUsageWaitingRoomRow(C, 99, 99, 99, 0, 1, 1),
+            ]));
+
+        Assert.Equal(new[] { B, A }, report.WaitingRoomRows.Select(r => r.ClinicId));
+        var a = report.WaitingRoomRows.Single(r => r.ClinicId == A);
+        Assert.Equal(("Cabinet A", 12, 10, 9, 2, 15, 41),
+            (a.Name, a.ArrivedCount, a.CalledInCount, a.FinishedCount, a.WalkInCount, a.AverageWaitMinutes, a.LongestWaitMinutes));
+        Assert.Null(report.WaitingRoomRows.Single(r => r.ClinicId == B).AverageWaitMinutes);
     }
 
     [Fact]
@@ -208,13 +283,14 @@ public class PlatformUsageReportTests
                 Visit(A, AppointmentStatus.Scheduled, hasPatient: false),
             ]));
 
-        var rdv = Assert.Single(report.Cabinets).AppointmentsToday;
+        var rdv = Assert.Single(report.UsageCabinets).DayAppointments;
         Assert.Equal((5, 2, 1, 1, 1, 1, 1, 1),
-            (rdv.Booked, rdv.Done, rdv.WithFiche, rdv.NoShow, rdv.AwaitingClosure, rdv.Upcoming, rdv.Cancelled, rdv.SetAside));
+            (rdv.BookedCount, rdv.DoneCount, rdv.WithFicheCount, rdv.NoShowCount, rdv.AwaitingClosureCount,
+                rdv.UpcomingCount, rdv.CancelledCount, rdv.SetAsideCount));
     }
 
     [Fact]
-    public void Action_Counts_Follow_The_Kinds_Order_And_Payments_Hide_In_Others()
+    public void Action_Kinds_Follow_The_Display_Order_With_Reads_Before_Others()
     {
         var at = Utc(12, 17, 8);
         var report = PlatformUsageReport.Build(Inputs(
@@ -223,37 +299,51 @@ public class PlatformUsageReportTests
             [
                 Audit(A, "local|1", "Invoice", AuditAction.Insert, at),
                 Audit(A, "local|1", "Payment", AuditAction.Insert, at),
+                Audit(A, "local|1", "MedicalDocument", AuditAction.Read, at),
                 Audit(A, "local|1", "Appointment", AuditAction.Update, at),
                 Audit(A, "local|1", "Appointment", AuditAction.Insert, at),
             ]));
 
-        var labels = Assert.Single(report.Cabinets).ActionCounts.Select(k => k.Label).ToList();
-        Assert.Equal(new[] { "RDV créés", "RDV modifiés", "Notes d'honoraires", PlatformUsageRules.OtherKindLabel }, labels);
-        Assert.DoesNotContain(labels, l => l.Contains("aiement", StringComparison.OrdinalIgnoreCase));
+        var labels = Assert.Single(report.UsageCabinets).ActionKinds.Select(k => k.Label).ToList();
+        Assert.Equal(
+            new[] { "RDV créés", "RDV modifiés ou clôturés", "Notes d'honoraires", PlatformUsageRules.ReadKindLabel, PlatformUsageRules.OtherKindLabel },
+            labels);
+    }
+
+    [Fact]
+    public void Totals_Read_The_Live_Patient_Count_Not_The_Nightly_Snapshot()
+    {
+        var report = PlatformUsageReport.Build(Inputs(
+            [Clinic(A, "Cabinet A", snapshotPatients: 3)],
+            totals: [new PlatformUsageTotalsRow(A, 7, 4, 1, 2, 0, 1, 0, 0)]));
+
+        var totals = Assert.Single(report.TotalsRows);
+        Assert.Equal((7, 4, 1, 2), (totals.Patients, totals.Appointments, totals.UpcomingAppointmentCount, totals.FicheCount));
     }
 
     [Fact]
     public void A_Blank_Cabinet_Name_Reads_Cabinet_Sans_Nom_Everywhere()
     {
         var report = PlatformUsageReport.Build(Inputs(
-            [Clinic(A, "  ", patients: 3)],
+            [Clinic(A, "  ")],
             audit: [Audit(A, "local|1", "Appointment", AuditAction.Insert, Utc(12, 17, 8))],
-            totals: [new PlatformUsageTotalsRow(A, 4, 1, 2, 0, 1, 0, 0)]));
+            waitingRoom: [new PlatformUsageWaitingRoomRow(A, 1, 1, 1, 0, 5, 5)],
+            totals: [new PlatformUsageTotalsRow(A, 3, 4, 1, 2, 0, 1, 0, 0)]));
 
-        Assert.Equal(PlatformUsageRules.UnnamedClinic, Assert.Single(report.Cabinets).Name);
-        Assert.Equal(PlatformUsageRules.UnnamedClinic, Assert.Single(report.Week).Name);
-        var totals = Assert.Single(report.Totals);
-        Assert.Equal((PlatformUsageRules.UnnamedClinic, 3, 4, 2), (totals.Name, totals.Patients, totals.Appointments, totals.FicheCount));
+        Assert.Equal(PlatformUsageRules.UnnamedClinic, Assert.Single(report.UsageCabinets).Name);
+        Assert.Equal(PlatformUsageRules.UnnamedClinic, Assert.Single(report.UsageWeekRows).Name);
+        Assert.Equal(PlatformUsageRules.UnnamedClinic, Assert.Single(report.WaitingRoomRows).Name);
+        Assert.Equal(PlatformUsageRules.UnnamedClinic, Assert.Single(report.TotalsRows).Name);
     }
 
     [Fact]
     public void Next_Day_Is_Offered_Only_For_A_Past_Day()
     {
-        Assert.Null(PlatformUsageReport.Build(Inputs([Clinic(A, "Cabinet A")])).NextDay);
+        Assert.Null(PlatformUsageReport.Build(Inputs([Clinic(A, "Cabinet A")])).NextUsageDay);
 
         var past = PlatformUsageReport.Build(Inputs([Clinic(A, "Cabinet A")], day: new DateTime(2026, 12, 14)));
-        Assert.Equal(new DateOnly(2026, 12, 15), past.NextDay);
-        Assert.Equal(new DateOnly(2026, 12, 13), past.PreviousDay);
+        Assert.Equal(new DateOnly(2026, 12, 15), past.NextUsageDay);
+        Assert.Equal(new DateOnly(2026, 12, 13), past.PreviousUsageDay);
         Assert.Equal("Lundi 14 décembre 2026", past.DayLabel);
     }
 

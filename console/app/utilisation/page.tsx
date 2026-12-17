@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
-import { SignOutButton } from "@/app/cabinets/sign-out-button";
+import { ConsoleNav, consoleLinkClass } from "@/components/console-nav";
 import { UsageCabinetCard, UsageOpenedOnly } from "@/components/usage-cabinet-card";
 import { UsageHourStrip, UsageLastDays } from "@/components/usage-charts";
 import { UsageTotalsTable, UsageWaitingRoomTable, UsageWeekTable } from "@/components/usage-tables";
@@ -15,7 +16,8 @@ import {
   USAGE_DAY_INVALID_CODE,
   type PlatformUsage,
 } from "@/lib/api/platform";
-import { formatCount, formatTime, tunisDayKey } from "@/lib/format";
+import { formatClock, formatCount, tunisDayKey } from "@/lib/format";
+import { single } from "@/lib/search-params";
 import { readSessionToken } from "@/lib/session";
 
 /**
@@ -28,9 +30,6 @@ interface PageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-const navLink =
-  "inline-flex min-h-11 items-center rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/50";
-
 export default async function UsagePage({ searchParams }: PageProps) {
   const token = await readSessionToken();
   if (!token) {
@@ -39,20 +38,7 @@ export default async function UsagePage({ searchParams }: PageProps) {
 
   const params = await searchParams;
   const requested = single(params.jour)?.trim() || undefined;
-
-  let usage: PlatformUsage;
-  try {
-    usage = await fetchUsage(token, requested);
-  } catch (error) {
-    redirectIfPasswordChangeRequired(error);
-    return <ReadFailure error={error} />;
-  }
-
-  const today = tunisDayKey(usage.computedAt);
-  const worked = usage.cabinets.filter((c) => c.actions > 0);
-  const openedOnly = usage.cabinets.filter((c) => c.actions === 0);
-  const f = usage.figures;
-  const self = requested ? `/utilisation?jour=${usage.day}` : "/utilisation";
+  const recompute = single(params.recalculer)?.trim() || undefined;
 
   return (
     <main className="mx-auto w-full max-w-[100rem] px-4 py-6 sm:py-8">
@@ -64,32 +50,41 @@ export default async function UsagePage({ searchParams }: PageProps) {
             montant.
           </p>
         </div>
-        <nav aria-label="Console" className="flex flex-wrap items-center gap-2">
-          <Link href="/cabinets" className={navLink}>
-            Cabinets
-          </Link>
-          <Link href="/utilisation" aria-current="page" className={`${navLink} bg-primary text-primary-foreground hover:bg-primary/90`}>
-            Utilisation
-          </Link>
-          <Link href="/journal" className={navLink}>
-            Journal des accès
-          </Link>
-          <Link href="/retours" className={navLink}>
-            Retours
-          </Link>
-          <Link href="/nouveautes" className={navLink}>
-            Nouveautés
-          </Link>
-          <SignOutButton />
-        </nav>
+        <ConsoleNav current="utilisation" />
       </header>
 
+      {/* A new key per day and per « Recalculer » shows the waiting line instead of the old day during the read. */}
+      <Suspense key={`${requested ?? ""}|${recompute ?? ""}`} fallback={<UsageLoading />}>
+        <UsageDay token={token} requested={requested} fresh={recompute !== undefined} />
+      </Suspense>
+    </main>
+  );
+}
+
+async function UsageDay({ token, requested, fresh }: { token: string; requested?: string; fresh: boolean }) {
+  let usage: PlatformUsage;
+  try {
+    usage = await fetchUsage(token, requested, fresh);
+  } catch (error) {
+    redirectIfPasswordChangeRequired(error);
+    return <ReadFailure error={error} requested={requested} />;
+  }
+
+  const today = tunisDayKey(usage.computedAt);
+  const isToday = usage.usageDay === today;
+  const worked = usage.usageCabinets.filter((c) => c.actionCount > 0);
+  const openedOnly = usage.usageCabinets.filter((c) => c.actionCount === 0);
+  const f = usage.usageFigures;
+  const recalculate = `/utilisation?${requested ? `jour=${usage.usageDay}&` : ""}recalculer=${Date.parse(usage.computedAt)}`;
+
+  return (
+    <>
       <section
         aria-label="Jour affiché"
         className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Link href={`/utilisation?jour=${usage.previousDay}`} className={navLink} aria-label="Jour précédent">
+          <Link href={`/utilisation?jour=${usage.previousUsageDay}`} className={consoleLinkClass} aria-label="Jour précédent">
             ‹ Jour précédent
           </Link>
           <form method="get" action="/utilisation" className="flex flex-wrap items-center gap-2">
@@ -100,7 +95,8 @@ export default async function UsagePage({ searchParams }: PageProps) {
               id="jour"
               name="jour"
               type="date"
-              defaultValue={usage.day}
+              defaultValue={usage.usageDay}
+              min="2020-01-01"
               max={today}
               className="h-11 w-auto min-w-[10rem] font-medium"
             />
@@ -108,39 +104,43 @@ export default async function UsagePage({ searchParams }: PageProps) {
               Afficher
             </Button>
           </form>
-          {usage.nextDay ? (
-            <Link href={`/utilisation?jour=${usage.nextDay}`} className={navLink} aria-label="Jour suivant">
+          {usage.nextUsageDay ? (
+            <Link href={`/utilisation?jour=${usage.nextUsageDay}`} className={consoleLinkClass} aria-label="Jour suivant">
               Jour suivant ›
             </Link>
           ) : null}
-          {usage.day !== today ? (
-            <Link href="/utilisation" className={navLink}>
+          {isToday ? null : (
+            <Link href="/utilisation" className={consoleLinkClass}>
               Aujourd&apos;hui
             </Link>
-          ) : null}
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-muted-foreground">
             <span>{usage.dayLabel}</span> · calculé à{" "}
-            <span className="font-medium text-foreground tabular-nums">{formatTime(usage.computedAt)}</span>, heure de
+            <span className="font-medium text-foreground tabular-nums">{formatClock(usage.computedAt)}</span>, heure de
             Tunis
           </p>
-          <Link href={self} prefetch={false} className={navLink}>
+          <Link href={recalculate} prefetch={false} className={consoleLinkClass}>
             Recalculer
           </Link>
         </div>
       </section>
 
       <section aria-label="Chiffres du jour" className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        <Figure label="Cabinets qui ont travaillé" value={`${formatCount(f.clinicsWorked)}`} suffix={`sur ${formatCount(f.clinicsTotal)}`} />
-        <Figure label="Actions" value={formatCount(f.actions)} />
-        <Figure label="Visites « arrivé »" value={formatCount(f.arrived)} />
-        <Figure label="Appelés au fauteuil" value={formatCount(f.calledIn)} />
+        <Figure
+          label="Cabinets qui ont travaillé"
+          value={formatCount(f.workedClinicCount)}
+          suffix={`sur ${formatCount(f.clinicCount)}`}
+        />
+        <Figure label="Actions" value={formatCount(f.actionCount)} />
+        <Figure label="Visites « arrivé »" value={formatCount(f.arrivedCount)} />
+        <Figure label="Appelés au fauteuil" value={formatCount(f.calledInCount)} />
         <Figure label="Attente moyenne" value={f.averageWaitMinutes === null ? "—" : `${f.averageWaitMinutes} min`} />
         <Figure
           label={`Semaine, lun. → ${usage.weekDayLabels[usage.weekDayLabels.length - 1] ?? ""}`}
-          value={formatCount(f.weekToDate)}
-          note={`mêmes jours sem. dernière : ${formatCount(f.sameDaysLastWeek)}`}
+          value={formatCount(f.weekToDateCount)}
+          note={`mêmes jours sem. dernière${isToday ? ", même heure" : ""} : ${formatCount(f.sameDaysLastWeekCount)}`}
         />
       </section>
 
@@ -151,7 +151,7 @@ export default async function UsagePage({ searchParams }: PageProps) {
           </h2>
           <p className="text-xs text-muted-foreground">Heure de Tunis</p>
         </div>
-        <UsageHourStrip cabinets={usage.cabinets} />
+        <UsageHourStrip cabinets={usage.usageCabinets} />
       </section>
 
       <section aria-labelledby="usage-cabinets" className="mt-8 space-y-3">
@@ -177,24 +177,24 @@ export default async function UsagePage({ searchParams }: PageProps) {
           <p className="text-sm">
             <span className="font-medium">Pas ouverts</span>{" "}
             <span className="text-muted-foreground">
-              · {usage.notOpened.length > 0 ? usage.notOpened.map((c) => c.name).join(" · ") : "aucun"}
+              · {usage.idleCabinets.length > 0 ? usage.idleCabinets.map((c) => c.name).join(" · ") : "aucun"}
             </span>
           </p>
         </div>
       </section>
 
-      <div className="mt-8 grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-start">
-        <section aria-labelledby="usage-days" className="space-y-3 rounded-lg border border-border bg-card p-4">
+      <div className="mt-8 grid grid-cols-1 gap-6 2xl:grid-cols-2 2xl:items-start">
+        <section aria-labelledby="usage-days" className="min-w-0 space-y-3 rounded-lg border border-border bg-card p-4">
           <h2 id="usage-days" className="text-base font-semibold">
             8 derniers jours, tous les cabinets
           </h2>
-          <UsageLastDays days={usage.lastDays} />
+          <UsageLastDays days={usage.lastDayCounts} />
         </section>
-        <section aria-labelledby="usage-waiting-room" className="space-y-3">
+        <section aria-labelledby="usage-waiting-room" className="min-w-0 space-y-3">
           <h2 id="usage-waiting-room" className="text-base font-semibold">
             Salle d&apos;attente depuis sa première utilisation
           </h2>
-          <UsageWaitingRoomTable rows={usage.waitingRoom} />
+          <UsageWaitingRoomTable rows={usage.waitingRoomRows} />
         </section>
       </div>
 
@@ -209,16 +209,27 @@ export default async function UsagePage({ searchParams }: PageProps) {
         <h2 id="usage-totals" className="text-lg font-semibold">
           Depuis l&apos;inscription
         </h2>
-        <UsageTotalsTable rows={usage.totals} />
+        <UsageTotalsTable rows={usage.totalsRows} />
       </section>
 
       <p className="mt-8 max-w-4xl text-sm text-muted-foreground">
-        Une action = un enregistrement fait par une personne du cabinet. Ne comptent pas : les tâches automatiques
-        (rappels, sauvegardes), la console, les notifications, les connexions et l&apos;historique importé d&apos;un
-        ancien logiciel. Les RDV annulés ou mis de côté ne comptent pas dans « RDV du jour ». L&apos;appareil d&apos;un
-        jour passé n&apos;est connu que si la session n&apos;a pas resservi depuis.
+        Une action = un enregistrement fait par une personne du cabinet ; « Consultations » = un fichier ou un document
+        ouvert. Ne comptent pas : les tâches automatiques (rappels, sauvegardes), la console, les notifications, les
+        connexions, le pointage, les envois de fichiers en cours et l&apos;historique importé d&apos;un ancien logiciel.
+        Les RDV annulés ou mis de côté ne comptent pas dans « RDV du jour ». « Vu à » = dernier signe de
+        l&apos;appareil ce jour-là, pas forcément quelqu&apos;un devant l&apos;écran ; un appareil connecté avant ce
+        jour et revenu après peut manquer. Une même journée est recalculée au plus toutes les 30 secondes, sauf avec
+        « Recalculer ».
       </p>
-    </main>
+    </>
+  );
+}
+
+function UsageLoading() {
+  return (
+    <p role="status" className="mt-6 rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">
+      Calcul de la journée en cours…
+    </p>
   );
 }
 
@@ -236,30 +247,35 @@ function Figure({ label, value, suffix, note }: { label: string; value: string; 
 }
 
 /** A failed read says so — zeros would read as « nobody worked », the opposite fact. */
-function ReadFailure({ error }: { error: unknown }) {
+function ReadFailure({ error, requested }: { error: unknown; requested?: string }) {
   const isDayRefusal =
     error instanceof ConsoleApiError && (error.code === USAGE_DAY_INVALID_CODE || error.code === USAGE_DAY_IN_FUTURE_CODE);
   const message =
     error instanceof ConsoleApiError ? error.message : "Une erreur inattendue est survenue pendant la lecture.";
+  const retry = `/utilisation?${requested ? `jour=${encodeURIComponent(requested)}&` : ""}recalculer=${Date.now()}`;
 
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 py-8">
-      <div className="rounded-lg border border-destructive/40 bg-card p-6" role="alert">
-        <h1 className="text-lg font-semibold">{isDayRefusal ? "Jour impossible à afficher" : "Utilisation illisible"}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">{message}</p>
+    <div className="mx-auto mt-6 max-w-2xl rounded-lg border border-destructive/40 bg-card p-6" role="alert">
+      <h2 className="text-lg font-semibold">{isDayRefusal ? "Jour impossible à afficher" : "Utilisation illisible"}</h2>
+      <p className="mt-2 text-sm text-muted-foreground">{message}</p>
+      {isDayRefusal ? null : (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Ceci n&apos;est <strong>pas</strong> une journée vide : elle n&apos;a pas pu être lue.
+        </p>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2">
         {isDayRefusal ? null : (
-          <p className="mt-2 text-sm text-muted-foreground">
-            Ceci n&apos;est <strong>pas</strong> une journée vide : elle n&apos;a pas pu être lue.
-          </p>
+          <Link href={retry} prefetch={false} className={consoleLinkClass}>
+            Réessayer
+          </Link>
         )}
-        <Link href="/utilisation" className={`${navLink} mt-4`}>
+        <Link href="/utilisation" className={consoleLinkClass}>
           Voir aujourd&apos;hui
         </Link>
+        <Link href="/cabinets" className={consoleLinkClass}>
+          Cabinets
+        </Link>
       </div>
-    </main>
+    </div>
   );
-}
-
-function single(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
 }

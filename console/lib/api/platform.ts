@@ -973,35 +973,35 @@ export async function fetchNewsHistory(token: string): Promise<PlatformNewsBroad
 /** One Tunisian day of every cabinet's use, computed by the server when the page asks. No patient, no amount. */
 export interface PlatformUsage {
   /** `AAAA-MM-JJ`. */
-  day: string;
+  usageDay: string;
   dayLabel: string;
-  previousDay: string;
-  /** Null when `day` is today. */
-  nextDay: string | null;
+  previousUsageDay: string;
+  /** Null when `usageDay` is today. */
+  nextUsageDay: string | null;
   computedAt: string;
-  figures: PlatformUsageFigures;
+  usageFigures: PlatformUsageFigures;
   /** Cabinets that recorded something or opened the app that day, busiest first. */
-  cabinets: PlatformUsageCabinet[];
-  notOpened: { clinicId: string; name: string }[];
-  /** The 8 days ending on `day`, all cabinets. */
-  lastDays: { day: string; dayLabel: string; actions: number }[];
-  /** Monday → `day`; each week row's `dayActions` lines up with it. */
+  usageCabinets: PlatformUsageCabinet[];
+  idleCabinets: { clinicId: string; name: string }[];
+  /** The 8 days ending on `usageDay`, all cabinets. */
+  lastDayCounts: { usageDay: string; dayLabel: string; actionCount: number }[];
+  /** Monday → `usageDay`; each week row's `dayActionCounts` lines up with it. */
   weekDayLabels: string[];
-  week: PlatformUsageWeekRow[];
+  usageWeekRows: PlatformUsageWeekRow[];
   /** Since the salle d'attente's first use, per cabinet. */
-  waitingRoom: PlatformUsageWaitingRoomRow[];
-  totals: PlatformUsageTotalsRow[];
+  waitingRoomRows: PlatformUsageWaitingRoomRow[];
+  totalsRows: PlatformUsageTotalsRow[];
 }
 
 export interface PlatformUsageFigures {
-  clinicsWorked: number;
-  clinicsTotal: number;
-  actions: number;
-  arrived: number;
-  calledIn: number;
+  workedClinicCount: number;
+  clinicCount: number;
+  actionCount: number;
+  arrivedCount: number;
+  calledInCount: number;
   averageWaitMinutes: number | null;
-  weekToDate: number;
-  sameDaysLastWeek: number;
+  weekToDateCount: number;
+  sameDaysLastWeekCount: number;
 }
 
 export interface PlatformUsageCabinet {
@@ -1010,43 +1010,44 @@ export interface PlatformUsageCabinet {
   city: string | null;
   /** « Payé jusqu'au 02/01/2028 », « Essai jusqu'au 19/12/2026 »… built server-side. */
   coverLabel: string;
-  actions: number;
-  firstAt: string | null;
-  lastAt: string | null;
-  hours: { hour: number; actions: number }[];
-  /** Who acted (busiest first), then who only opened the app (`actions` 0). */
-  staff: PlatformUsageStaff[];
-  actionCounts: { label: string; count: number }[];
-  appointmentsToday: PlatformUsageAppointments;
-  waitingRoomToday: PlatformUsageWait;
+  actionCount: number;
+  firstActionAt: string | null;
+  lastActionAt: string | null;
+  actionHours: { actionHour: number; actionCount: number }[];
+  /** Who acted (busiest first), then who only opened the app (`actionCount` 0). */
+  staffAccounts: PlatformUsageStaff[];
+  actionKinds: { label: string; actionCount: number }[];
+  dayAppointments: PlatformUsageAppointments;
+  dayWaitingRoom: PlatformUsageWait;
 }
 
 export interface PlatformUsageStaff {
   staffName: string;
   staffRole: string;
-  actions: number;
-  firstAt: string | null;
-  lastAt: string | null;
+  actionCount: number;
+  firstActionAt: string | null;
+  lastActionAt: string | null;
   deviceLabel: string | null;
-  openedAt: string | null;
+  /** The session's last sign of life that day. */
+  lastSeenAt: string | null;
 }
 
 export interface PlatformUsageAppointments {
-  booked: number;
-  done: number;
-  withFiche: number;
-  noShow: number;
-  awaitingClosure: number;
-  upcoming: number;
-  cancelled: number;
-  setAside: number;
+  bookedCount: number;
+  doneCount: number;
+  withFicheCount: number;
+  noShowCount: number;
+  awaitingClosureCount: number;
+  upcomingCount: number;
+  cancelledCount: number;
+  setAsideCount: number;
 }
 
 export interface PlatformUsageWait {
-  arrived: number;
-  calledIn: number;
-  finished: number;
-  walkIns: number;
+  arrivedCount: number;
+  calledInCount: number;
+  finishedCount: number;
+  walkInCount: number;
   averageWaitMinutes: number | null;
   longestWaitMinutes: number | null;
 }
@@ -1054,9 +1055,9 @@ export interface PlatformUsageWait {
 export interface PlatformUsageWeekRow {
   clinicId: string;
   name: string;
-  dayActions: number[];
-  weekToDate: number;
-  lastWeek: number;
+  dayActionCounts: number[];
+  weekToDateCount: number;
+  lastWeekCount: number;
 }
 
 export interface PlatformUsageWaitingRoomRow extends PlatformUsageWait {
@@ -1069,7 +1070,7 @@ export interface PlatformUsageTotalsRow {
   name: string;
   patients: number;
   appointments: number;
-  upcomingAppointments: number;
+  upcomingAppointmentCount: number;
   ficheCount: number;
   devisCount: number;
   noteCount: number;
@@ -1077,13 +1078,17 @@ export interface PlatformUsageTotalsRow {
   fileCount: number;
 }
 
-/** A day that is not `AAAA-MM-JJ`. */
+/** A day that is not `AAAA-MM-JJ`, or before 2020. */
 export const USAGE_DAY_INVALID_CODE = "usage_day_invalid";
 
 /** A day after today. */
 export const USAGE_DAY_IN_FUTURE_CODE = "usage_day_in_future";
 
-export async function fetchUsage(token: string, day?: string): Promise<PlatformUsage> {
-  const suffix = day ? `?day=${encodeURIComponent(day)}` : "";
-  return consoleFetch<PlatformUsage>(`/platform/usage${suffix}`, { token });
+/** `fresh` recomputes; otherwise the server may hand back the same day computed under 30 s ago. */
+export async function fetchUsage(token: string, day?: string, fresh = false): Promise<PlatformUsage> {
+  const query = new URLSearchParams();
+  if (day) query.set("day", day);
+  if (fresh) query.set("fresh", "true");
+  const qs = query.toString();
+  return consoleFetch<PlatformUsage>(`/platform/usage${qs ? `?${qs}` : ""}`, { token });
 }

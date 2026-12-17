@@ -1,23 +1,33 @@
 import { CardList } from "@/components/ui/card-list";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { PlatformUsage } from "@/lib/api/platform";
+import type { PlatformUsage, PlatformUsageWeekRow } from "@/lib/api/platform";
 import { formatCount } from "@/lib/format";
 
 const minutes = (value: number | null) => (value === null ? "—" : `${value} min`);
 
+/** A zero is dropped from a phone card (CardList omits null), so a quiet cabinet is one short card, not eight « 0 ». */
+const unlessZero = (value: number) => (value === 0 ? null : formatCount(value));
+
 /** Monday → the chosen day per cabinet, the week so far, and the whole previous week. */
 export function UsageWeekTable({ usage }: { usage: PlatformUsage }) {
   const labels = usage.weekDayLabels;
-  const dayTotals = labels.map((_, i) => usage.week.reduce((sum, row) => sum + (row.dayActions[i] ?? 0), 0));
-  const lastWeekTotal = usage.week.reduce((sum, row) => sum + row.lastWeek, 0);
+  const rows = usage.usageWeekRows;
 
-  if (usage.week.length === 0) {
+  if (rows.length === 0) {
     return <p className="text-sm text-muted-foreground">Aucune action cette semaine ni la précédente.</p>;
   }
 
+  const total: PlatformUsageWeekRow = {
+    clinicId: "total",
+    name: "Total",
+    dayActionCounts: labels.map((_, i) => rows.reduce((sum, row) => sum + (row.dayActionCounts[i] ?? 0), 0)),
+    weekToDateCount: usage.usageFigures.weekToDateCount,
+    lastWeekCount: rows.reduce((sum, row) => sum + row.lastWeekCount, 0),
+  };
+
   return (
     <>
-      <div className="hidden rounded-lg border border-border bg-card md:block">
+      <div className="hidden rounded-lg border border-border bg-card lg:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -32,40 +42,34 @@ export function UsageWeekTable({ usage }: { usage: PlatformUsage }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {usage.week.map((row) => (
-              <TableRow key={row.clinicId}>
-                <TableCell className="font-medium">{row.name}</TableCell>
-                {row.dayActions.map((value, i) => (
+            {[...rows, total].map((row) => (
+              <TableRow key={row.clinicId} className={row === total ? "border-t-2 font-semibold" : undefined}>
+                <TableCell className={row === total ? undefined : "font-medium"}>{row.name}</TableCell>
+                {row.dayActionCounts.map((value, i) => (
                   <TableCell key={labels[i]} className="text-right tabular-nums">
                     {formatCount(value)}
                   </TableCell>
                 ))}
-                <TableCell className="text-right font-semibold tabular-nums">{formatCount(row.weekToDate)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatCount(row.lastWeek)}</TableCell>
+                <TableCell className="text-right font-semibold tabular-nums">{formatCount(row.weekToDateCount)}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatCount(row.lastWeekCount)}</TableCell>
               </TableRow>
             ))}
-            <TableRow className="border-t-2 font-semibold">
-              <TableCell>Total</TableCell>
-              {dayTotals.map((value, i) => (
-                <TableCell key={labels[i]} className="text-right tabular-nums">
-                  {formatCount(value)}
-                </TableCell>
-              ))}
-              <TableCell className="text-right tabular-nums">{formatCount(usage.figures.weekToDate)}</TableCell>
-              <TableCell className="text-right tabular-nums">{formatCount(lastWeekTotal)}</TableCell>
-            </TableRow>
           </TableBody>
         </Table>
       </div>
       <CardList
-        className="md:hidden"
-        items={usage.week}
+        className="lg:hidden"
+        items={[...rows, total]}
         getKey={(row) => row.clinicId}
         title={(row) => row.name}
-        status={(row) => <span className="text-sm font-semibold tabular-nums">{formatCount(row.weekToDate)}</span>}
+        status={(row) => (
+          <span className="text-sm tabular-nums">
+            Semaine : <span className="font-semibold">{formatCount(row.weekToDateCount)}</span>
+          </span>
+        )}
         fields={(row) => [
-          ...labels.map((label, i) => ({ label, value: formatCount(row.dayActions[i] ?? 0) })),
-          { label: "Semaine dernière", value: formatCount(row.lastWeek) },
+          ...labels.map((label, i) => ({ label, value: unlessZero(row.dayActionCounts[i] ?? 0) })),
+          { label: "Semaine dernière", value: unlessZero(row.lastWeekCount) },
         ]}
       />
     </>
@@ -73,14 +77,14 @@ export function UsageWeekTable({ usage }: { usage: PlatformUsage }) {
 }
 
 /** The salle d'attente per cabinet, since its first use — counted per visit. */
-export function UsageWaitingRoomTable({ rows }: { rows: PlatformUsage["waitingRoom"] }) {
+export function UsageWaitingRoomTable({ rows }: { rows: PlatformUsage["waitingRoomRows"] }) {
   if (rows.length === 0) {
     return <p className="text-sm text-muted-foreground">La salle d&apos;attente n&apos;a encore été utilisée par aucun cabinet.</p>;
   }
 
   return (
     <>
-      <div className="hidden rounded-lg border border-border bg-card md:block">
+      <div className="hidden rounded-lg border border-border bg-card lg:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -97,10 +101,10 @@ export function UsageWaitingRoomTable({ rows }: { rows: PlatformUsage["waitingRo
             {rows.map((row) => (
               <TableRow key={row.clinicId}>
                 <TableCell className="font-medium">{row.name}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatCount(row.arrived)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatCount(row.calledIn)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatCount(row.finished)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatCount(row.walkIns)}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatCount(row.arrivedCount)}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatCount(row.calledInCount)}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatCount(row.finishedCount)}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatCount(row.walkInCount)}</TableCell>
                 <TableCell className="text-right tabular-nums">{minutes(row.averageWaitMinutes)}</TableCell>
                 <TableCell className="text-right tabular-nums">{minutes(row.longestWaitMinutes)}</TableCell>
               </TableRow>
@@ -109,17 +113,17 @@ export function UsageWaitingRoomTable({ rows }: { rows: PlatformUsage["waitingRo
         </Table>
       </div>
       <CardList
-        className="md:hidden"
+        className="lg:hidden"
         items={rows}
         getKey={(row) => row.clinicId}
         title={(row) => row.name}
         fields={(row) => [
-          { label: "« Arrivé »", value: formatCount(row.arrived) },
-          { label: "Fauteuil", value: formatCount(row.calledIn) },
-          { label: "Terminé", value: formatCount(row.finished) },
-          { label: "Sans RDV", value: formatCount(row.walkIns) },
-          { label: "Attente moyenne", value: minutes(row.averageWaitMinutes) },
-          { label: "La plus longue", value: minutes(row.longestWaitMinutes) },
+          { label: "« Arrivé »", value: unlessZero(row.arrivedCount) },
+          { label: "Fauteuil", value: unlessZero(row.calledInCount) },
+          { label: "Terminé", value: unlessZero(row.finishedCount) },
+          { label: "Sans RDV", value: unlessZero(row.walkInCount) },
+          { label: "Attente moyenne", value: row.averageWaitMinutes === null ? null : minutes(row.averageWaitMinutes) },
+          { label: "La plus longue", value: row.longestWaitMinutes === null ? null : minutes(row.longestWaitMinutes) },
         ]}
       />
     </>
@@ -127,11 +131,11 @@ export function UsageWaitingRoomTable({ rows }: { rows: PlatformUsage["waitingRo
 }
 
 /** What each cabinet holds, all time. Counts of records — no amount anywhere. */
-export function UsageTotalsTable({ rows }: { rows: PlatformUsage["totals"] }) {
-  const columns: Array<[string, (row: PlatformUsage["totals"][number]) => number]> = [
+export function UsageTotalsTable({ rows }: { rows: PlatformUsage["totalsRows"] }) {
+  const columns: Array<[string, (row: PlatformUsage["totalsRows"][number]) => number]> = [
     ["Patients", (r) => r.patients],
     ["RDV", (r) => r.appointments],
-    ["À venir", (r) => r.upcomingAppointments],
+    ["À venir", (r) => r.upcomingAppointmentCount],
     ["Fiches", (r) => r.ficheCount],
     ["Devis", (r) => r.devisCount],
     ["Notes", (r) => r.noteCount],
@@ -141,7 +145,7 @@ export function UsageTotalsTable({ rows }: { rows: PlatformUsage["totals"] }) {
 
   return (
     <>
-      <div className="hidden rounded-lg border border-border bg-card md:block">
+      <div className="hidden rounded-lg border border-border bg-card lg:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -168,11 +172,11 @@ export function UsageTotalsTable({ rows }: { rows: PlatformUsage["totals"] }) {
         </Table>
       </div>
       <CardList
-        className="md:hidden"
+        className="lg:hidden"
         items={rows}
         getKey={(row) => row.clinicId}
         title={(row) => row.name}
-        fields={(row) => columns.map(([label, read]) => ({ label, value: formatCount(read(row)) }))}
+        fields={(row) => columns.map(([label, read]) => ({ label, value: unlessZero(read(row)) }))}
       />
     </>
   );

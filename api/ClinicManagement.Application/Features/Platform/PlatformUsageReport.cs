@@ -12,23 +12,18 @@ public sealed record PlatformUsageInputs(
     IReadOnlyList<PlatformClinicRow> Clinics,
     IReadOnlyList<PlatformUsageAuditRow> AuditRows,
     IReadOnlyList<PlatformUsageAppointmentRow> DayAppointments,
-    IReadOnlyList<PlatformUsageAppointmentRow> WaitingRoomVisits,
+    IReadOnlyList<PlatformUsageWaitingRoomRow> WaitingRoom,
     IReadOnlyList<PlatformUsageSessionRow> DaySessions,
     IReadOnlyList<PlatformUsageStaffRow> Staff,
     IReadOnlyList<PlatformUsageTotalsRow> Totals);
 
-/// <summary>
-/// Pure: raw rows in, the page out. Days and hours are the clinic's (<see cref="ClinicClock"/>), « a real action »
-/// is <see cref="PlatformUsageRules.IsRealAction"/>, and nothing here reads a clock or a database.
-/// </summary>
+/// <summary>Pure: raw rows in, the page out — days and hours are the clinic's, and nothing here reads a clock or a database.</summary>
 public static class PlatformUsageReport
 {
-    private const string BrowserDevice = "Navigateur";
-
     /// <summary>The audit rows the page needs: Monday of last week through the end of the chosen day.</summary>
     public static (DateTime FromUtc, DateTime ToUtc) AuditWindow(DateTime clinicLocalDay) =>
-        (ClinicClock.StartOfLocalDayUtc(PlatformUsageRules.WeekStart(clinicLocalDay).AddDays(-7)),
-            ClinicClock.LastTickOfLocalDayUtc(clinicLocalDay.Date));
+        (ClinicClock.StartOfLocalDayUtc(ClinicClock.WeekStart(clinicLocalDay).AddDays(-7)),
+            ClinicClock.LastTickOfLocalDayUtc(clinicLocalDay));
 
     public static PlatformUsageDto Build(PlatformUsageInputs input)
     {
@@ -36,50 +31,53 @@ public static class PlatformUsageReport
 
         var day = input.Day.Date;
         var today = ClinicClock.ClinicToday(input.NowUtc);
-        var weekStart = PlatformUsageRules.WeekStart(day);
+        var weekStart = ClinicClock.WeekStart(day);
         var previousWeekStart = weekStart.AddDays(-7);
         var daysIntoWeek = (day - weekStart).Days;
+        var (dayFromUtc, dayToUtc) = ClinicClock.LocalDayRangeUtc(day);
 
         // One place for a blank stored name, so the card, the hour row and every table row agree.
         var clinics = input.Clinics
             .Select(c => string.IsNullOrWhiteSpace(c.Name) ? c with { Name = PlatformUsageRules.UnnamedClinic } : c)
             .ToList();
+        var clinicIds = clinics.Select(c => c.ClinicId).ToHashSet();
+        var staff = new StaffDirectory(input.Staff);
 
         var actions = input.AuditRows
-            .Where(r => PlatformUsageRules.IsRealAction(r.UserId, r.EntityType))
-            .Select(r => new LocalAction(r, ClinicClock.ToClinicLocal(r.OccurredAt)))
+            .Where(r => clinicIds.Contains(r.ClinicId) && PlatformUsageRules.IsRealAction(r.UserId, r.EntityType))
+            .Select(r => new LocalAction(r, ClinicClock.ToClinicLocal(r.OccurredAt), staff.Resolve(r)))
             .ToList();
         var dayActions = actions.Where(a => a.Local.Date == day).ToList();
+        var dayActionsByClinic = dayActions.ToLookup(a => a.Row.ClinicId);
         var actionsByClinicDay = actions
             .GroupBy(a => (a.Row.ClinicId, a.Local.Date))
             .ToDictionary(g => g.Key, g => g.Count());
 
-        var staff = new StaffDirectory(input.Staff);
-        var sessionsByUser = input.DaySessions
-            .GroupBy(s => s.UserId, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
-        var appointmentsByClinic = input.DayAppointments
-            .GroupBy(a => a.ClinicId)
-            .ToDictionary(g => g.Key, g => g.ToList());
+        var opened = input.DaySessions
+            .Select(s => (Session: s, Account: staff.ById(s.UserId)))
+            .Where(x => x.Account is not null && clinicIds.Contains(x.Account.ClinicId))
+            .GroupBy(x => x.Account!.UserId, StringComparer.Ordinal)
+            .Select(g => new OpenedAccount(
+                g.First().Account!,
+                Devices(g.Select(x => x.Session)),
+                g.Max(x => SeenWithin(x.Session, dayFromUtc, dayToUtc))))
+            .ToList();
+        var openedByClinic = opened.ToLookup(o => o.Account.ClinicId);
+        var dayAppointments = input.DayAppointments.Where(a => clinicIds.Contains(a.ClinicId)).ToList();
+        var appointmentsByClinic = dayAppointments.ToLookup(a => a.ClinicId);
 
-        var openedClinicIds = sessionsByUser.Keys
-            .Select(staff.ById)
-            .Where(s => s is not null)
-            .Select(s => s!.ClinicId);
-        var seen = dayActions.Select(a => a.Row.ClinicId).Concat(openedClinicIds).ToHashSet();
+        var seen = dayActions.Select(a => a.Row.ClinicId).Concat(opened.Select(o => o.Account.ClinicId)).ToHashSet();
 
         var cabinets = clinics
             .Where(c => seen.Contains(c.ClinicId))
             .Select(c => Cabinet(
-                c, today,
-                dayActions.Where(a => a.Row.ClinicId == c.ClinicId).ToList(),
-                appointmentsByClinic.GetValueOrDefault(c.ClinicId) ?? [],
-                staff, sessionsByUser))
-            .OrderByDescending(c => c.Actions)
+                c, today, dayActionsByClinic[c.ClinicId].ToList(), appointmentsByClinic[c.ClinicId].ToList(),
+                openedByClinic[c.ClinicId].ToList()))
+            .OrderByDescending(c => c.ActionCount)
             .ThenBy(c => c.Name, StringComparer.CurrentCulture)
             .ToList();
 
-        var notOpened = clinics
+        var idle = clinics
             .Where(c => !seen.Contains(c.ClinicId))
             .OrderBy(c => c.Name, StringComparer.CurrentCulture)
             .Select(c => new PlatformUsageIdleClinicDto(c.ClinicId, c.Name))
@@ -96,40 +94,41 @@ public static class PlatformUsageReport
                 weekDays.Select(d => CountOn(c.ClinicId, d)).ToList(),
                 weekDays.Sum(d => CountOn(c.ClinicId, d)),
                 Enumerable.Range(0, 7).Sum(i => CountOn(c.ClinicId, previousWeekStart.AddDays(i)))))
-            .Where(r => r.WeekToDate > 0 || r.LastWeek > 0)
-            .OrderByDescending(r => r.WeekToDate)
-            .ThenByDescending(r => r.LastWeek)
+            .Where(r => r.WeekToDateCount > 0 || r.LastWeekCount > 0)
+            .OrderByDescending(r => r.WeekToDateCount)
+            .ThenByDescending(r => r.LastWeekCount)
             .ThenBy(r => r.Name, StringComparer.CurrentCulture)
             .ToList();
+
+        // Today is compared with last week up to the same clock time, or a steady cabinet always reads as a drop.
+        var sameDaysEnd = day == today
+            ? ClinicClock.ToClinicLocal(input.NowUtc).AddDays(-7)
+            : previousWeekStart.AddDays(daysIntoWeek + 1).AddTicks(-1);
+        var sameDaysLastWeek = actions.Count(a => a.Local >= previousWeekStart && a.Local <= sameDaysEnd);
 
         var lastDays = Enumerable.Range(0, 8)
             .Select(i => day.AddDays(i - 7))
             .Select(d => new PlatformUsageDayDto(DateOnly.FromDateTime(d), PlatformUsageRules.ShortDayLabel(d), CountAll(d)))
             .ToList();
 
-        var dayWaits = Waits(input.DayAppointments);
+        var dayWaits = Waits(dayAppointments);
         var figures = new PlatformUsageFiguresDto(
-            ClinicsWorked: cabinets.Count(c => c.Actions > 0),
-            ClinicsTotal: clinics.Count,
-            Actions: cabinets.Sum(c => c.Actions),
-            Arrived: dayWaits.Arrived,
-            CalledIn: dayWaits.CalledIn,
+            WorkedClinicCount: cabinets.Count(c => c.ActionCount > 0),
+            ClinicCount: clinics.Count,
+            ActionCount: dayActions.Count,
+            ArrivedCount: dayWaits.ArrivedCount,
+            CalledInCount: dayWaits.CalledInCount,
             AverageWaitMinutes: dayWaits.AverageWaitMinutes,
-            WeekToDate: weekDays.Sum(CountAll),
-            SameDaysLastWeek: Enumerable.Range(0, daysIntoWeek + 1).Sum(i => CountAll(previousWeekStart.AddDays(i))));
+            WeekToDateCount: weekDays.Sum(CountAll),
+            SameDaysLastWeekCount: sameDaysLastWeek);
 
         var clinicNames = clinics.ToDictionary(c => c.ClinicId, c => c.Name);
-        var waitingRoom = input.WaitingRoomVisits
-            .Where(v => clinicNames.ContainsKey(v.ClinicId))
-            .GroupBy(v => v.ClinicId)
-            .Select(g =>
-            {
-                var w = Waits(g);
-                return new PlatformUsageWaitingRoomRowDto(
-                    g.Key, clinicNames[g.Key], w.Arrived, w.CalledIn, w.Finished, w.WalkIns,
-                    w.AverageWaitMinutes, w.LongestWaitMinutes);
-            })
-            .OrderByDescending(r => r.Arrived)
+        var waitingRoom = input.WaitingRoom
+            .Where(w => clinicNames.ContainsKey(w.ClinicId))
+            .Select(w => new PlatformUsageWaitingRoomRowDto(
+                w.ClinicId, clinicNames[w.ClinicId], w.Arrived, w.CalledIn, w.Finished, w.WalkIns,
+                Minutes(w.AverageWaitMinutes), Minutes(w.LongestWaitMinutes)))
+            .OrderByDescending(r => r.ArrivedCount)
             .ThenBy(r => r.Name, StringComparer.CurrentCulture)
             .ToList();
 
@@ -139,7 +138,7 @@ public static class PlatformUsageReport
             {
                 var t = totalsByClinic.GetValueOrDefault(c.ClinicId);
                 return new PlatformUsageTotalsRowDto(
-                    c.ClinicId, c.Name, c.Patients,
+                    c.ClinicId, c.Name, t?.Patients ?? 0,
                     t?.Appointments ?? 0, t?.UpcomingAppointments ?? 0, t?.Fiches ?? 0,
                     t?.Devis ?? 0, t?.Notes ?? 0, t?.Documents ?? 0, t?.Files ?? 0);
             })
@@ -148,19 +147,19 @@ public static class PlatformUsageReport
             .ToList();
 
         return new PlatformUsageDto(
-            Day: DateOnly.FromDateTime(day),
+            UsageDay: DateOnly.FromDateTime(day),
             DayLabel: PlatformUsageRules.DayLabel(day),
-            PreviousDay: DateOnly.FromDateTime(day.AddDays(-1)),
-            NextDay: day < today ? DateOnly.FromDateTime(day.AddDays(1)) : null,
+            PreviousUsageDay: DateOnly.FromDateTime(day.AddDays(-1)),
+            NextUsageDay: day < today ? DateOnly.FromDateTime(day.AddDays(1)) : null,
             ComputedAt: input.NowUtc,
-            Figures: figures,
-            Cabinets: cabinets,
-            NotOpened: notOpened,
-            LastDays: lastDays,
+            UsageFigures: figures,
+            UsageCabinets: cabinets,
+            IdleCabinets: idle,
+            LastDayCounts: lastDays,
             WeekDayLabels: weekDays.Select(PlatformUsageRules.ShortDayLabel).ToList(),
-            Week: week,
-            WaitingRoom: waitingRoom,
-            Totals: totals);
+            UsageWeekRows: week,
+            WaitingRoomRows: waitingRoom,
+            TotalsRows: totals);
     }
 
     private static PlatformUsageClinicDto Cabinet(
@@ -168,49 +167,50 @@ public static class PlatformUsageReport
         DateTime today,
         IReadOnlyList<LocalAction> actions,
         IReadOnlyList<PlatformUsageAppointmentRow> appointments,
-        StaffDirectory staff,
-        IReadOnlyDictionary<string, List<PlatformUsageSessionRow>> sessionsByUser)
+        IReadOnlyList<OpenedAccount> opened)
     {
+        var openedByUser = opened.ToDictionary(o => o.Account.UserId, StringComparer.Ordinal);
+
+        // An unresolved author keeps its own raw id as the key, so two deleted accounts stay two rows.
         var acted = actions
-            .GroupBy(a => staff.Resolve(a.Row)?.UserId ?? $"?{a.Row.UserId}", StringComparer.Ordinal)
+            .GroupBy(a => a.Account?.UserId ?? a.Row.UserId, StringComparer.Ordinal)
             .Select(g =>
             {
-                var account = staff.Resolve(g.First().Row);
-                var sessions = account is null ? null : sessionsByUser.GetValueOrDefault(account.UserId);
-                return (Key: g.Key, Dto: new PlatformUsageStaffDto(
+                var account = g.First().Account;
+                var session = account is null ? null : openedByUser.GetValueOrDefault(account.UserId);
+                return new PlatformUsageStaffDto(
                     StaffName: account is null ? PlatformUsageRules.DeletedAccountName : NameOf(account),
                     StaffRole: account is null ? string.Empty : RoleLabels.French(account.Role),
-                    Actions: g.Count(),
-                    FirstAt: g.Min(a => a.Row.OccurredAt),
-                    LastAt: g.Max(a => a.Row.OccurredAt),
-                    DeviceLabel: Devices(sessions),
-                    OpenedAt: sessions?.Max(s => s.LastRotatedAt)));
+                    ActionCount: g.Count(),
+                    FirstActionAt: g.Min(a => a.Row.OccurredAt),
+                    LastActionAt: g.Max(a => a.Row.OccurredAt),
+                    DeviceLabel: session?.Devices,
+                    LastSeenAt: session?.LastSeenAt);
             })
             .ToList();
 
-        var actedKeys = acted.Select(a => a.Key).ToHashSet(StringComparer.Ordinal);
-        var openedOnly = sessionsByUser
-            .Where(kv => !actedKeys.Contains(kv.Key) && staff.ById(kv.Key)?.ClinicId == clinic.ClinicId)
-            .Select(kv => new PlatformUsageStaffDto(
-                StaffName: NameOf(staff.ById(kv.Key)!),
-                StaffRole: RoleLabels.French(staff.ById(kv.Key)!.Role),
-                Actions: 0,
-                FirstAt: null,
-                LastAt: null,
-                DeviceLabel: Devices(kv.Value),
-                OpenedAt: kv.Value.Max(s => s.LastRotatedAt)));
+        var actedIds = actions.Where(a => a.Account is not null).Select(a => a.Account!.UserId).ToHashSet(StringComparer.Ordinal);
+        var openedOnly = opened
+            .Where(o => !actedIds.Contains(o.Account.UserId))
+            .Select(o => new PlatformUsageStaffDto(
+                StaffName: NameOf(o.Account),
+                StaffRole: RoleLabels.French(o.Account.Role),
+                ActionCount: 0,
+                FirstActionAt: null,
+                LastActionAt: null,
+                DeviceLabel: o.Devices,
+                LastSeenAt: o.LastSeenAt));
 
-        var people = acted.Select(a => a.Dto)
-            .OrderByDescending(s => s.Actions)
+        var people = acted
+            .OrderByDescending(s => s.ActionCount)
             .ThenBy(s => s.StaffName, StringComparer.CurrentCulture)
             .Concat(openedOnly.OrderBy(s => s.StaffName, StringComparer.CurrentCulture))
             .ToList();
 
-        var kindOrder = PlatformUsageRules.Kinds.Select(k => k.Label).Append(PlatformUsageRules.OtherKindLabel).ToList();
-        var actionCounts = actions
+        var kinds = actions
             .GroupBy(a => PlatformUsageRules.KindOf(a.Row.EntityType, a.Row.Action))
             .Select(g => new PlatformUsageActionCountDto(g.Key, g.Count()))
-            .OrderBy(k => kindOrder.IndexOf(k.Label))
+            .OrderBy(k => PlatformUsageRules.KindRank(k.Label))
             .ToList();
 
         var hours = actions
@@ -224,14 +224,14 @@ public static class PlatformUsageReport
             Name: clinic.Name,
             City: clinic.City,
             CoverLabel: PlatformUsageRules.CoverLabel(clinic, today),
-            Actions: actions.Count,
-            FirstAt: actions.Count == 0 ? null : actions.Min(a => a.Row.OccurredAt),
-            LastAt: actions.Count == 0 ? null : actions.Max(a => a.Row.OccurredAt),
-            Hours: hours,
-            Staff: people,
-            ActionCounts: actionCounts,
-            AppointmentsToday: Appointments(appointments),
-            WaitingRoomToday: Waits(appointments));
+            ActionCount: actions.Count,
+            FirstActionAt: actions.Count == 0 ? null : actions.Min(a => a.Row.OccurredAt),
+            LastActionAt: actions.Count == 0 ? null : actions.Max(a => a.Row.OccurredAt),
+            ActionHours: hours,
+            StaffAccounts: people,
+            ActionKinds: kinds,
+            DayAppointments: Appointments(appointments),
+            DayWaitingRoom: Waits(appointments));
     }
 
     private static PlatformUsageAppointmentsDto Appointments(IReadOnlyList<PlatformUsageAppointmentRow> rows)
@@ -241,47 +241,51 @@ public static class PlatformUsageReport
         var booked = live.Where(a => !a.IsSetAside).ToList();
 
         return new PlatformUsageAppointmentsDto(
-            Booked: booked.Count,
-            Done: booked.Count(a => a.Status == AppointmentStatus.Completed),
-            WithFiche: booked.Count(a => a.HasFiche),
-            NoShow: booked.Count(a => a.Status == AppointmentStatus.NoShow),
-            AwaitingClosure: booked.Count(a => a.Status == AppointmentStatus.AwaitingClosure),
-            Upcoming: booked.Count(a => a.Status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed or AppointmentStatus.InProgress),
-            Cancelled: withPatient.Count(a => a.Status == AppointmentStatus.Cancelled),
-            SetAside: live.Count(a => a.IsSetAside));
+            BookedCount: booked.Count,
+            DoneCount: booked.Count(a => a.Status == AppointmentStatus.Completed),
+            WithFicheCount: booked.Count(a => a.HasFiche),
+            NoShowCount: booked.Count(a => a.Status == AppointmentStatus.NoShow),
+            AwaitingClosureCount: booked.Count(a => a.Status == AppointmentStatus.AwaitingClosure),
+            UpcomingCount: booked.Count(a => PlatformUsageRules.UpcomingStatuses.Contains(a.Status)),
+            CancelledCount: withPatient.Count(a => a.Status == AppointmentStatus.Cancelled),
+            SetAsideCount: live.Count(a => a.IsSetAside));
     }
 
-    private static PlatformUsageWaitDto Waits(IEnumerable<PlatformUsageAppointmentRow> rows)
+    private static PlatformUsageWaitDto Waits(IReadOnlyList<PlatformUsageAppointmentRow> rows)
     {
-        var list = rows.ToList();
-        var waits = list
+        var waits = rows
             .Where(a => a.ArrivedAtUtc is not null && a.CalledInAtUtc is not null && a.CalledInAtUtc >= a.ArrivedAtUtc)
             .Select(a => (a.CalledInAtUtc!.Value - a.ArrivedAtUtc!.Value).TotalMinutes)
             .ToList();
 
         return new PlatformUsageWaitDto(
-            Arrived: list.Count(a => a.ArrivedAtUtc is not null),
-            CalledIn: list.Count(a => a.CalledInAtUtc is not null),
-            Finished: list.Count(a => a.LeftChairAtUtc is not null),
-            WalkIns: list.Count(a => a.IsWalkIn),
-            AverageWaitMinutes: waits.Count == 0 ? null : (int)Math.Round(waits.Average(), MidpointRounding.AwayFromZero),
-            LongestWaitMinutes: waits.Count == 0 ? null : (int)Math.Round(waits.Max(), MidpointRounding.AwayFromZero));
+            ArrivedCount: rows.Count(a => a.ArrivedAtUtc is not null),
+            CalledInCount: rows.Count(a => a.CalledInAtUtc is not null),
+            FinishedCount: rows.Count(a => a.LeftChairAtUtc is not null),
+            WalkInCount: rows.Count(a => a.IsWalkIn),
+            AverageWaitMinutes: waits.Count == 0 ? null : Minutes(waits.Average()),
+            LongestWaitMinutes: waits.Count == 0 ? null : Minutes(waits.Max()));
     }
 
-    private static string? Devices(IReadOnlyCollection<PlatformUsageSessionRow>? sessions) =>
-        sessions is null || sessions.Count == 0
-            ? null
-            : string.Join(", ", sessions
-                .Select(s => string.IsNullOrWhiteSpace(s.DeviceLabel) ? BrowserDevice : s.DeviceLabel.Trim())
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.CurrentCulture));
+    private static int? Minutes(double? minutes) =>
+        minutes is { } value ? (int)Math.Round(value, MidpointRounding.AwayFromZero) : null;
+
+    /// <summary>The session's last sign of life inside the day: its renewal when that is in the day, else its opening.</summary>
+    private static DateTime SeenWithin(PlatformUsageSessionRow session, DateTime dayFromUtc, DateTime dayToUtc) =>
+        session.LastRotatedAt >= dayFromUtc && session.LastRotatedAt <= dayToUtc ? session.LastRotatedAt : session.CreatedAt;
+
+    private static string Devices(IEnumerable<PlatformUsageSessionRow> sessions) =>
+        string.Join(", ", sessions
+            .Select(s => PlatformUsageRules.DeviceLabel(s.DeviceLabel))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.CurrentCulture));
 
     private static string NameOf(PlatformUsageStaffRow account) =>
-        !string.IsNullOrWhiteSpace(account.FullName) ? account.FullName.Trim()
-        : !string.IsNullOrWhiteSpace(account.Email) ? account.Email.Trim()
-        : PlatformUsageRules.DeletedAccountName;
+        string.IsNullOrWhiteSpace(account.FullName) ? PlatformUsageRules.UnnamedAccount : account.FullName.Trim();
 
-    private sealed record LocalAction(PlatformUsageAuditRow Row, DateTime Local);
+    private sealed record LocalAction(PlatformUsageAuditRow Row, DateTime Local, PlatformUsageStaffRow? Account);
+
+    private sealed record OpenedAccount(PlatformUsageStaffRow Account, string Devices, DateTime LastSeenAt);
 
     /// <summary>Who wrote an audit row: its user id first, else its address within the same cabinet.</summary>
     private sealed class StaffDirectory

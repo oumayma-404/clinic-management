@@ -1,15 +1,11 @@
-using System.Reflection;
-using ClinicManagement.API.Controllers.Platform;
 using ClinicManagement.Application.Common;
-using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.Common.Services;
 using ClinicManagement.Application.Features.Platform;
-using ClinicManagement.Application.Features.Platform.Dtos;
 using ClinicManagement.Application.Features.Platform.Queries;
 using ClinicManagement.Domain.Common;
+using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
-using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
@@ -18,19 +14,23 @@ namespace ClinicManagement.UnitTests.Features.Platform;
 
 public class GetPlatformUsageQueryTests
 {
+    private static readonly Guid A = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
+
     private readonly Mock<IPlatformUsageRepository> _usage = new();
     private readonly Mock<IClinicActivityRepository> _activity = new();
 
     public GetPlatformUsageQueryTests()
     {
+        var clinic = new PlatformClinicRow(A, "Cabinet A", "Tunis", new DateTime(2026, 11, 1), true, null, null, false,
+            SubscriptionPeriodKind.Paid, 0, 0, 0, 0, 0, 0, null, null, null);
         _activity.Setup(a => a.GetPortfolioAsync(It.IsAny<PlatformPortfolioFilter>(), null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(PagedResult<PlatformClinicRow>.Unpaged([]));
-        _usage.Setup(u => u.GetAuditRowsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+            .ReturnsAsync(PagedResult<PlatformClinicRow>.Unpaged([clinic]));
+        _usage.Setup(u => u.GetAuditRowsAsync(It.IsAny<PlatformUsageAuditCriteria>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _usage.Setup(u => u.GetAppointmentsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        _usage.Setup(u => u.GetWaitingRoomVisitsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _usage.Setup(u => u.GetWaitingRoomAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _usage.Setup(u => u.GetSessionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _usage.Setup(u => u.GetStaffAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        _usage.Setup(u => u.GetTotalsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _usage.Setup(u => u.GetTotalsAsync(It.IsAny<PlatformUsageTotalsCriteria>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
     }
 
     private GetPlatformUsageQueryHandler Handler(bool declared = true)
@@ -49,13 +49,16 @@ public class GetPlatformUsageQueryTests
     [InlineData("abc")]
     [InlineData("17/12/2026")]
     [InlineData("2026-13-01")]
-    public async Task A_Malformed_Day_Is_Refused_With_Its_Code_Before_Any_Read(string day)
+    [InlineData("0001-01-01")]
+    [InlineData("2019-12-31")]
+    public async Task A_Malformed_Or_Too_Old_Day_Is_Refused_With_Its_Code_Before_Any_Read(string day)
     {
         var result = await Handler().Handle(new GetPlatformUsageQuery { Day = day }, default);
 
         Assert.True(result.IsFailure);
         Assert.Equal(GetPlatformUsageQuery.InvalidDayCode, result.Code);
         Assert.Empty(_usage.Invocations);
+        Assert.Empty(_activity.Invocations);
     }
 
     [Fact]
@@ -77,16 +80,19 @@ public class GetPlatformUsageQueryTests
     }
 
     [Fact]
-    public async Task A_Past_Day_Reads_Two_Weeks_Of_Audit_And_That_Day_Alone_For_The_Rest()
+    public async Task A_Past_Day_Reads_The_Listed_Cabinets_Audit_For_Two_Weeks_And_That_Day_Alone_For_The_Rest()
     {
         var result = await Handler().Handle(new GetPlatformUsageQuery { Day = "2026-12-14" }, default);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(new DateOnly(2026, 12, 14), result.Value!.Day);
+        Assert.Equal(new DateOnly(2026, 12, 14), result.Value!.UsageDay);
         var (from, to) = PlatformUsageReport.AuditWindow(new DateTime(2026, 12, 14));
-        _usage.Verify(u => u.GetAuditRowsAsync(from, to, It.IsAny<CancellationToken>()), Times.Once);
-        var dayFrom = ClinicClock.StartOfLocalDayUtc(new DateTime(2026, 12, 14));
-        var dayTo = ClinicClock.LastTickOfLocalDayUtc(new DateTime(2026, 12, 14));
+        _usage.Verify(u => u.GetAuditRowsAsync(
+            It.Is<PlatformUsageAuditCriteria>(c =>
+                c.FromUtc == from && c.ToUtc == to && c.ClinicIds.SequenceEqual(new[] { A })
+                && c.ExcludedEntityTypes.Contains("FileUploadSession") && c.ExcludedActorPrefixes.Contains("job|")),
+            It.IsAny<CancellationToken>()), Times.Once);
+        var (dayFrom, dayTo) = ClinicClock.LocalDayRangeUtc(new DateTime(2026, 12, 14));
         _usage.Verify(u => u.GetAppointmentsAsync(dayFrom, dayTo, It.IsAny<CancellationToken>()), Times.Once);
         _usage.Verify(u => u.GetSessionsAsync(dayFrom, dayTo, It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -103,34 +109,10 @@ public class GetPlatformUsageQueryTests
     }
 
     [Fact]
-    public async Task The_Day_Reaches_The_Query_From_The_Controller()
+    public async Task A_Cancelled_Request_Is_Not_Reported_As_A_Read_Failure()
     {
-        var mediator = new Mock<IMediator>();
-        mediator.Setup(m => m.Send(It.IsAny<GetPlatformUsageQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Result<PlatformUsageDto>.Failure("x", GetPlatformUsageQuery.InvalidDayCode));
+        _usage.Setup(u => u.GetStaffAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException());
 
-        await new PlatformUsageController(mediator.Object).GetUsage("2026-12-14");
-
-        var sent = Assert.IsType<GetPlatformUsageQuery>(mediator.Invocations.Single().Arguments[0]);
-        Assert.Equal("2026-12-14", sent.Day);
-    }
-
-    [Fact]
-    public void Every_Property_Of_The_Query_Has_A_Parameter_To_Arrive_On()
-    {
-        var declared = typeof(GetPlatformUsageQuery)
-            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.CanWrite)
-            .Select(p => p.Name)
-            .ToList();
-        Assert.NotEmpty(declared);
-
-        var parameters = typeof(PlatformUsageController)
-            .GetMethod(nameof(PlatformUsageController.GetUsage))!
-            .GetParameters()
-            .Select(p => p.Name!)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        Assert.Empty(declared.Where(name => !parameters.Contains(name)));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => Handler().Handle(new GetPlatformUsageQuery(), default));
     }
 }

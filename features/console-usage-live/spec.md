@@ -43,10 +43,11 @@ the report (who worked, when, on what device, RDV of the day, salle d'attente, w
 - **AC-9:** The reads cover only the chosen day and the two weeks it falls in, never the whole audit log.
 
 ## API Contract
-### GET /api/platform/usage?day=YYYY-MM-DD
-Console port only, `PlatformConsole` policy, `day` optional (default: today, Tunis).
-Response 200: `{ day, computedAt, figures, hours[], cabinets[ { clinicId, name, city, state, actions, firstAt, lastAt, staff[], openedOnly[], kinds[], appointmentsToday, waitingRoom, week, totals } ], days[] }`
-Errors: `400 usage-day-invalid` · `400 usage-day-in-future`
+### GET /api/platform/usage?day=YYYY-MM-DD&fresh=true
+Console port only, `PlatformConsole` policy, `day` optional (default: today, Tunis), from 2020-01-01. The same day
+is reused for 30 s unless `fresh=true` (« Recalculer »).
+Response 200 (as shipped): `{ usageDay, dayLabel, previousUsageDay, nextUsageDay, computedAt, usageFigures, usageCabinets[ { clinicId, name, city, coverLabel, actionCount, firstActionAt, lastActionAt, actionHours[], staffAccounts[], actionKinds[], dayAppointments, dayWaitingRoom } ], idleCabinets[], lastDayCounts[], weekDayLabels[], usageWeekRows[], waitingRoomRows[], totalsRows[] }`
+Errors: `400 usage_day_invalid` · `400 usage_day_in_future`
 
 ## Data / Schema Changes
 - No table, no column, no migration.

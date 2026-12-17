@@ -12,6 +12,7 @@ import {
   type FeedbackQuery,
 } from "@/lib/api/platform";
 import { readSessionToken } from "@/lib/session";
+import { single } from "@/lib/search-params";
 
 /**
  * « Retours » — what the cabinets' people told the vendor, newest first (`guided-first-days` E, S14). Each message
@@ -121,9 +122,6 @@ function ReadFailure({ error }: { error: unknown }) {
   );
 }
 
-function single(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
 
 function toPage(value: string | undefined): number | undefined {
   const parsed = Number.parseInt(value ?? "", 10);

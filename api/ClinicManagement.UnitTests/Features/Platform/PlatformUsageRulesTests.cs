@@ -1,4 +1,6 @@
+using ClinicManagement.Application.Common.Maintenance;
 using ClinicManagement.Application.Features.Platform;
+using ClinicManagement.Application.Features.Team;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
 using Xunit;
@@ -11,8 +13,8 @@ public class PlatformUsageRulesTests
 
     private static PlatformClinicRow Row(
         bool entitled = true, DateTime? endsOn = null, bool suspended = false, SubscriptionPeriodKind? kind = null) =>
-        new(Guid.NewGuid(), "Cabinet", "Tunis", new DateTime(2026, 11, 1), entitled, null, endsOn, suspended, kind,
-            0, 0, 0, 0, 0, 0, null, null, null);
+        new(Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001"), "Cabinet", "Tunis", new DateTime(2026, 11, 1), entitled,
+            null, endsOn, suspended, kind, 0, 0, 0, 0, 0, 0, null, null, null);
 
     [Theory]
     [InlineData(SubscriptionPeriodKind.Paid, "Payé jusqu'au 31/12/2027")]
@@ -36,24 +38,6 @@ public class PlatformUsageRulesTests
     }
 
     [Fact]
-    public void Cover_Label_Never_Carries_An_Amount()
-    {
-        var label = PlatformUsageRules.CoverLabel(Row(endsOn: new DateTime(2027, 12, 31), kind: SubscriptionPeriodKind.Paid), Today);
-
-        Assert.DoesNotContain("DT", label);
-    }
-
-    [Theory]
-    [InlineData(2026, 12, 14, 2026, 12, 14)]
-    [InlineData(2026, 12, 17, 2026, 12, 14)]
-    [InlineData(2026, 12, 20, 2026, 12, 14)]
-    [InlineData(2027, 1, 1, 2026, 12, 28)]
-    public void A_Week_Starts_On_Monday_Even_From_A_Sunday(int y, int m, int d, int ey, int em, int ed)
-    {
-        Assert.Equal(new DateTime(ey, em, ed), PlatformUsageRules.WeekStart(new DateTime(y, m, d)));
-    }
-
-    [Fact]
     public void Day_Labels_Capitalise_Only_The_Weekday()
     {
         Assert.Equal("Jeudi 17 décembre 2026", PlatformUsageRules.DayLabel(Today));
@@ -61,9 +45,11 @@ public class PlatformUsageRulesTests
     }
 
     [Theory]
-    [InlineData("Appointment", AuditAction.Delete, "RDV modifiés")]
+    [InlineData("Appointment", AuditAction.Delete, "RDV modifiés ou clôturés")]
+    [InlineData("TreatmentPlan", AuditAction.Insert, "Devis et traitements")]
     [InlineData("DentalRecord", AuditAction.Insert, "Fiches")]
     [InlineData("DentalRecord", AuditAction.Update, "Autres")]
+    [InlineData("PatientFile", AuditAction.Read, "Consultations")]
     [InlineData("Payment", AuditAction.Insert, "Autres")]
     [InlineData("StockMovement", AuditAction.Insert, "Stock")]
     public void Kind_Of_An_Audit_Row(string entityType, AuditAction action, string expected)
@@ -78,5 +64,50 @@ public class PlatformUsageRulesTests
         Assert.False(PlatformUsageRules.IsRealAction(null, "Appointment"));
         Assert.False(PlatformUsageRules.IsRealAction("job|backup", "Appointment"));
         Assert.False(PlatformUsageRules.IsRealAction("local|1", "PushDelivery"));
+        Assert.False(PlatformUsageRules.IsRealAction("local|1", "FileUploadSession"));
+        Assert.False(PlatformUsageRules.IsRealAction("local|1", "AttendanceEntry"));
+    }
+
+    [Fact]
+    public void Whatever_The_Pointage_Calls_Not_Work_Is_Not_Work_Here_Either()
+    {
+        Assert.Empty(AttendanceLockRules.NotWorkInTheJournal.Where(t => !PlatformUsageRules.AutomaticEntityTypes.Contains(t)));
+    }
+
+    [Fact]
+    public void Every_Actor_The_Counter_Pass_Refuses_Is_Filtered_Out_Of_The_Audit_Read()
+    {
+        var criteria = PlatformUsageRules.AuditCriteria([], DateTime.MinValue, DateTime.MaxValue);
+
+        Assert.Equal(PlatformCounterPass.NonCabinetActorPrefixes, criteria.ExcludedActorPrefixes);
+        Assert.All(criteria.ExcludedActorPrefixes, p => Assert.False(PlatformCounterPass.CountsAsCabinetActivity(p + "x")));
+        Assert.Equal(PlatformUsageRules.AutomaticEntityTypes, criteria.ExcludedEntityTypes);
+    }
+
+    [Theory]
+    [InlineData("Application Windows", "Application Windows")]
+    [InlineData("Application android", "Application Android")]
+    [InlineData("Application ios", "Application iOS")]
+    [InlineData("Chrome sur Windows", "Chrome sur Windows")]
+    [InlineData("Safari sur iPad", "Safari sur iPad")]
+    [InlineData("Firefox", "Firefox")]
+    [InlineData("tablette Android", "tablette Android")]
+    [InlineData(null, PlatformUsageRules.BlankDevice)]
+    [InlineData("  ", PlatformUsageRules.BlankDevice)]
+    [InlineData("Mme Ben Salah, appelez le 22 000 000", PlatformUsageRules.UnknownDevice)]
+    [InlineData("Support APEXA", PlatformUsageRules.UnknownDevice)]
+    public void A_Device_Label_Comes_From_A_Fixed_Vocabulary(string? stored, string expected)
+    {
+        Assert.Equal(expected, PlatformUsageRules.DeviceLabel(stored));
+    }
+
+    [Fact]
+    public void Totals_Count_Upcoming_Visits_With_The_Day_Cards_Set_And_Leave_Drafts_And_Cancellations_Out()
+    {
+        var criteria = PlatformUsageRules.TotalsCriteria(new DateTime(2026, 12, 17, 9, 0, 0, DateTimeKind.Utc));
+
+        Assert.Equal(PlatformUsageRules.UpcomingStatuses, criteria.UpcomingStatuses);
+        Assert.Equal(new[] { InvoiceStatus.Draft, InvoiceStatus.Cancelled }, criteria.UncountedNoteStatuses);
+        Assert.Equal(new[] { TreatmentPlanStatus.Cancelled }, criteria.UncountedDevisStatuses);
     }
 }

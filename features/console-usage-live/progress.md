@@ -71,3 +71,14 @@ Fresh worktree from origin/main; nothing unrelated in it. The main checkout (fea
 | Suite | Filter | Result |
 |-------|--------|--------|
 | Unit (whole suite) | none | 8150 passed, 0 failed, 6 skipped (pre-existing) |
+| Unit (whole suite, after the review fixes) | none | 8184 passed, 0 failed, 6 skipped (pre-existing) |
+
+## Review fixes (`reviews/feature-review.md`, 2026-12-17)
+- 33 of 35 points fixed (3 partly: #7 sessions opened or renewed, #18 shared day helpers here only, #34 reads → « Consultations »).
+- #32 owner's call: **30 s reuse** of a computed day, « Recalculer » = `fresh=true`. #33 owner's call: **not journaled**.
+- New tests: `PlatformUsageQueryTranslationTests` (audit read + salle d'attente in SQL), `Api/PlatformUsageControllerTests`
+  (cache, fresh, refusal never reused), `ClinicClockTests` (week start, day key), superset-of-pointage rule, device
+  vocabulary, live totals, same-hour comparison, no e-mail as a name.
+- Gates: API Release build 0 errors / no warning in changed files · unit suite above · console `tsc` 0 · `check:responsive`
+  19/19 (new `scroller-contains-its-absolutes`) · `next build` OK · QA `qa/run-3.md` GREEN 46/46.
+

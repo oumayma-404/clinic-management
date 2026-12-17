@@ -328,6 +328,19 @@ check(
   () => scanLines(tsx(), /"flex justify-center\b/)
 );
 
+check(
+  "scroller-contains-its-absolutes",
+  "P6",
+  "A horizontal scroller in a file using `sr-only` is `relative`",
+  "`sr-only` is `position: absolute`. Inside a scroller that is not positioned, the label escapes to the page and " +
+    "widens it: « Utilisation » scrolled 88 px sideways at 320 px from its chart labels alone (web/ holds the same " +
+    "rule as `page-scroller-contains-its-absolutes`).",
+  () =>
+    tsx()
+      .filter((file) => /\bsr-only\b/.test(read(file)))
+      .flatMap((file) => scanLines([file], /className="[^"]*\boverflow-x-(?:auto|scroll)\b[^"]*"/, (line, _f, m) => !/\brelative\b/.test(m[0])))
+);
+
 /**
  * The 5 surfaces that render a `<Table>` and deliberately do NOT get a card fallback.
  *

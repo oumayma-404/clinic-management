@@ -12,6 +12,7 @@ import {
   type AccessLogQuery,
 } from "@/lib/api/platform";
 import { readSessionToken } from "@/lib/session";
+import { single } from "@/lib/search-params";
 
 /**
  * « Journal » — the console's own access ledger, read back (`platform-console` FR-5, AC-7.3).
@@ -114,9 +115,6 @@ function ReadFailure({ error }: { error: unknown }) {
   );
 }
 
-function single(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
 
 /** A bad or absent page number is page 1, never a French error — the tolerance `PageRequest` applies server-side. */
 function toPage(value: string | undefined): number | undefined {

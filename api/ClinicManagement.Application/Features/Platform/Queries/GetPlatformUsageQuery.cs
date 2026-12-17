@@ -1,4 +1,3 @@
-using System.Globalization;
 using ClinicManagement.Application.Common;
 using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
@@ -10,11 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace ClinicManagement.Application.Features.Platform.Queries;
 
-/// <summary>
-/// The console's « Utilisation » page (<c>console-usage-live</c>): every cabinet's use of one Tunisian day, read from
-/// the database when the page opens — not from the nightly counters the portfolio shows.
-/// <para>Not recorded in the access journal, like the portfolio list (AC-3.5): one read across every cabinet.</para>
-/// </summary>
+/// <summary>Every cabinet's use of one Tunisian day, read from the database when asked — not journaled, like the portfolio list (AC-3.5).</summary>
 public class GetPlatformUsageQuery : IRequest<Result<PlatformUsageDto>>
 {
     public const string InvalidDayCode = "usage_day_invalid";
@@ -54,42 +49,42 @@ public class GetPlatformUsageQueryHandler : IRequestHandler<GetPlatformUsageQuer
 
         if (!string.IsNullOrWhiteSpace(request.Day))
         {
-            if (!DateTime.TryParseExact(
-                    request.Day.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            if (!ClinicClock.TryParseDayKey(request.Day, out var parsed) || parsed < PlatformUsageRules.FirstUsageDay)
             {
                 return Result<PlatformUsageDto>.Failure(
-                    "Ce jour n'est pas une date valide (AAAA-MM-JJ).", GetPlatformUsageQuery.InvalidDayCode);
+                    "Ce jour n'est pas une date valide (AAAA-MM-JJ, à partir de 2020).", GetPlatformUsageQuery.InvalidDayCode);
             }
 
-            if (parsed.Date > today)
+            if (parsed > today)
             {
                 return Result<PlatformUsageDto>.Failure(
                     "Ce jour n'est pas encore arrivé.", GetPlatformUsageQuery.FutureDayCode);
             }
 
-            day = parsed.Date;
+            day = parsed;
         }
 
         try
         {
             var (fromUtc, toUtc) = PlatformUsageReport.AuditWindow(day);
-            var dayFromUtc = ClinicClock.StartOfLocalDayUtc(day);
-            var dayToUtc = ClinicClock.LastTickOfLocalDayUtc(day);
+            var (dayFromUtc, dayToUtc) = ClinicClock.LocalDayRangeUtc(day);
 
             // Sequential: every read shares the request's DbContext.
             var clinics = await _activity.GetPortfolioAsync(
                 new PlatformPortfolioFilter(ClinicToday: today), paging: null, cancellationToken);
-            var auditRows = await _usage.GetAuditRowsAsync(fromUtc, toUtc, cancellationToken);
+            var clinicIds = clinics.Items.Select(c => c.ClinicId).ToList();
+            var auditRows = await _usage.GetAuditRowsAsync(
+                PlatformUsageRules.AuditCriteria(clinicIds, fromUtc, toUtc), cancellationToken);
             var appointments = await _usage.GetAppointmentsAsync(dayFromUtc, dayToUtc, cancellationToken);
-            var waitingRoom = await _usage.GetWaitingRoomVisitsAsync(cancellationToken);
+            var waitingRoom = await _usage.GetWaitingRoomAsync(cancellationToken);
             var sessions = await _usage.GetSessionsAsync(dayFromUtc, dayToUtc, cancellationToken);
             var staff = await _usage.GetStaffAsync(cancellationToken);
-            var totals = await _usage.GetTotalsAsync(nowUtc, cancellationToken);
+            var totals = await _usage.GetTotalsAsync(PlatformUsageRules.TotalsCriteria(nowUtc), cancellationToken);
 
             return Result<PlatformUsageDto>.Success(PlatformUsageReport.Build(new PlatformUsageInputs(
                 day, nowUtc, clinics.Items, auditRows, appointments, waitingRoom, sessions, staff, totals)));
         }
-        catch (Exception ex) when (ex is not ConflictException)
+        catch (Exception ex) when (ex is not ConflictException and not OperationCanceledException)
         {
             _logger.LogError(ex, "Error reading the platform usage for {Day}", day);
             return Result<PlatformUsageDto>.Failure("Erreur lors de la lecture de l'utilisation des cabinets.");

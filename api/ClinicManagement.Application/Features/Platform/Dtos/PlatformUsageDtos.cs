@@ -2,29 +2,29 @@ namespace ClinicManagement.Application.Features.Platform.Dtos;
 
 /// <summary>The console's « Utilisation » page for one Tunisian day, computed when it is asked for.</summary>
 public sealed record PlatformUsageDto(
-    DateOnly Day,
+    DateOnly UsageDay,
     string DayLabel,
-    DateOnly PreviousDay,
-    DateOnly? NextDay,
+    DateOnly PreviousUsageDay,
+    DateOnly? NextUsageDay,
     DateTime ComputedAt,
-    PlatformUsageFiguresDto Figures,
-    IReadOnlyList<PlatformUsageClinicDto> Cabinets,
-    IReadOnlyList<PlatformUsageIdleClinicDto> NotOpened,
-    IReadOnlyList<PlatformUsageDayDto> LastDays,
+    PlatformUsageFiguresDto UsageFigures,
+    IReadOnlyList<PlatformUsageClinicDto> UsageCabinets,
+    IReadOnlyList<PlatformUsageIdleClinicDto> IdleCabinets,
+    IReadOnlyList<PlatformUsageDayDto> LastDayCounts,
     IReadOnlyList<string> WeekDayLabels,
-    IReadOnlyList<PlatformUsageWeekRowDto> Week,
-    IReadOnlyList<PlatformUsageWaitingRoomRowDto> WaitingRoom,
-    IReadOnlyList<PlatformUsageTotalsRowDto> Totals);
+    IReadOnlyList<PlatformUsageWeekRowDto> UsageWeekRows,
+    IReadOnlyList<PlatformUsageWaitingRoomRowDto> WaitingRoomRows,
+    IReadOnlyList<PlatformUsageTotalsRowDto> TotalsRows);
 
 public sealed record PlatformUsageFiguresDto(
-    int ClinicsWorked,
-    int ClinicsTotal,
-    int Actions,
-    int Arrived,
-    int CalledIn,
+    int WorkedClinicCount,
+    int ClinicCount,
+    int ActionCount,
+    int ArrivedCount,
+    int CalledInCount,
     int? AverageWaitMinutes,
-    int WeekToDate,
-    int SameDaysLastWeek);
+    int WeekToDateCount,
+    int SameDaysLastWeekCount);
 
 /// <summary>One cabinet that recorded something or opened the app on the day.</summary>
 public sealed record PlatformUsageClinicDto(
@@ -32,62 +32,62 @@ public sealed record PlatformUsageClinicDto(
     string Name,
     string? City,
     string CoverLabel,
-    int Actions,
-    DateTime? FirstAt,
-    DateTime? LastAt,
-    IReadOnlyList<PlatformUsageHourDto> Hours,
-    IReadOnlyList<PlatformUsageStaffDto> Staff,
-    IReadOnlyList<PlatformUsageActionCountDto> ActionCounts,
-    PlatformUsageAppointmentsDto AppointmentsToday,
-    PlatformUsageWaitDto WaitingRoomToday);
+    int ActionCount,
+    DateTime? FirstActionAt,
+    DateTime? LastActionAt,
+    IReadOnlyList<PlatformUsageHourDto> ActionHours,
+    IReadOnlyList<PlatformUsageStaffDto> StaffAccounts,
+    IReadOnlyList<PlatformUsageActionCountDto> ActionKinds,
+    PlatformUsageAppointmentsDto DayAppointments,
+    PlatformUsageWaitDto DayWaitingRoom);
 
-public sealed record PlatformUsageHourDto(int Hour, int Actions);
+public sealed record PlatformUsageHourDto(int ActionHour, int ActionCount);
 
-/// <summary>A staff account of the cabinet — never a patient. <c>OpenedAt</c> is its last session renewal that day.</summary>
+/// <summary>A staff account of the cabinet — never a patient. <c>LastSeenAt</c> is its last session sign of life that day.</summary>
 public sealed record PlatformUsageStaffDto(
     string StaffName,
     string StaffRole,
-    int Actions,
-    DateTime? FirstAt,
-    DateTime? LastAt,
+    int ActionCount,
+    DateTime? FirstActionAt,
+    DateTime? LastActionAt,
     string? DeviceLabel,
-    DateTime? OpenedAt);
+    DateTime? LastSeenAt);
 
-public sealed record PlatformUsageActionCountDto(string Label, int Count);
+public sealed record PlatformUsageActionCountDto(string Label, int ActionCount);
 
 public sealed record PlatformUsageAppointmentsDto(
-    int Booked,
-    int Done,
-    int WithFiche,
-    int NoShow,
-    int AwaitingClosure,
-    int Upcoming,
-    int Cancelled,
-    int SetAside);
+    int BookedCount,
+    int DoneCount,
+    int WithFicheCount,
+    int NoShowCount,
+    int AwaitingClosureCount,
+    int UpcomingCount,
+    int CancelledCount,
+    int SetAsideCount);
 
 public sealed record PlatformUsageWaitDto(
-    int Arrived,
-    int CalledIn,
-    int Finished,
-    int WalkIns,
+    int ArrivedCount,
+    int CalledInCount,
+    int FinishedCount,
+    int WalkInCount,
     int? AverageWaitMinutes,
     int? LongestWaitMinutes);
 
 public sealed record PlatformUsageIdleClinicDto(Guid ClinicId, string Name);
 
-public sealed record PlatformUsageDayDto(DateOnly Day, string DayLabel, int Actions);
+public sealed record PlatformUsageDayDto(DateOnly UsageDay, string DayLabel, int ActionCount);
 
-/// <summary><c>DayActions</c> lines up with <see cref="PlatformUsageDto.WeekDayLabels"/>.</summary>
+/// <summary><c>DayActionCounts</c> lines up with <see cref="PlatformUsageDto.WeekDayLabels"/>.</summary>
 public sealed record PlatformUsageWeekRowDto(
-    Guid ClinicId, string Name, IReadOnlyList<int> DayActions, int WeekToDate, int LastWeek);
+    Guid ClinicId, string Name, IReadOnlyList<int> DayActionCounts, int WeekToDateCount, int LastWeekCount);
 
 public sealed record PlatformUsageWaitingRoomRowDto(
     Guid ClinicId,
     string Name,
-    int Arrived,
-    int CalledIn,
-    int Finished,
-    int WalkIns,
+    int ArrivedCount,
+    int CalledInCount,
+    int FinishedCount,
+    int WalkInCount,
     int? AverageWaitMinutes,
     int? LongestWaitMinutes);
 
@@ -96,7 +96,7 @@ public sealed record PlatformUsageTotalsRowDto(
     string Name,
     int Patients,
     int Appointments,
-    int UpcomingAppointments,
+    int UpcomingAppointmentCount,
     int FicheCount,
     int DevisCount,
     int NoteCount,
