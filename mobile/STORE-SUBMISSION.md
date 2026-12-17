@@ -138,12 +138,11 @@ Verified by building it, on 2026-08-19:
       - a hosted deployment on a real domain with a valid certificate (`GO-LIVE.md` § 3 — not done);
       - a demo clinic with a **live subscription** (`subscription-grant`), or `SubscriptionGateMiddleware` answers
         **402** on every write the reviewer tries;
-      - a demo user of role **`doctor`, never `admin`** — `HostedMultiTenant` sets `requiresAdminSecondFactor:
-        true`, and `LoginCommand`'s rule is `IsTotpEnrolled || (RequiresAdminSecondFactor && IsAdmin())`, so an
-        admin is forced into TOTP enrolment and a reviewer cannot pass it. A non-enrolled doctor signs in on
-        password alone;
-      - ⚠️ `CreateClinicUserCommand` creates users with `mustChangePassword: true`. **Sign in once yourself, change
-        the password, confirm no TOTP prompt appears**, then hand over the settled credentials.
+      - a demo user of **any role that has not turned the optional 2FA on** — since 2026-11-28 nothing forces
+        enrolment (`features/sign-in-without-authenticator/`), so such an account signs in on its password alone;
+      - ⚠️ on the hosted profile a colleague is invited by an e-mailed link, and elsewhere created with
+        `mustChangePassword: true`. **Sign in once yourself, settle the password, confirm no code
+        prompt appears**, then hand over the settled credentials.
       Put the domain, the credentials and « type this address on the first screen » into the App access section.
 - [ ] **Organization accounts are exempt from the 12-testers-for-14-days rule** that applies to personal accounts
       created after 13 November 2023 — so going Organization removes that clock as well as unblocking the category.

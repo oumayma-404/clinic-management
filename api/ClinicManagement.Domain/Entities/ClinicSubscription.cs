@@ -70,6 +70,20 @@ public class ClinicSubscription : AggregateRoot<Guid>
 
     public string? SuspendedBy { get; private set; }
 
+    /// <summary>
+    /// Whether this cabinet bought the reminders option — SMS / WhatsApp appointment reminders sent from the vendor's
+    /// account (owner, 2026-11-30). Switched by the vendor in the console and by nobody else; off until then.
+    ///
+    /// <para>⚠️ On this aggregate and not on <c>ClinicReminderSettings</c>: the cabinet's own settings save replaces
+    /// every field of that row, so a vendor decision stored there would be one save away from being overwritten by the
+    /// practice it limits.</para>
+    /// </summary>
+    public bool RemindersIncluded { get; private set; }
+
+    public DateTime? RemindersIncludedChangedAtUtc { get; private set; }
+
+    public string? RemindersIncludedChangedBy { get; private set; }
+
     public DateTime CreatedAt { get; private set; }
 
     public DateTime? UpdatedAt { get; private set; }
@@ -158,6 +172,26 @@ public class ClinicSubscription : AggregateRoot<Guid>
         SuspendedBy = trimmedActor;
         SuspendedAtUtc = whenUtc;
         UpdatedAt = whenUtc;
+    }
+
+    /// <summary>
+    /// Switches the reminders option on or off. Returns false — and changes nothing — when it is already in that
+    /// state, so a repeated tap records no second change.
+    /// </summary>
+    public bool SetRemindersIncluded(bool included, string? by, DateTime whenUtc)
+    {
+        if (RemindersIncluded == included)
+        {
+            return false;
+        }
+
+        var trimmedActor = Trimmed(by, MaxActorLength, "L'auteur du changement", nameof(by));
+
+        RemindersIncluded = included;
+        RemindersIncludedChangedBy = trimmedActor;
+        RemindersIncludedChangedAtUtc = whenUtc;
+        UpdatedAt = whenUtc;
+        return true;
     }
 
     /// <summary>

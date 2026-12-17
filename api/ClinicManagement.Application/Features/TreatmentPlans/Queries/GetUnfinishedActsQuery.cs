@@ -202,6 +202,7 @@ public class GetUnfinishedActsQueryHandler
                     DentalRecordId = x.Record.Id,
                     ActId = x.Act.Id,
                     PatientId = x.Record.PatientId,
+                    DoctorId = x.Record.DoctorId,
                     // Null rather than "" when the patient could not be read — « je ne sais pas », which the row
                     // renders as a placeholder instead of a nameless row nobody can act on.
                     PatientName = patients.TryGetValue(x.Record.PatientId, out var patient)

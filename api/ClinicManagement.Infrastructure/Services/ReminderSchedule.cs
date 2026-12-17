@@ -6,15 +6,9 @@ namespace ClinicManagement.Infrastructure.Services;
 /// One reminder to enqueue: which lead tier it speaks for, and when it goes out (UTC).
 ///
 /// <para><see cref="LeadHours"/> is the tier's <b>identity</b>, not decoration — it is what makes « the 24 h
-/// reminder » and « the 6 h reminder » two different things rather than two rows that happen to differ.
-/// <see cref="PromptLeadHours"/> marks the fallback tier (« as soon as the dispatcher next runs »), which is not
-/// a configured tier at all.</para>
+/// reminder » and « the 6 h reminder » two different things rather than two rows that happen to differ.</para>
 /// </summary>
-public readonly record struct ReminderSendTime(int LeadHours, DateTime SendAtUtc)
-{
-    /// <summary>The "send on the next tick" fallback — closer than the smallest tier, still outside min-lead.</summary>
-    public const int PromptLeadHours = 0;
-}
+public readonly record struct ReminderSendTime(int LeadHours, DateTime SendAtUtc);
 
 /// <summary>
 /// Pure computation of the reminder send times for one appointment from tiered lead times, with a clinic-local
@@ -27,9 +21,9 @@ public static class ReminderSchedule
     ///
     /// <list type="number">
     /// <item>one entry per lead tier <c>T</c> where <c>appointment − T &gt; now</c>, sent at <c>appointment − T</c>;</item>
-    /// <item>if <b>no</b> tier is still future but <c>appointment − minLead &gt; now</c> → a single
-    ///   <see cref="ReminderSendTime.PromptLeadHours"/> entry due immediately;</item>
-    /// <item>else (within the min-lead window, or in the past) → nothing.</item>
+    /// <item>a tier already past → nothing. ⚠️ <b>There is no « send now » catch-up</b> (owner, 2026-11-30: « keep
+    ///   send at 24h, that's it »): a visit booked less than 24 h ahead, or already booked when a cabinet is switched
+    ///   on, gets no SMS. It used to get one on the dispatcher's next tick.</item>
     /// </list>
     ///
     /// <para><b>All the tiers, not the largest one.</b> This used to return a single <c>DateTime?</c> — the
@@ -70,24 +64,8 @@ public static class ReminderSchedule
             results.Add(new ReminderSendTime(hours, placed.Value));
         }
 
-        if (results.Count > 0)
-        {
-            return results.OrderBy(r => r.SendAtUtc).ToList();
-        }
-
-        // Closer than the smallest tier but still outside the min-lead window → send on the next tick. The
-        // quiet-hours floor is applied here too: « due now » at 02:00 is exactly the 02:00 message the floor
-        // exists to prevent.
-        if (appointmentUtc - TimeSpan.FromHours(minLeadHours) > nowUtc)
-        {
-            var prompt = ApplyQuietHours(nowUtc, appointmentUtc, nowUtc, minLeadHours, quietHoursLocal);
-            if (prompt != null)
-            {
-                return new[] { new ReminderSendTime(ReminderSendTime.PromptLeadHours, prompt.Value) };
-            }
-        }
-
-        return Array.Empty<ReminderSendTime>();
+        // Only the configured tiers. A visit inside its last tier gets nothing — no catch-up (see the summary).
+        return results.OrderBy(r => r.SendAtUtc).ToList();
     }
 
     /// <summary>

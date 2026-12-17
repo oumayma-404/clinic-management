@@ -1,4 +1,5 @@
 "use client"
+import { isClinicMember } from "@/lib/auth/can"
 
 import { useCallback, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -34,7 +35,7 @@ import { getErrorMessage, showErrorToast } from "@/lib/errors"
 import { EditPatientDialog } from "@/components/edit-patient-dialog"
 import { PatientSummaryModal } from "@/components/patient-summary-modal"
 import { useSession } from "@/lib/auth/session"
-import { formatDate } from "@/lib/format"
+import { formatDate, formatPatientNumber, patientNumberOf } from "@/lib/format"
 import { DataTablePagination } from "@/components/ui/data-table-pagination"
 import { usePagedList } from "@/lib/hooks/use-paged-list"
 import { quoteFr } from "@/lib/format"
@@ -57,6 +58,9 @@ interface PatientsTableProps {
    */
   createdFrom?: string
   createdTo?: string
+  /** The page's « Date de création » filter, as Tunisian days (`yyyy-MM-dd`) — resolved by the server. */
+  createdFromDay?: string
+  createdToDay?: string
   /**
    * Opens the create-patient dialog — the **invite** half of the empty state.
    *
@@ -80,10 +84,16 @@ interface PatientsTableProps {
 }
 
 /**
- * Column widths the loading skeleton mirrors, in the table's own order — Nom, Date de naissance, Téléphone,
- * Email, Statut, Actions. Kept beside the table so the two cannot drift into different shapes.
+ * Column widths the loading skeleton mirrors, in the table's own order — N°, Nom, Date de naissance, Téléphone,
+ * Email, Statut, Actions. Kept beside the table so the two cannot drift into different shapes; the N° bar follows
+ * its column's `xl` breakpoint.
  */
-const PATIENT_COLUMN_WIDTHS = ["w-[22%]", "w-[16%]", "w-[16%]", "w-[22%]", "w-[14%]", "w-[10%]"] as const
+const PATIENT_COLUMN_WIDTHS = [
+  "hidden w-[5%] xl:block", "w-[21%]", "w-[15%]", "w-[15%]", "w-[21%]", "w-[13%]", "w-[10%]",
+] as const
+
+/** The « N° » column shows from `xl`; below it the number rides on the Nom cell's second line. */
+const NUMBER_COLUMN = "hidden xl:table-cell"
 
 export function PatientsTable({
   searchQuery,
@@ -91,6 +101,8 @@ export function PatientsTable({
   showPendingReviewOnly = false,
   createdFrom,
   createdTo,
+  createdFromDay,
+  createdToDay,
   onCreatePatient,
   onClearFilters,
   reloadKey,
@@ -114,7 +126,7 @@ export function PatientsTable({
   const [checkFailed, setCheckFailed] = useState(false)
   // Delete is admin-gated (finding #15) — matches the app's admin-only destructive-action convention.
   const { user } = useSession()
-  const isAdmin = user?.role === "admin"
+  const canDelete = isClinicMember(user?.role)
 
   // Ask the server what blocks this patient as soon as the dialog opens.
   useEffect(() => {
@@ -207,12 +219,14 @@ export function PatientsTable({
         pendingCalendarReviewOnly: showPendingReviewOnly || undefined,
         createdFrom,
         createdTo,
+        createdFromDay,
+        createdToDay,
         // Le dernier patient enregistré en premier — la fiche qu'on vient de créer est en haut de la liste
         // plutôt que quelque part sous Z. Ce tri est demandé ICI seulement : la recherche de l'en-tête et le
         // sélecteur de patients du rendez-vous lisent le même endpoint et gardent l'ordre alphabétique.
         sort: 'RecentlyAdded',
       }),
-    [showArchived, showPendingReviewOnly, createdFrom, createdTo],
+    [showArchived, showPendingReviewOnly, createdFrom, createdTo, createdFromDay, createdToDay],
   )
 
   const {
@@ -228,7 +242,7 @@ export function PatientsTable({
     fetchPage,
     search: searchQuery,
     // Ticking « signalés » or arriving on a date-bounded drill-through returns to page 1 (AC-22).
-    filters: [showArchived, showPendingReviewOnly, createdFrom, createdTo],
+    filters: [showArchived, showPendingReviewOnly, createdFrom, createdTo, createdFromDay, createdToDay],
     // Both signals in one key: this table's own mutations and the page's realtime nudge. A refetch either way.
     refreshKey: `${reloadKey ?? 0}:${refreshKey}`,
   })
@@ -318,7 +332,7 @@ export function PatientsTable({
    * duplicate of a patient who is sitting one filter away.</p>
    */
   const isFiltered =
-    isSearching || showPendingReviewOnly || Boolean(createdFrom || createdTo)
+    isSearching || showPendingReviewOnly || Boolean(createdFrom || createdTo || createdFromDay || createdToDay)
 
   const emptyState = error ? null : (
     <EmptyState
@@ -349,7 +363,8 @@ export function PatientsTable({
       */
       action={
         !isFiltered && onCreatePatient ? (
-          <Button onClick={onCreatePatient} className="gap-2">
+          // The « Première fiche » guide's sign of an empty cabinet: drawn only once the list has loaded empty.
+          <Button onClick={onCreatePatient} className="gap-2" data-guide="patients-empty">
             <Plus className="h-4 w-4" />
             Ajouter un patient
           </Button>
@@ -432,8 +447,9 @@ export function PatientsTable({
             carried over: AC-17 omits an absent field rather than printing a placeholder for it — on a phone a
             line that says "there is nothing here" costs the same space as one that says something.
           */}
+          {/* « Me guider » (« Première fiche de soins ») lights the list while it holds a patient. */}
+          <div className={CARDS_ONLY_LG} data-guide={patients.length > 0 ? "patients-list" : undefined}>
           <CardList
-            className={CARDS_ONLY_LG}
             ariaLabel="Patients"
             loading={loading}
             skeletonRows={6}
@@ -444,7 +460,9 @@ export function PatientsTable({
               const age = calculateAge(p.dateOfBirth)
               // « âge inconnu » rather than nothing: an absent line reads as a rendering gap, while the patient
               // genuinely has no date of birth on file (AC-18).
-              return age !== null ? `${age} ans` : "âge inconnu"
+              return [formatPatientNumber(p.number), age !== null ? `${age} ans` : "âge inconnu"]
+                .filter(Boolean)
+                .join(" · ")
             }}
             status={(p) => (p.isArchived ? archivedBadge(p) : null)}
             /*
@@ -493,7 +511,7 @@ export function PatientsTable({
                     {p.isArchived && (
                       <DropdownMenuItem onSelect={() => handleUnarchive(p)}>Restaurer</DropdownMenuItem>
                     )}
-                    {isAdmin && (
+                    {canDelete && (
                       <DropdownMenuItem
                         className="text-destructive focus:text-destructive"
                         onSelect={() => setPatientToDelete(p)}
@@ -507,11 +525,17 @@ export function PatientsTable({
             )}
             empty={emptyState}
           />
+          </div>
           {!loading && (
             <>
-          <Table containerClassName={TABLE_ONLY_LG}>
+          <div className={TABLE_ONLY_LG} data-guide={patients.length > 0 ? "patients-list" : undefined}>
+          <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className={`${NUMBER_COLUMN} w-0 whitespace-nowrap`}>
+                  <span aria-hidden="true">N°</span>
+                  <span className="sr-only">Numéro de patient</span>
+                </TableHead>
                 <TableHead>Nom</TableHead>
                 <TableHead>Date de naissance</TableHead>
                 <TableHead>Téléphone</TableHead>
@@ -525,19 +549,23 @@ export function PatientsTable({
                 <TableRow>
                   {/* `p-0` so the shared `EmptyState` owns its own vertical rhythm instead of being centred
                       inside a fixed `h-24` cell — the two paddings fought and the icon chip was clipped. */}
-                  <TableCell colSpan={6} className="p-0">
+                  <TableCell colSpan={7} className="p-0">
                     {emptyState}
                   </TableCell>
                 </TableRow>
               ) : (
                 patients.map((patient) => {
                   const age = calculateAge(patient.dateOfBirth)
+                  const number = formatPatientNumber(patient.number)
                   return (
                     <TableRow 
                       key={patient.id} 
                       onClick={(e) => handleRowClick(patient, e)} 
                       className="cursor-pointer hover:bg-muted/50"
                     >
+                      <TableCell className={`${NUMBER_COLUMN} whitespace-nowrap tabular-nums text-muted-foreground`}>
+                        {patientNumberOf(patient.number) ?? "—"}
+                      </TableCell>
                       {/*
                         The initials disc is the row's anchor.
 
@@ -559,6 +587,7 @@ export function PatientsTable({
                           <div className="min-w-0">
                             <p className="text-foreground">{getPatientName(patient)}</p>
                             <p className="text-xs text-muted-foreground">
+                              {number && <span className="tabular-nums xl:hidden">{number} · </span>}
                               {age !== null ? `${age} ans` : "âge inconnu"}
                             </p>
                           </div>
@@ -632,7 +661,7 @@ export function PatientsTable({
                           >
                             <Folder className="h-4 w-4" />
                           </Button>
-                          {isAdmin && (
+                          {canDelete && (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -655,6 +684,7 @@ export function PatientsTable({
               )}
             </TableBody>
           </Table>
+          </div>
           {!error && (
             <DataTablePagination
               page={pageInfo}

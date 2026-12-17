@@ -42,10 +42,10 @@ public class WaitingListRepository : IWaitingListRepository
         var pattern = SearchTerm.ToLikePattern(searchTerm);
         if (pattern is not null)
         {
+            var patientIds = PatientRepository.MatchingIds(_context.Patients, searchTerm);
             query = query.Where(w =>
-                // BOTH name orders: the app renders « Nom Prénom » — see `PatientRepository.ApplySearch`.
-                EF.Functions.ILike(SqlSearch.Unaccent(w.Patient!.FirstName + " " + w.Patient.LastName)!, pattern, SqlSearch.EscapeString) ||
-                EF.Functions.ILike(SqlSearch.Unaccent(w.Patient!.LastName + " " + w.Patient.FirstName)!, pattern, SqlSearch.EscapeString) ||
+                // The patients page's own rule (name either order, any phone, N°).
+                patientIds.Contains(w.PatientId) ||
                 EF.Functions.ILike(SqlSearch.Unaccent(w.Note)!, pattern, SqlSearch.EscapeString) ||
                 EF.Functions.ILike(SqlSearch.Unaccent(w.DesiredTimeframe)!, pattern, SqlSearch.EscapeString));
         }

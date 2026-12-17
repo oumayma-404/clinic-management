@@ -25,6 +25,8 @@ export interface PlatformClinicRow {
    * treats — see `PlatformReadShape` on why the `admin` prefix is what keeps that reviewable.
    */
   adminEmail: string | null;
+  /** The cabinet's own number, typed at sign-up — the admin account itself has no phone. */
+  clinicPhone: string | null;
   plan: string | null;
   planLabel: string | null;
   /**
@@ -56,12 +58,15 @@ export interface PlatformClinicRow {
    * that case, and the exhausted/near filters match neither state. Read this before rendering any of them.
    */
   messagingMeasured: boolean;
+  /** What the cabinet can spend this month: its forfait plus what last month left over (unused messages roll over). */
   messagingAllowance: number | null;
   messagingConsumed: number | null;
   /** Floored at zero server-side: a cancelled allocation can put consumption above the forfait. */
   messagingRemaining: number | null;
   /** The server's own verdict, false where nothing was measured — an unknown is not an exhaustion. */
   messagingExhausted: boolean;
+  /** Whether the vendor switched this cabinet's reminders option on (owner, 2026-11-30). Off, nothing is sent. */
+  remindersIncluded: boolean;
   /**
    * The cabinet's PC de secours (`clinic-pc-copy` AC-9.1) — `none` · `ready` · `late` · `off` · `mismatch` ·
    * `stopped` · `retired` · … — from the predicate the cabinet's own card and bell read. Branch on this, never on
@@ -70,6 +75,13 @@ export interface PlatformClinicRow {
   relayState: string;
   /** « Prêt », « Éteint depuis 08:12 », « Copie arrêtée depuis … ». Never names the PC itself. */
   relayLabel: string;
+  /**
+   * The hosted bytes this cabinet stores and the ceiling in force (`features/camera-photo-import`, phase 3). The ceiling
+   * is the cabinet's own when `storageQuotaIsCustom`, else the deployment's; 0 where nothing is enforced.
+   */
+  storageUsedBytes: number;
+  storageQuotaBytes: number;
+  storageQuotaIsCustom: boolean;
 }
 
 export interface PlatformClinicPage {
@@ -116,6 +128,10 @@ export interface PlatformSummary {
    * what a practice earns. There is nothing to sum here and nothing to confuse this with.
    */
   vendorCollectedThisMonthDt: number;
+  /** Every hosted byte of the deployment (phase 3) — each is stored twice, once more by the backup. */
+  hostedBytesTotal: number;
+  /** The server disk's size as the operator declared it, or null: no warning is invented without it. */
+  serverDiskBytes: number | null;
 }
 
 /** What the screen may narrow the portfolio by. Mirrors the query string the API accepts. */
@@ -250,7 +266,18 @@ export interface PlatformClinicDetail {
 export interface PlatformMessaging {
   month: string;
   monthLabel: string;
+  /** What can be spent this month: the month's forfait plus `carriedIn`. */
   allowance: number | null;
+  /** What last month left over — unused messages roll over and never expire. Null where nothing is measured. */
+  carriedIn: number | null;
+  /** « Rappels inclus » — the vendor's switch. Off, the cabinet sends nothing and accrues nothing. */
+  remindersIncluded: boolean;
+  /** Whether WhatsApp is offered at all (owner, 2026-11-30: not for now). False → no sender, no template, no WhatsApp. */
+  whatsAppOffered: boolean;
+  /** The « rappels activés » announcement of the current activation; null = never announced (or reminders off). */
+  announcement: PlatformRemindersAnnouncement | null;
+  /** While off: the day a period sold « avec rappels SMS » switches them on. Null = none waiting. */
+  remindersStartOn: string | null;
   consumed: number | null;
   remaining: number | null;
   measured: boolean;
@@ -348,6 +375,36 @@ export interface PlatformMessagingRecorded {
   alreadyRecorded: boolean;
 }
 
+/** A cabinet's « Les rappels SMS sont activés » announcement — 0 recipients: shown in the app only. */
+export interface PlatformRemindersAnnouncement {
+  broadcastId: string;
+  sentAt: string;
+  recipients: number;
+  sent: number;
+  failed: number;
+  /** Some e-mails are still to leave. */
+  inProgress: boolean;
+}
+
+/** What « Envoyer l'annonce » answers with. `alreadySent`: this activation had already been announced. */
+export interface PlatformRemindersAnnouncementQueued {
+  broadcastId: string;
+  recipients: number;
+  alreadySent: boolean;
+}
+
+/** What switching a cabinet's « Rappels inclus » answers with. */
+export interface PlatformRemindersSwitched {
+  clinicId: string;
+  remindersIncluded: boolean;
+  /** The monthly forfait in force after the switch, or null where none is recorded. */
+  standingAllowance: number | null;
+  /** What the cabinet can spend this month after the switch, or null where nothing is measured. */
+  allowance: number | null;
+  /** The announcement this switch recorded (off → on only). */
+  announcementId: string | null;
+}
+
 /**
  * What cancelling an allocation answers with (AC-7.4), read back **after** the re-fold rather than assumed from the
  * preview the vendor confirmed — the ledger may have moved between the page render and the click.
@@ -443,6 +500,10 @@ export interface PlatformSubscriptionEntry {
    * not the latest one, which is precisely the case a correction is for.
    */
   ifCancelled: PlatformCancellationPreview | null;
+  /** Sold « avec rappels SMS »: they switch on `remindersStartOn` (the period's first day); `remindersStartedAt` once they did. */
+  includesReminders: boolean;
+  remindersStartOn: string | null;
+  remindersStartedAt: string | null;
 }
 
 /** Where the cabinet would stand if one entry went. Every field is the server's. */
@@ -487,6 +548,11 @@ export interface PlatformPaymentRecorded {
   stateLabel: string;
   daysRemaining: number | null;
   alreadyRecorded: boolean;
+  includesReminders: boolean;
+  remindersStartOn: string | null;
+  remindersStartedAt: string | null;
+  /** Set when the reminders switched on with this payment: its « rappels activés » e-mail is queued. */
+  announcementId: string | null;
 }
 
 /**
@@ -585,6 +651,53 @@ export interface PlatformPasswordReset {
   targetRole: string;
   oneTimePassword: string;
   resetAt: string;
+}
+
+export interface PlatformStorageQuotaChanged {
+  clinicId: string;
+  storageUsedBytes: number;
+  storageQuotaBytes: number;
+  storageQuotaIsCustom: boolean;
+}
+
+/** A cabinet's ceiling, or the default again with `quotaBytes: null`. A motif is mandatory and journaled. */
+export async function setStorageQuota(
+  token: string,
+  clinicId: string,
+  quotaBytes: number | null,
+  reason: string,
+): Promise<PlatformStorageQuotaChanged> {
+  return consoleFetch<PlatformStorageQuotaChanged>(`/platform/clinics/${clinicId}/storage-quota`, {
+    method: "PUT",
+    token,
+    body: { quotaBytes, reason },
+  });
+}
+
+/** « Rappels inclus » — a PUT with the state rather than a toggle, so a retried request cannot flip it back. */
+export async function setRemindersIncluded(
+  token: string,
+  clinicId: string,
+  included: boolean,
+): Promise<PlatformRemindersSwitched> {
+  return consoleFetch<PlatformRemindersSwitched>(`/platform/clinics/${clinicId}/reminders`, {
+    method: "PUT",
+    token,
+    body: { included },
+  });
+}
+
+/** « Envoyer l'annonce » — `requestId` is the press's key, so a double-click is one announcement. */
+export async function sendRemindersAnnouncement(
+  token: string,
+  clinicId: string,
+  requestId: string,
+): Promise<PlatformRemindersAnnouncementQueued> {
+  return consoleFetch<PlatformRemindersAnnouncementQueued>(`/platform/clinics/${clinicId}/reminders/announcement`, {
+    method: "POST",
+    token,
+    body: { requestId },
+  });
 }
 
 export async function fetchClinicDetail(token: string, clinicId: string): Promise<PlatformClinicDetail> {
@@ -724,4 +837,133 @@ export async function deleteClinic(
     token,
     body,
   });
+}
+
+// ── « Retours » — what the cabinets' people told the vendor (`guided-first-days` E) ─────────────────────────
+
+/**
+ * One message from a cabinet's person to the vendor: the week-one card (`source: "semaine-1"`) or « Aide » →
+ * « Donner mon avis ou une idée » (`"aide"`). Written TO the vendor and never copied from a record — the form asks
+ * for no patient name. Labels are French, resolved server-side.
+ *
+ * ⚠️ `contactEmail` is present only when the person ticked « APEXA peut me recontacter »; `null` is their answer,
+ * not a missing value.
+ */
+export interface PlatformFeedback {
+  feedbackId: string;
+  clinicId: string;
+  clinicName: string;
+  authorName: string;
+  authorRoleLabel: string;
+  kind: string;
+  kindLabel: string;
+  source: string;
+  helpRating: number | null;
+  easeRating: number | null;
+  likedAreas: string[];
+  hardAreas: string[];
+  /** « Autre : … » under each area group, in the person's own words. */
+  likedOther: string | null;
+  hardOther: string | null;
+  message: string | null;
+  fromScreen: string | null;
+  contactEmail: string | null;
+  createdAt: string;
+}
+
+export interface PlatformFeedbackPage {
+  items: PlatformFeedback[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+  hasPreviousPage: boolean;
+  hasNextPage: boolean;
+}
+
+/** The four kinds the form offers, in its order — the filter's chips. An unknown kind is ignored server-side. */
+export const FEEDBACK_KIND_FILTERS = [
+  { key: "idee", label: "Idées" },
+  { key: "probleme", label: "Problèmes" },
+  { key: "question", label: "Questions" },
+  { key: "avis", label: "Avis" },
+] as const;
+
+export interface FeedbackQuery {
+  kind?: string;
+  page?: number;
+}
+
+export function feedbackSearchParams(query: FeedbackQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  if (query.kind) params.set("kind", query.kind);
+  if (query.page && query.page > 1) params.set("page", String(query.page));
+  return params;
+}
+
+export async function fetchFeedback(token: string, query: FeedbackQuery): Promise<PlatformFeedbackPage> {
+  const suffix = feedbackSearchParams(query).toString();
+  return consoleFetch<PlatformFeedbackPage>(`/platform/feedback${suffix ? `?${suffix}` : ""}`, { token });
+}
+
+// ── News e-mails (`console-news-broadcast`) ──────────────────────────────────────────────────────────────────
+
+/**
+ * One row of the news form: an emoji and one line of text, plus its optional guide — a description and up to five
+ * numbered steps (« Comment ça marche »). Blank steps are dropped server-side.
+ */
+export interface PlatformNewsItem {
+  emoji: string;
+  text: string;
+  description: string;
+  steps: string[];
+}
+
+/** One address « Envoyer » would reach. `adminName` is null when the account has none. */
+export interface PlatformNewsAudienceRecipient {
+  clinicName: string;
+  adminName: string | null;
+  adminEmail: string;
+}
+
+/** Who « Envoyer » would reach right now: the counts, and the very rows the send records. */
+export interface PlatformNewsAudience {
+  clinics: number;
+  recipients: number;
+  clinicsWithoutAdminEmail: number;
+  recipientList: PlatformNewsAudienceRecipient[];
+  /** Eligible cabinets with no admin address — they receive nothing. */
+  skippedClinics: string[];
+}
+
+/** One past send. `failedClinics` are cabinet names, never addresses. */
+export interface PlatformNewsBroadcast {
+  broadcastId: string;
+  subject: string;
+  sentAt: string;
+  sentByName: string;
+  clinics: number;
+  recipients: number;
+  sent: number;
+  failed: number;
+  inProgress: boolean;
+  /** Shown on the cabinets' « Nouveautés » page; « Masquer dans l'app » turns it off without touching the e-mails. */
+  visibleInApp: boolean;
+  failedClinics: string[];
+}
+
+export interface PlatformNewsQueued {
+  broadcastId: string;
+  clinics: number;
+  recipients: number;
+  alreadyQueued: boolean;
+  inProgress: boolean;
+}
+
+export async function fetchNewsAudience(token: string): Promise<PlatformNewsAudience> {
+  return consoleFetch<PlatformNewsAudience>("/platform/news/audience", { token });
+}
+
+export async function fetchNewsHistory(token: string): Promise<PlatformNewsBroadcast[]> {
+  return consoleFetch<PlatformNewsBroadcast[]>("/platform/news", { token });
 }

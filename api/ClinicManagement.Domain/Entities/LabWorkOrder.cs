@@ -15,8 +15,14 @@ public class LabWorkOrder : AggregateRoot<Guid>
     public Guid PatientId { get; private set; }
 
     /// <summary>
-    /// The séance this prothèse belongs to — the visit at which the impression was taken or the piece fitted
-    /// (AC-23). Optional: plenty of lab work is ordered between visits, and a bon with no appointment is ordinary.
+    /// The bon's <b>« RDV de pose »</b> — the visit at which the piece is to be fitted (<c>lab-order-fitting-booking</c>).
+    /// Optional: a bon whose pose nobody has booked yet is ordinary.
+    ///
+    /// <para>⚠️ <b>Its meaning was narrowed, deliberately, and no migration came with it.</b> AC-23 created it as
+    /// « the séance where the impression was taken <i>or</i> the piece fitted », and no screen ever set it — so the
+    /// column could be given the one meaning that drives something: the lab page reads « Pose le … » off it, the
+    /// appointment reads « Prothèse : … » off it, and a cancelled visit sends the bon back to « À planifier »
+    /// (<c>LabOrderFitting.StateOf</c>). The link is an id, so a « Reporter » move is followed with no write.</para>
     ///
     /// <para>⚠️ <b>Nullable with a real FK, and the FK is <c>SetNull</c> (D-3).</b> Cancelling or deleting the
     /// appointment must leave the bon standing with its link *cleared*, not pointing at a row that no longer
@@ -145,6 +151,33 @@ public class LabWorkOrder : AggregateRoot<Guid>
         Notes = notes;
         AppointmentId = appointmentId;
         SupplierId = supplierId;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Point the bon at its « RDV de pose ». A re-booking replaces the previous link — an essai done and the piece
+    /// back to the lab is ordinary. Whether a live upcoming pose already exists is the caller's question
+    /// (<c>LabOrderFitting.CanSchedule</c>): it needs the appointment, which this aggregate does not hold.
+    /// </summary>
+    public void ScheduleFitting(Guid appointmentId)
+    {
+        if (appointmentId == Guid.Empty)
+            throw new ArgumentException("Le rendez-vous de pose est requis.", nameof(appointmentId));
+        if (Status == LabOrderStatus.Fitted)
+            throw new InvalidOperationException(
+                "Cette prothèse est déjà posée : aucun rendez-vous de pose ne peut lui être rattaché.");
+
+        AppointmentId = appointmentId;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>« Détacher le RDV » — the bon goes back to « À planifier ». A no-op when nothing is linked.</summary>
+    public void ClearFitting()
+    {
+        if (AppointmentId is null)
+            return;
+
+        AppointmentId = null;
         UpdatedAt = DateTime.UtcNow;
     }
 

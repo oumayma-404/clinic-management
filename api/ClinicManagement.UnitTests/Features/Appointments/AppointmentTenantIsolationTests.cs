@@ -86,6 +86,7 @@ public class AppointmentTenantIsolationTests
             repo.Object,
             new Mock<IProcedureTypeRepository>().Object,
             new Mock<IDoctorRepository>().Object,
+            new Mock<IDoctorLeaveRepository>().Object,
             new Mock<IClinicRepository>().Object,
             new Mock<ITreatmentPlanRepository>().Object,
             clinicResolver.Object,
@@ -94,7 +95,7 @@ public class AppointmentTenantIsolationTests
             new Mock<IAppointmentGoogleSyncDispatcher>().Object,
             new Mock<INotificationGenerator>().Object,
             new Mock<IReminderScheduler>().Object,
-            NullLogger<UpdateAppointmentCommandHandler>.Instance);
+            NoLabOrders.Repository(), NullLogger<UpdateAppointmentCommandHandler>.Instance);
 
         var result = await handler.Handle(new UpdateAppointmentCommand { Id = foreign.Id, Notes = "hacked" }, CancellationToken.None);
 
@@ -120,6 +121,7 @@ public class AppointmentTenantIsolationTests
             appts.Object,
             patients.Object,
             new Mock<IDoctorRepository>().Object,
+            new Mock<IDoctorLeaveRepository>().Object,
             new Mock<IClinicRepository>().Object,
             procedures.Object,
             new Mock<ITreatmentPlanRepository>().Object,
@@ -128,7 +130,7 @@ public class AppointmentTenantIsolationTests
             uow.Object,
             new Mock<INotificationGenerator>().Object,
             new Mock<IReminderScheduler>().Object,
-            new Mock<IAppointmentGoogleSyncDispatcher>().Object, NullLogger<CreateAppointmentCommandHandler>.Instance);
+            new Mock<IAppointmentGoogleSyncDispatcher>().Object, NoLabOrders.Repository(), NullLogger<CreateAppointmentCommandHandler>.Instance);
         return (handler, appts, uow);
     }
 

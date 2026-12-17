@@ -27,8 +27,8 @@ purge is opportunistic on the signup path (no new job) and why `verify-schema` g
 neutral French sentence, so the endpoint is not an enumeration oracle; only the password-length rule refuses
 differently, and a length rule is a fact about what was typed. Verification's four failure causes (expired, unknown,
 malformed, **now-taken**) share **one** refusal, and the now-taken case still *spends* the row.
-⚠️ **Verification issues no session** — no token, no cookie: receiving an email is not knowing the password, and the
-password is the credential the visitor already chose. The admin is created `IsActive` with `MustChangePassword`
+⚠️ ~~**Verification issues no session**~~ — **reversed 2026-11-28** (`sign-in-without-authenticator`): with no second
+factor the mailbox is the account anyway, so the link now opens the session and the visitor lands in the new cabinet. The admin is created `IsActive` with `MustChangePassword`
 **false**, unlike `provision-clinic`'s printed one-time password.
 ⚠️ **`ITransactionalEmailSender`/`SmtpTransactionalEmailSender` is the first email path bound to no clinic**, and it
 reads the per-install `Notification:Smtp:*` (`SmtpConfig`) rather than `ResolvedReminderSettings` — those resolve
@@ -49,3 +49,13 @@ recovery verbs). Fixed in `deploy/docker-compose.hosted.yml` + `.env.hosted.exam
 `TransportConfigurationTests.The_Hosted_Deployment_Wires_Outbound_Email` plus a derived sibling asserting every
 `Notification__Smtp__*` variable the compose file interpolates is named in the template an operator copies.
 **Nothing refuses to start over it** — it is the one go-live value with no boot-time guard.
+
+## The vendor team is told when a cabinet signs itself up (2026-10-26)
+
+On a successful verification, `ConsoleTeamSignupNotice` e-mails « Nouveau cabinet inscrit sur APEXA » (cabinet,
+nom, e-mail, téléphone — the practitioner's phone when the cabinet's is blank) to **every active `PlatformAccount`
+and to nobody else**. ⚠️ The recipients come from `IPlatformAccountRepository.GetActiveEmailsAsync`, never from a
+config list: console accounts are created by the `platform-account` verb alone, so no web path can add a recipient
+to a message carrying a stranger's contact details. One message per recipient (no shared « To »), fixed subject
+(the cabinet name is a stranger's input and stays out of the headers), best-effort after the commit like the
+welcome e-mail. Nothing is sent on a LAN install — it has no console accounts. `ConsoleTeamSignupNoticeTests`.

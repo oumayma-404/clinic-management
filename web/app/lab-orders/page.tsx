@@ -16,8 +16,6 @@ import { fr } from "date-fns/locale"
 import { toast } from "sonner"
 import {
   AlertTriangle,
-  Check,
-  ChevronsUpDown,
   FlaskConical,
   MoreHorizontal,
   Plus,
@@ -25,15 +23,7 @@ import {
 import { CardList, CARDS_ONLY_LG, TABLE_ONLY_LG } from "@/components/ui/card-list"
 import { EmptyState } from "@/components/ui/empty-state"
 import { EmptyJoke } from "@/components/ui/empty-joke"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command"
+import { PatientPicker } from "@/components/patients/patient-picker"
 import { cn } from "@/lib/utils"
 import { SupplierPicker } from "@/components/suppliers/supplier-picker"
 import { SupplierFormDialog } from "@/components/suppliers/supplier-form-dialog"
@@ -76,29 +66,34 @@ import {
 import { FormErrorBanner } from "@/components/ui/form-error-banner"
 import { useUrlFilterSeed, useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { useFreshVersion } from "@/lib/hooks/use-fresh-version"
-import { labOrdersApi, type LabWorkOrderPayload } from "@/lib/api/lab-orders"
-import { patientsApi } from "@/lib/api/patients"
+import {
+  LAB_FITTING_LABELS,
+  LAB_ORDER_STATUS_LABELS,
+  labOrdersApi,
+  type LabOrderStatus,
+  type LabWorkOrderPayload,
+} from "@/lib/api/lab-orders"
 import { ApiError } from "@/lib/api/client"
-import type { LabWorkOrderDto, PatientDto } from "@/lib/api/types"
+import type { LabWorkOrderDto } from "@/lib/api/types"
 import { isFdiTooth } from "@/components/tooth-multiselect"
 import { formatAmount, formatDT, parseAmountInput, todayLocalIso } from "@/lib/format"
 import { PatientNameLink } from "@/components/patient-name-link"
+import { showErrorToast } from "@/lib/errors"
+import { CreateAppointmentDialog, type PresetLabOrder } from "@/components/create-appointment-dialog"
+import { listSearchPlaceholder } from "@/lib/patient-search"
 
-// The four lifecycle stages a lab work order moves through (mirrors the backend enum).
-type LabOrderStatus = "Sent" | "InProgress" | "Received" | "Fitted"
 
 
 const ALL_STATUSES = "all"
 
+/** The server's `fitting` filter value — also the URL's. */
+const TO_SCHEDULE = "to-schedule"
+
 /** How the list is ordered. `created` is the default the screen has always had. */
 type LabOrderSort = "created" | "expected"
 
-const STATUS_LABELS: Record<LabOrderStatus, string> = {
-  Sent: "Envoyé",
-  InProgress: "En cours",
-  Received: "Reçu",
-  Fitted: "Posé",
-}
+// One map with the RDV window's « Prothèse » line (`lib/api/lab-orders.ts`).
+const STATUS_LABELS = LAB_ORDER_STATUS_LABELS
 
 const STATUS_VARIANTS: Record<LabOrderStatus, "default" | "secondary" | "outline" | "destructive"> = {
   Sent: "secondary",
@@ -179,6 +174,101 @@ function parseAmountOrNull(value: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/** « 18 déc. à 10:30 » — the pose's day and hour, with the year only when it is not this one. */
+function formatFittingAt(iso: string): string {
+  try {
+    const date = parseISO(iso)
+    const thisYear = Number(todayLocalIso().slice(0, 4))
+    return format(date, date.getFullYear() === thisYear ? "d MMM 'à' HH:mm" : "d MMM yyyy 'à' HH:mm", { locale: fr })
+  } catch {
+    return ""
+  }
+}
+
+/** What the booking dialog shows for the bon: the work, and the tooth when there is one. */
+function labOrderLabel(order: LabWorkOrderDto): string {
+  return order.toothNumber ? `${order.workDescription} · dent ${order.toothNumber}` : order.workDescription
+}
+
+/** A bon may get a « RDV de pose » while it is not fitted and names a patient (D2). */
+function canPlanFitting(order: LabWorkOrderDto): boolean {
+  return !!order.patientId && order.status !== "Fitted" && order.fittingState !== "Booked"
+}
+
+const FITTING_LINK_CLASS = "inline-flex items-center text-xs underline-offset-4 hover:underline coarse:min-h-11"
+
+/**
+ * The bon's pose, as one line under the patient (table) or a « Pose » field (card) — `null` when there is
+ * nothing to say, so the card omits the field rather than printing an empty one.
+ *
+ * ⚠️ « Posé » stays a human answer (D4): a pose whose slot has passed says so and offers « Marquer posé »; it is
+ * never written by the clock.
+ */
+function renderFittingLine(
+  order: LabWorkOrderDto,
+  onPlan: (order: LabWorkOrderDto) => void,
+  onMarkFitted: (order: LabWorkOrderDto) => void,
+  busy: boolean,
+): React.ReactNode {
+  const visitHref = order.appointmentId ? `/appointments?appointmentId=${order.appointmentId}` : null
+  const label = labOrderLabel(order)
+
+  if (order.fittingState === "Booked" && visitHref && order.fittingAppointmentAt) {
+    return (
+      <Link href={visitHref} className={cn(FITTING_LINK_CLASS, "text-foreground")}>
+        Pose le {formatFittingAt(order.fittingAppointmentAt)}
+      </Link>
+    )
+  }
+  if (order.fittingState === "Passed") {
+    const canMark = (order.allowedNextStatuses ?? []).includes("Fitted")
+    return (
+      <span className="flex flex-wrap items-center gap-x-2">
+        {visitHref ? (
+          <Link href={visitHref} className={cn(FITTING_LINK_CLASS, "text-muted-foreground")}>
+            {LAB_FITTING_LABELS.Passed}
+          </Link>
+        ) : (
+          <span className="text-xs text-muted-foreground">{LAB_FITTING_LABELS.Passed}</span>
+        )}
+        {canMark && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onMarkFitted(order)}
+            aria-label={`Marquer posé : ${label}`}
+            className={cn(FITTING_LINK_CLASS, "font-semibold text-primary disabled:opacity-50")}
+          >
+            Marquer posé
+          </button>
+        )}
+      </span>
+    )
+  }
+  if (order.fittingState === "ToSchedule" && order.patientId) {
+    // Amber once the work is back: that is when a pose nobody booked starts to cost a visit.
+    const due = order.status === "Received"
+    return (
+      <button
+        type="button"
+        onClick={() => onPlan(order)}
+        aria-label={`Pose à planifier : ${label}`}
+        className={cn(FITTING_LINK_CLASS, due ? "font-semibold text-warning-ink" : "text-muted-foreground")}
+      >
+        Pose à planifier
+      </button>
+    )
+  }
+  if (order.fittingState === "Fitted" && visitHref) {
+    return (
+      <Link href={visitHref} className={cn(FITTING_LINK_CLASS, "text-muted-foreground")}>
+        Voir le RDV
+      </Link>
+    )
+  }
+  return null
+}
+
 /** Column widths the loading skeleton mirrors, in the table's own order (10 columns). */
 // Patient · Travail · Prothésiste · Dent · Envoyé · Prévu · Reçu · Coût · Statut · Actions.
 const LAB_COLUMN_WIDTHS = [
@@ -200,11 +290,10 @@ interface LabOrderFormModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   editingOrder: LabWorkOrderDto | null
-  patients: PatientDto[]
   onSaved: () => void
 }
 
-function LabOrderFormModal({ open, onOpenChange, editingOrder, patients, onSaved }: LabOrderFormModalProps) {
+function LabOrderFormModal({ open, onOpenChange, editingOrder, onSaved }: LabOrderFormModalProps) {
   const [patientId, setPatientId] = useState("")
   const [prosthetist, setProsthetist] = useState("")
   const [workDescription, setWorkDescription] = useState("")
@@ -215,7 +304,6 @@ function LabOrderFormModal({ open, onOpenChange, editingOrder, patients, onSaved
   const [notes, setNotes] = useState("")
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
-  const [patientPickerOpen, setPatientPickerOpen] = useState(false)
   // The laboratory as a fournisseur — the number « Relancer le labo » needs. It sits BESIDE the free-text
   // prothésiste rather than replacing it: the name is what is printed on the bon, and a lab used once must be
   // recordable without first filing a contact.
@@ -235,9 +323,6 @@ function LabOrderFormModal({ open, onOpenChange, editingOrder, patients, onSaved
     editingOrder,
     async () => (await labOrdersApi.list()).find((o) => o.id === editingOrder!.id) ?? null,
   )
-
-  const selectedPatient = patients.find((p) => p.id === patientId)
-  const selectedPatientName = selectedPatient ? `${selectedPatient.firstName} ${selectedPatient.lastName}`.trim() : ""
 
   useEffect(() => {
     if (editingOrder) {
@@ -375,59 +460,12 @@ function LabOrderFormModal({ open, onOpenChange, editingOrder, patients, onSaved
             {editingOrder ? (
               <Input id="patient" value={editingOrder.patientName ?? "—"} disabled />
             ) : (
-              /*
-                A searchable Popover+Command, following `create-appointment-dialog.tsx`. It replaces a native
-                `<select>` holding the clinic's entire patient list — unfilterable, and at `h-9` under the 44px
-                touch floor, since `globals.css` raises inputs and select TRIGGERS but not a bare `<select>`.
-
-                `modal` because the parent Dialog kills pointer events outside its content; without it the
-                portalled list can only be driven by keyboard.
-              */
-              <Popover open={patientPickerOpen} onOpenChange={setPatientPickerOpen} modal>
-                <PopoverTrigger asChild>
-                  <Button
-                    id="patient"
-                    type="button"
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={patientPickerOpen}
-                    className="h-10 w-full justify-between font-normal"
-                  >
-                    <span className={cn("truncate", !patientId && "text-muted-foreground")}>
-                      {selectedPatientName || "Sélectionner un patient"}
-                    </span>
-                    <ChevronsUpDown className="ms-2 h-4 w-4 shrink-0 opacity-50" aria-hidden="true" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="p-0" align="start" style={{ width: "var(--radix-popover-trigger-width)" }}>
-                  <Command>
-                    <CommandInput placeholder="Rechercher un patient…" />
-                    <CommandList>
-                      <CommandEmpty>Aucun patient ne correspond.</CommandEmpty>
-                      <CommandGroup>
-                        {patients.map((p) => {
-                          const fullName = `${p.firstName} ${p.lastName}`.trim()
-                          return (
-                            <CommandItem
-                              key={p.id}
-                              value={fullName}
-                              onSelect={() => {
-                                setPatientId(p.id)
-                                setPatientPickerOpen(false)
-                              }}
-                            >
-                              <Check
-                                className={cn("me-2 h-4 w-4", patientId === p.id ? "opacity-100" : "opacity-0")}
-                              />
-                              {fullName}
-                            </CommandItem>
-                          )
-                        })}
-                      </CommandGroup>
-                    </CommandList>
-                  </Command>
-                </PopoverContent>
-              </Popover>
+              <PatientPicker
+                id="patient"
+                value={patientId}
+                onChange={(patient) => setPatientId(patient.id)}
+                emptyLabel="Sélectionner un patient"
+              />
             )}
             {errors.patientId && <p className="text-xs text-destructive">{errors.patientId}</p>}
             <FormErrorBanner
@@ -610,7 +648,6 @@ export default function LabOrdersPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
-  const [patients, setPatients] = useState<PatientDto[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
@@ -641,6 +678,11 @@ export default function LabOrdersPage() {
   const [sortBy, setSortBy] = useState<LabOrderSort>(() =>
     initialFilters.get("sortBy") === "expected" ? "expected" : "created",
   )
+  // « Pose à planifier » — the bons with no live upcoming RDV de pose. Seeded and written like the others.
+  const [toScheduleOnly, setToScheduleOnly] = useState(() => initialFilters.get("fitting") === TO_SCHEDULE)
+  // The bon whose pose is being booked; the dialog is mounted with it and cleared on close.
+  const [bookingOrder, setBookingOrder] = useState<LabWorkOrderDto | null>(null)
+  const [fittingLinkId, setFittingLinkId] = useState<string | null>(null)
 
   const loadOrders = useCallback(async () => {
     try {
@@ -653,6 +695,7 @@ export default function LabOrdersPage() {
         status: statusFilter === ALL_STATUSES ? undefined : statusFilter,
         supplierId: supplierFilter ?? undefined,
         sortBy: sortBy === "expected" ? "expected" : undefined,
+        fitting: toScheduleOnly ? TO_SCHEDULE : undefined,
       })
       setOrderPage(data)
     } catch (err) {
@@ -662,7 +705,7 @@ export default function LabOrdersPage() {
     } finally {
       setLoading(false)
     }
-  }, [statusFilter, supplierFilter, sortBy, page, pageSize, debouncedSearch])
+  }, [statusFilter, supplierFilter, sortBy, page, pageSize, debouncedSearch, toScheduleOnly])
 
   // Debounced so a search does not fire a request per keystroke.
   useEffect(() => {
@@ -673,22 +716,11 @@ export default function LabOrdersPage() {
   // A new term (or filter) must not leave the table on a page the narrowed result set no longer has.
   useEffect(() => {
     setPage(1)
-  }, [debouncedSearch, statusFilter, supplierFilter, sortBy])
-
-  // Patients back the "Nouveau bon" picker; a failure there shouldn't blank the page, just warn.
-  const loadPatients = useCallback(async () => {
-    try {
-      const data = await patientsApi.list()
-      setPatients(data)
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Échec du chargement des patients")
-    }
-  }, [])
+  }, [debouncedSearch, statusFilter, supplierFilter, sortBy, toScheduleOnly])
 
   useEffect(() => {
     loadOrders()
-    loadPatients()
-  }, [loadOrders, loadPatients])
+  }, [loadOrders])
 
   // The write half of the seed above: the stage and the search now survive F5 and can be sent to a colleague.
   // (The dashboard drill-through's `?status=Sent` is consumed by the initialiser, so the effect that used to read
@@ -698,12 +730,15 @@ export default function LabOrdersPage() {
     search: debouncedSearch || undefined,
     supplierId: supplierFilter ?? undefined,
     sortBy: sortBy === "expected" ? "expected" : undefined,
+    fitting: toScheduleOnly ? TO_SCHEDULE : undefined,
   })
 
   // AC-P4.21/4.26 — a bon de prothèse has a status lifecycle two people drive: the assistant sends it, the
   // dentist marks it received. `laborders` was emitted by the backend from the start with nothing listening,
   // so each of them worked from a snapshot taken when their page loaded.
   useClinicRealtime(RealtimeResource.LabOrders, loadOrders)
+  // A pose lives on an appointment: moving, cancelling or booking one changes the bon's line with no bon write.
+  useClinicRealtime(RealtimeResource.Appointments, loadOrders)
 
   const handleAddNew = () => {
     setEditingOrder(null)
@@ -715,12 +750,40 @@ export default function LabOrdersPage() {
     setModalOpen(true)
   }
 
+  const handlePlanFitting = (order: LabWorkOrderDto) => {
+    if (!order.patientId) return
+    setBookingOrder(order)
+  }
+
+  /**
+   * « Rattacher au RDV du … » / « Détacher le RDV ». A refusal (a visit since cancelled, a pose already booked,
+   * a colleague's edit) is the server's own French sentence; the list is re-read either way, so the next press
+   * holds the current version.
+   */
+  const handleLinkFitting = async (order: LabWorkOrderDto, appointmentId: string | null) => {
+    try {
+      setFittingLinkId(order.id)
+      await labOrdersApi.linkFitting(order.id, { appointmentId, version: order.version })
+      toast.success(appointmentId ? "Rendez-vous de pose rattaché" : "Rendez-vous de pose détaché")
+    } catch (err) {
+      showErrorToast(err, "Échec de la mise à jour du rendez-vous de pose")
+    } finally {
+      setFittingLinkId(null)
+      await loadOrders()
+    }
+  }
+
   const handleStatusChange = async (order: LabWorkOrderDto, status: string) => {
     if (status === order.status) return
     try {
       setStatusUpdatingId(order.id)
       const updated = await labOrdersApi.updateStatus(order.id, status)
-      toast.success(`Statut mis à jour : ${statusLabel(status)}`)
+      // The work is back: the next thing anybody does with it is book the pose, so the toast offers it.
+      const offerPose = status === "Received" && updated.fittingState === "ToSchedule" && !!updated.patientId
+      toast.success(
+        `Statut mis à jour : ${statusLabel(status)}`,
+        offerPose ? { action: { label: "Planifier la pose", onClick: () => handlePlanFitting(updated) } } : undefined,
+      )
       // Receiving the work spends money, so the response says whether la caisse actually learned of it. A bon
       // with no coût cannot be posted at all — silence there would read as « c'est fait », and the dépense would
       // simply never be filed. `order.expenseId` guards the re-arrival: the lab is paid once, not once per trip.
@@ -733,7 +796,7 @@ export default function LabOrdersPage() {
       }
       await loadOrders()
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Échec de la mise à jour du statut")
+      showErrorToast(err, "Échec de la mise à jour du statut")
     } finally {
       setStatusUpdatingId(null)
     }
@@ -752,11 +815,43 @@ export default function LabOrdersPage() {
    * The filtered branch deliberately offers no « Nouveau bon »: the bon probably exists, and a create button
    * there is an invitation to raise a duplicate order with the laboratory.
    */
-  const hasActiveFilter = debouncedSearch !== "" || statusFilter !== ALL_STATUSES || supplierFilter !== null
+  const hasActiveFilter =
+    debouncedSearch !== "" || statusFilter !== ALL_STATUSES || supplierFilter !== null || toScheduleOnly
 
+  // Clears every filter `hasActiveFilter` counts — the laboratory used to stay on, so « Effacer les filtres »
+  // could leave the list exactly as empty as before.
   const clearFilters = () => {
     setSearch("")
     setStatusFilter(ALL_STATUSES)
+    setSupplierFilter(null)
+    setSupplierFilterName(null)
+    setToScheduleOnly(false)
+  }
+
+  /** The ⋯ menu's pose entries, shared by the card and the row so the two cannot offer different things. */
+  const renderFittingMenuItems = (order: LabWorkOrderDto) => {
+    const busy = fittingLinkId === order.id
+    const notFitted = order.status !== "Fitted"
+    return (
+      <>
+        {canPlanFitting(order) && (
+          <DropdownMenuItem onSelect={() => handlePlanFitting(order)}>Planifier la pose</DropdownMenuItem>
+        )}
+        {notFitted && order.patientNextAppointmentId && order.patientNextAppointmentAt && (
+          <DropdownMenuItem
+            disabled={busy}
+            onSelect={() => handleLinkFitting(order, order.patientNextAppointmentId ?? null)}
+          >
+            Rattacher au RDV du {formatFittingAt(order.patientNextAppointmentAt)}
+          </DropdownMenuItem>
+        )}
+        {notFitted && order.appointmentId && (
+          <DropdownMenuItem disabled={busy} onSelect={() => handleLinkFitting(order, null)}>
+            Détacher le RDV
+          </DropdownMenuItem>
+        )}
+      </>
+    )
   }
 
   const renderEmpty = (size: "default" | "compact") =>
@@ -793,7 +888,7 @@ export default function LabOrdersPage() {
       setOrderToDelete(null)
       await loadOrders()
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Échec de la suppression du bon")
+      showErrorToast(err, "Échec de la suppression du bon")
     } finally {
       setDeleting(false)
     }
@@ -870,6 +965,17 @@ export default function LabOrdersPage() {
                   </SelectContent>
                 </Select>
               </div>
+              {/* A toggle, not a fifth stage: « pose à planifier » cuts across Envoyé / En cours / Reçu (D2). Its
+                  pressed state IS the visible, removable filter. */}
+              <Button
+                type="button"
+                variant={toScheduleOnly ? "default" : "outline"}
+                aria-pressed={toScheduleOnly}
+                onClick={() => setToScheduleOnly((on) => !on)}
+                className="coarse:h-11"
+              >
+                Pose à planifier
+              </Button>
               {/*
                 L5 — « Exporter » beside the primary action, never inside it: exporting is not creating. Unlike
                 `/stock` and `/creances`, this page owns its own filters, so the button lives here and reads them
@@ -885,6 +991,7 @@ export default function LabOrdersPage() {
                   status: statusFilter === ALL_STATUSES ? undefined : statusFilter,
                   supplierId: supplierFilter ?? undefined,
                   sortBy: sortBy === "expected" ? "expected" : undefined,
+                  fitting: toScheduleOnly ? TO_SCHEDULE : undefined,
                 }}
               />
               <Button onClick={handleAddNew} className="gap-2 coarse:h-11">
@@ -930,7 +1037,7 @@ export default function LabOrdersPage() {
                     id="lab-orders-search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Rechercher un bon (prothésiste, description, patient)…"
+                    placeholder={listSearchPlaceholder("Prothésiste", "description")}
                   />
                 </div>
                 {/*
@@ -980,6 +1087,15 @@ export default function LabOrdersPage() {
                         </select>
                       ),
                     },
+                    {
+                      label: "Pose",
+                      value: renderFittingLine(
+                        o,
+                        handlePlanFitting,
+                        (order) => handleStatusChange(order, "Fitted"),
+                        statusUpdatingId === o.id,
+                      ),
+                    },
                     { label: "Prothésiste", value: o.prosthetist },
                     { label: "Dent", value: o.toothNumber },
                     { label: "Coût", value: formatCost(o.cost) },
@@ -1025,6 +1141,7 @@ export default function LabOrdersPage() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
+                          {renderFittingMenuItems(o)}
                           <DropdownMenuItem onSelect={() => handleEdit(o)}>Modifier</DropdownMenuItem>
                           <DropdownMenuItem
                             className="text-destructive focus:text-destructive"
@@ -1104,13 +1221,11 @@ export default function LabOrdersPage() {
                                 {order.patientName ?? "Patient inconnu"}
                               </span>
                             )}
-                            {order.appointmentId && (
-                              <Link
-                                href={`/appointments?appointmentId=${order.appointmentId}`}
-                                className="text-xs text-muted-foreground underline-offset-4 hover:underline"
-                              >
-                                Voir le RDV
-                              </Link>
+                            {renderFittingLine(
+                              order,
+                              handlePlanFitting,
+                              (o) => handleStatusChange(o, "Fitted"),
+                              statusUpdatingId === order.id,
                             )}
                           </TableCell>
                           {/* Capped and truncated, with the full text on hover: sized by their longest row these
@@ -1203,6 +1318,7 @@ export default function LabOrdersPage() {
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
+                                  {renderFittingMenuItems(order)}
                                   <DropdownMenuItem onSelect={() => handleEdit(order)}>Modifier</DropdownMenuItem>
                                   <DropdownMenuItem
                                     className="text-destructive focus:text-destructive"
@@ -1239,9 +1355,25 @@ export default function LabOrdersPage() {
           open={modalOpen}
           onOpenChange={setModalOpen}
           editingOrder={editingOrder}
-          patients={patients}
           onSaved={loadOrders}
         />
+        {/* « Planifier la pose » — the ordinary booking dialog, the patient fixed and the bon named; saving it
+            links the bon in the same transaction (D1). Mounted only while a bon is chosen, so it opens fresh. */}
+        {bookingOrder?.patientId && (
+          <CreateAppointmentDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setBookingOrder(null)
+            }}
+            presetPatientId={bookingOrder.patientId}
+            presetPatientName={bookingOrder.patientName ?? undefined}
+            presetLabOrder={{ id: bookingOrder.id, label: labOrderLabel(bookingOrder) } satisfies PresetLabOrder}
+            onSuccess={() => {
+              setBookingOrder(null)
+              void loadOrders()
+            }}
+          />
+        )}
         <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

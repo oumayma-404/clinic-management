@@ -51,6 +51,13 @@ public class MessagingAllowanceRepository : IMessagingAllowanceRepository
             .OrderBy(m => m.MonthKey)
             .ToListAsync(cancellationToken);
 
+    public async Task<ClinicMessagingMonth?> GetMonthBeforeAsync(
+        Guid clinicId, string monthKey, CancellationToken cancellationToken = default) =>
+        await _context.ClinicMessagingMonths
+            .Where(m => m.ClinicId == clinicId && m.MonthKey.CompareTo(monthKey) < 0)
+            .OrderByDescending(m => m.MonthKey)
+            .FirstOrDefaultAsync(cancellationToken);
+
     /// <summary>
     /// ⚠️ A <b>LEFT</b> join from <c>Clinics</c>, so a cabinet the counting pass has never reached still appears with
     /// its month stated as unknown rather than as zeros — an inner join would hide exactly the cabinets whose absence

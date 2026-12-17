@@ -115,7 +115,7 @@ public sealed class RelayFollowerStateStore
 
         try
         {
-            return JsonSerializer.Deserialize<RelayFollowerState>(File.ReadAllText(_path), Json) ?? new RelayFollowerState();
+            return JsonSerializer.Deserialize<RelayFollowerState>(AtomicFile.ReadAllText(_path), Json) ?? new RelayFollowerState();
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {

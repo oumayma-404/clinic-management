@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { AppShell } from "@/components/app-shell"
 import { ClinicGuard } from "@/components/clinic-guard"
 import { DataTablePagination } from "@/components/ui/data-table-pagination"
@@ -15,9 +15,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { VisitClosureList } from "@/components/visits/visit-closure-list"
 import { UnfinishedActsList } from "@/components/visits/unfinished-acts-list"
 import { ResteAPayerList } from "@/components/visits/reste-a-payer-list"
+import { ToCollectList } from "@/components/visits/to-collect-list"
+import { useSeancesToCollect } from "@/components/visits/use-seances-to-collect"
 import { useMoneyVisibility } from "@/lib/money-visibility/money-visibility-context"
 import { cn } from "@/lib/utils"
-import { ClipboardCheck, CircleDashed, Wallet } from "lucide-react"
+import { Banknote, ClipboardCheck, CircleDashed, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CalendarImportUndoBanner } from "@/components/visits/calendar-import-undo-banner"
 import { appointmentsApi, type VisitsToCloseResponse } from "@/lib/api/appointments"
@@ -25,6 +27,9 @@ import { DEFAULT_PAGE_SIZE } from "@/lib/api/paging"
 import { getErrorMessage } from "@/lib/errors"
 import { RealtimeResource } from "@/lib/realtime/clinic-hub"
 import { useClinicRealtime } from "@/lib/realtime/use-clinic-realtime"
+import { useSession } from "@/lib/auth/session"
+import { useDoctors } from "@/lib/hooks/use-doctors"
+import { ALL_DOCTORS_VIEW, readDoctorView, resolveDoctorView, writeDoctorView } from "@/lib/agenda/doctor-view"
 
 /**
  * « À clôturer » — the séances whose slot has passed and which still owe one of three answers.
@@ -72,12 +77,36 @@ export default function VisitsToClosePage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  /**
+   * Whose séances — the agenda's own remembered « Praticien » choice (cabinet-de-groupe D9), decided once the roster
+   * is read. A dentist's view still lists the séances that name no dentist: the server keeps them in.
+   */
+  const { user } = useSession()
+  const { doctors, currentUserDoctor, isLoading: loadingDoctors } = useDoctors()
+  const [doctorView, setDoctorView] = useState<string | null>(null)
+  const doctorViewDecidedRef = useRef(false)
+  useEffect(() => {
+    if (doctorViewDecidedRef.current || loadingDoctors || !user) return
+    doctorViewDecidedRef.current = true
+    setDoctorView(
+      resolveDoctorView({ stored: readDoctorView(user.email), activeDoctors: doctors, ownDoctorId: currentUserDoctor?.id }),
+    )
+  }, [loadingDoctors, user, doctors, currentUserDoctor])
+  const changeDoctorView = (value: string) => {
+    setDoctorView(value)
+    setPage(1)
+    writeDoctorView(user?.email, value)
+  }
+
   const load = useCallback(async () => {
+    // Nothing is read before the view is decided, so the list never flashes everyone's séances first.
+    if (doctorView === null) return
     setLoading(true)
     try {
       const result = await appointmentsApi.visitsToClose({
         // Omitted, not zero: the server reads an absent window as « toutes les dates », while 0 would clamp to 1.
         days: days === ALL_DATES ? undefined : Number(days),
+        doctorId: doctorView === ALL_DOCTORS_VIEW ? undefined : doctorView,
         disregarded: showDisregarded || undefined,
         page,
         pageSize,
@@ -101,7 +130,7 @@ export default function VisitsToClosePage() {
     } finally {
       setLoading(false)
     }
-  }, [days, showDisregarded, page, pageSize])
+  }, [days, doctorView, showDisregarded, page, pageSize])
 
   useEffect(() => {
     void load()
@@ -131,8 +160,11 @@ export default function VisitsToClosePage() {
   const { moneyShown } = useMoneyVisibility()
   const [tab, setTab] = useState("visits")
   const [resteDueCount, setResteDueCount] = useState<number | null>(0)
+  // « À encaisser » (`seance-au-fauteuil`): today's séances whose money the desk still has to take — one live read for
+  // the tab's count and its list. Here and not on the agenda, which the owner kept as it was (2026-11-19).
+  const toCollect = useSeancesToCollect()
   useEffect(() => {
-    if (!moneyShown && tab === "reste") setTab("visits")
+    if (!moneyShown && (tab === "reste" || tab === "encaisser")) setTab("visits")
   }, [moneyShown, tab])
 
   /** The page of séances, whichever half is being shown. */
@@ -180,7 +212,29 @@ export default function VisitsToClosePage() {
                 : `${visits.totalCount.toLocaleString("fr-TN")} séance${visits.totalCount <= 1 ? "" : "s"} en attente d’une présence, d’une fiche ou d’un encaissement`
           }
           actions={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {doctors.length > 1 && doctorView !== null && (
+                <>
+                  <Label htmlFor="closure-doctor" className="text-xs font-medium text-muted-foreground">
+                    Praticien
+                  </Label>
+                  <Select value={doctorView} onValueChange={changeDoctorView}>
+                    <SelectTrigger id="closure-doctor" className="h-9 w-48">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_DOCTORS_VIEW}>Tous les praticiens</SelectItem>
+                      {doctors
+                        .filter((d) => d.id)
+                        .map((d) => (
+                          <SelectItem key={d.id} value={d.id!}>
+                            {d.name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </>
+              )}
               <Label htmlFor="closure-window" className="text-xs font-medium text-muted-foreground">
                 Période
               </Label>
@@ -243,6 +297,26 @@ export default function VisitsToClosePage() {
                 {(visits?.totalCount ?? 0).toLocaleString("fr-TN")}
               </Badge>
             </TabsTrigger>
+            {/* ⚠️ `basis-36`, not its siblings' `basis-28`: « À encaisser » plus a two-digit count is ~130 px, and at
+                390 px three 112 px triggers share a row — it would be clipped mid-word instead of wrapping. */}
+            {moneyShown && (
+              <TabsTrigger
+                value="encaisser"
+                aria-label="À encaisser aujourd'hui"
+                className={cn(
+                  "h-auto min-h-9 min-w-0 grow basis-36 gap-1.5 py-1.5 leading-tight coarse:min-h-11 sm:flex-none sm:basis-auto sm:gap-2",
+                  "data-[state=active]:bg-zone-money/12 data-[state=active]:text-zone-money",
+                )}
+              >
+                <Banknote className="hidden h-4 w-4 shrink-0 sm:block" />
+                À encaisser
+                {(toCollect.rows !== null || toCollect.failed) && (
+                  <Badge variant="secondary" className="ms-0.5 shrink-0 tabular-nums">
+                    {toCollect.rows === null ? "—" : toCollect.rows.length.toLocaleString("fr-TN")}
+                  </Badge>
+                )}
+              </TabsTrigger>
+            )}
             {/*
               ⚠️ A THIRD tab rather than a fourth question in the cascade beside it — see
               `UnfinishedActsList`'s own note for the whole argument. The short form: a séance holding an
@@ -291,6 +365,12 @@ export default function VisitsToClosePage() {
           <TabsContent value="unfinished" forceMount className="data-[state=inactive]:hidden">
             <UnfinishedActsList onTotalChange={setUnfinishedCount} />
           </TabsContent>
+
+          {moneyShown && (
+            <TabsContent value="encaisser">
+              <ToCollectList rows={toCollect.rows} failed={toCollect.failed} onSettled={toCollect.reload} />
+            </TabsContent>
+          )}
 
           {moneyShown && (
             <TabsContent value="reste" forceMount className="data-[state=inactive]:hidden">

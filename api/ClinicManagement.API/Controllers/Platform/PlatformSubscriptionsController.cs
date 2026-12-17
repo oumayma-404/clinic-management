@@ -1,7 +1,9 @@
+using ClinicManagement.API.BackgroundJobs;
 using ClinicManagement.API.Models;
 using ClinicManagement.Application.Common.Authorization;
 using ClinicManagement.Application.Features.Platform.Commands;
 using ClinicManagement.Application.Features.Platform.Dtos;
+using Hangfire;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -70,17 +72,26 @@ public class PlatformSubscriptionsController : ApiControllerBase
                 Method = request.Method,
                 Reference = request.Reference,
                 Note = request.Note,
+                IncludesReminders = request.IncludesReminders,
             },
             cancellationToken);
 
         if (result.IsSuccess)
         {
+            // A period whose reminders started at once: its « rappels activés » announcement leaves now (the sweep
+            // backs it up).
+            if (result.Value!.AnnouncementId is { } announcementId)
+            {
+                BackgroundJob.Enqueue<PlatformNewsDispatchJob>(job => job.Dispatch(announcementId, CancellationToken.None));
+            }
+
             return Ok(result.Value);
         }
 
         return HandleFailure(
             result,
-            result.Code == RecordSubscriptionPeriodCommandHandler.UnknownClinicCode
+            result.Code is RecordSubscriptionPeriodCommandHandler.UnknownClinicCode
+                or SetClinicRemindersIncludedFromConsoleCommandHandler.NotSoldCode
                 ? StatusCodes.Status404NotFound
                 : StatusCodes.Status400BadRequest);
     }
@@ -172,6 +183,38 @@ public class PlatformSubscriptionsController : ApiControllerBase
         CancellationToken cancellationToken = default)
     {
         return await SetSuspension(clinicId, suspend: false, reason: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Sets a cabinet's storage ceiling, or returns it to the default with <c>quotaBytes: null</c>
+    /// (<c>features/camera-photo-import</c>, phase 3). A mandatory motif, journaled with the change.
+    /// </summary>
+    [HttpPut("clinics/{clinicId:guid}/storage-quota")]
+    [AllowsWithoutSubscription(
+        "Raising a cabinet's storage is the vendor answering « contactez APEXA » — it must not depend on whether the "
+        + "cabinet's own cover is current, and it records no work of the cabinet's.")]
+    public async Task<ActionResult<PlatformStorageQuotaChangedDto>> SetStorageQuota(
+        Guid clinicId,
+        [FromBody] SetStorageQuotaRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _mediator.Send(
+            new SetClinicStorageQuotaFromConsoleCommand
+            {
+                ClinicId = clinicId,
+                QuotaBytes = request.QuotaBytes,
+                Reason = request.Reason,
+            },
+            cancellationToken);
+
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : HandleFailure(result, result.Code switch
+            {
+                SetClinicStorageQuotaFromConsoleCommandHandler.UnknownClinicCode => StatusCodes.Status404NotFound,
+                SetClinicStorageQuotaFromConsoleCommandHandler.NotEnforcedCode => StatusCodes.Status409Conflict,
+                _ => StatusCodes.Status400BadRequest,
+            });
     }
 
     /// <summary>

@@ -1,0 +1,15 @@
+{
+  "findings": [
+    {
+      "id": "A1",
+      "m": "first check",
+      "d": "À importer=2 (≠5) | À vérifier=8 (≠5) | À importer: 1004-Olfa Tebourbi,1015-Zied Kharrat | À vérifier: 1012-Mohamed Ben Salah,1013-Nour Jlassi,1016-Asma Bougatef,1017-Tarek Marzouki,1018-Sami Ben Ali,1019-Hela Mansour,1020-Ali Gharbi,1023-Amel Trabelsi"
+    },
+    {
+      "id": "WALK",
+      "m": "threw",
+      "d": "locator.getAttribute: Timeout 60000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('main section li').filter({ hasText: '1017-Tarek Marzouki' }).first().getByRole('button', { name: 'Créer le patient' })\u001b[22m\n\n    at C:\\Users\\Oumayma Benkhalifa\\Desktop\\clinic-management\\.claude\\worktrees\\legacy-missing-check\\features\\legacy-import-missing-check\\qa\\walk.mjs:364:99"
+    }
+  ],
+  "pageErrors": []
+}

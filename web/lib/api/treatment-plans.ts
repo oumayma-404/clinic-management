@@ -104,6 +104,8 @@ export interface CreateTreatmentPlanRequest {
   notes?: string | null;
   items: TreatmentPlanItemInput[];
   installments: TreatmentPlanInstallmentInput[];
+  /** Who the devis is credited to (cabinet de groupe A6). Omitted: the caller's own record, as before. */
+  doctorId?: string | null;
 }
 
 export interface UpdateTreatmentPlanRequest {
@@ -127,6 +129,11 @@ export interface RecordInstallmentPaymentRequest {
   chequeBankName?: string;
   /** A bare `YYYY-MM-DD` calendar day — see the invoice-side note on why not an ISO instant. */
   chequeDueDate?: string;
+  /**
+   * The fiche de soins this money was taken for — sent by « À encaisser » for a devis séance, so the dentist's later
+   * re-save of that fiche does not take it a second time (`seance-au-fauteuil`).
+   */
+  dentalRecordId?: string;
 }
 
 export const treatmentPlansApi = {
@@ -347,12 +354,15 @@ export const treatmentPlansApi = {
      * two real answers. The key is omitted when it is undefined, which is what the server reads as « null ».
      */
     steps?: TreatmentPlanItemStepInput[]
+    /** The booking's dentist (cabinet de groupe A4). Omitted or foreign, the server falls back to the caller's record. */
+    doctorId?: string | null
   }): Promise<TreatmentPlanDto> =>
     apiPost<TreatmentPlanDto>('/treatment-plans/start', {
       patientId: data.patientId,
       procedureTypeId: data.procedureTypeId,
       agreedTotal: data.agreedTotal ?? null,
       toothNumbers: data.toothNumbers ?? [],
+      doctorId: data.doctorId ?? null,
       ...(data.steps === undefined ? {} : { steps: data.steps }),
     }),
 
@@ -370,7 +380,7 @@ export const treatmentPlansApi = {
   issueDevis: async (id: string, version?: number): Promise<TreatmentPlanDto> =>
     apiPost<TreatmentPlanDto>(`/treatment-plans/${id}/issue-devis`, { version }),
 
-  /** Add/edit/remove acts on an accepted devis (+ title, notes and the matching échéancier). AdminOrDoctor. */
+  /** Add/edit/remove acts on an accepted devis (+ title, notes and the matching échéancier). Every clinic role. */
   amend: async (id: string, data: AmendTreatmentPlanRequest): Promise<TreatmentPlanDto> =>
     apiPost<TreatmentPlanDto>(`/treatment-plans/${id}/amend`, data),
 

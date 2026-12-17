@@ -57,6 +57,7 @@ public class AppointmentManualStatusTests
         _appointments.Object,
         new Mock<IProcedureTypeRepository>().Object,
         new Mock<IDoctorRepository>().Object,
+        new Mock<IDoctorLeaveRepository>().Object,
         new Mock<IClinicRepository>().Object,
         new Mock<ITreatmentPlanRepository>().Object,
         _clinicResolver.Object,
@@ -65,6 +66,7 @@ public class AppointmentManualStatusTests
         new Mock<IAppointmentGoogleSyncDispatcher>().Object,
         new Mock<INotificationGenerator>().Object,
         new Mock<IReminderScheduler>().Object,
+        NoLabOrders.Repository(),
         NullLogger<UpdateAppointmentCommandHandler>.Instance);
 
     /// <summary>An elapsed visit the job has already started — the exact fixture from production.</summary>

@@ -89,6 +89,10 @@ public class ControllerAuthorizationCoverageTests
                                      // password AND code, checked by running the sign-in itself (its lockout, its
                                      // replay guard), whose session is ended before the answer leaves. Under
                                      // /api/auth so the sign-in's per-account rate limit applies.
+        "Auth.DemoSession",          // demo-cabinet US-1: « Entrer dans la démo » — a visitor of the PUBLIC DEMO has no
+                                     // account by design. It mints a session for the fictional demo dentist only,
+                                     // 404 before the mediator anywhere IssuesDemoSessions is false, rate-limited
+                                     // per address, on a deployment with its own database and signing key.
         "Auth.Logout",              // REVOKES the session server-side. Anonymous for `Auth.Refresh`'s reason and
                                      // one more: the credential in the body IS the authentication, and demanding
                                      // a valid access token would refuse exactly the case that most needs
@@ -123,6 +127,11 @@ public class ControllerAuthorizationCoverageTests
                                      // e-mail is not holding the second factor, so the person still signs in with
                                      // their six-digit code afterwards, which is what makes it safe for a mailbox
                                      // to be able to replace a password at all.
+        "Auth.PreviewInvitation",    // guided-first-days C: the invitation page's greeting (first name, identifiant,
+                                     // cabinet). Anonymous because the person has no password yet; the 32-byte
+                                     // single-use token IS the credential, gated by InvitesStaffByLink.
+        "Auth.AcceptInvitation",     // the other half: sets her first password and spends the link. Like the reset,
+                                     // it issues NO session — she signs in at /login afterwards.
         "CspReport.Receive",         // the CSP violation sink (hosted-security-hardening FR-4.5). Anonymous by
                                      // necessity: a violation fires most usefully on the LOGIN page, before any
                                      // session exists — the report that matters most is the one from the screen
@@ -196,6 +205,13 @@ public class ControllerAuthorizationCoverageTests
         "Trust.CaCertificate",       // .local/ca.crt — public CA cert, what Android imports
         "Trust.AppleProfile",        // the same CA as an iOS .mobileconfig
         "Trust.QrCode",              // PNG QR of this page's own LAN address
+        // --- The borne (pointage-borne). A reception device nobody is signed in on. ---
+        "Pointage.Status",           // « is this device a borne? »: without the HttpOnly borne cookie an admin set
+                                     // behind step-up it answers { isBorne: false } and nothing else; with it, names,
+                                     // initials and today's state of that one cabinet's tracked staff.
+        "Pointage.Punch",            // an arrival or departure: the borne cookie (SHA-256 lookup) names the cabinet,
+                                     // the person's schéma (PBKDF2, 5 tries then a 15-min lock) proves who; per-address
+                                     // rate limit; the subscription is checked in the handler.
     };
 
     private static IReadOnlyCollection<string> AnonymousEndpoints()

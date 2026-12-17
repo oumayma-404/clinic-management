@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Box, ChevronLeft, ChevronRight, Contrast, Download, File as FileIcon, Loader2, Maximize2, TriangleAlert, X } from "lucide-react"
+import { Box, ChevronLeft, ChevronRight, Contrast, Download, ExternalLink, File as FileIcon, Loader2, Maximize2, TriangleAlert, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -15,8 +15,10 @@ import {
 import { PatientFilePdfPreview } from "@/components/patient-file-pdf-preview"
 import { FileThumbnail } from "@/components/patients/files/file-thumbnail"
 import { formatDate, formatFileSize } from "@/lib/format"
+import { cameraCaptureLine, cameraOriginalLine } from "./camera-badge"
 import { PREVIEW_EDGE } from "@/lib/files/preview"
 import { interactiveViewerFor, type ArchiveListing } from "@/lib/files/decoders"
+import { openOriginalOnThisPc, useOriginalOnThisPc } from "@/lib/photo-import/shell-camera"
 import { cn } from "@/lib/utils"
 import type { PatientFileDto } from "@/lib/api/types"
 
@@ -86,6 +88,8 @@ export function FilePreviewDialog({
   useEffect(() => {
     if (!file || viewerOpen) return
     const onKey = (event: KeyboardEvent) => {
+      // A focused video player owns ←/→ (seek ±5 s); turning the page under it would close the clip mid-scrub.
+      if (event.target instanceof HTMLVideoElement) return
       if (event.key === "ArrowLeft") { event.preventDefault(); prev() }
       if (event.key === "ArrowRight") { event.preventDefault(); next() }
     }
@@ -104,6 +108,8 @@ export function FilePreviewDialog({
    */
   const interactive = file ? interactiveViewerFor(file.fileName) : null
   const navigable = hasPrev || hasNext
+  // A camera photo whose full-size original this PC keeps (Windows app 1.8): the cloud holds a 2 560 px copy.
+  const originalHere = useOriginalOnThisPc(file)
 
   return (
     <Dialog
@@ -133,6 +139,11 @@ export function FilePreviewDialog({
                 )}
                 {formatFileSize(file.fileSize)} • {formatDate(file.uploadedAt)}
                 {file.description ? ` • ${file.description}` : ""}
+                {/* A camera photo: when it was TAKEN (the date above is when it was filed) and where the full-size
+                    original is kept (`features/camera-photo-import`). */}
+                {cameraCaptureLine(file) && ` • ${cameraCaptureLine(file)}`}
+                {file.cameraModel && file.capturedAt ? ` • ${file.cameraModel}` : ""}
+                {cameraOriginalLine(file) && ` • ${cameraOriginalLine(file)}`}
               </DialogDescription>
             </DialogHeader>
 
@@ -142,7 +153,10 @@ export function FilePreviewDialog({
                 // A document viewer wants the pixels; a photo wants a mount around it.
                 pdf ? "p-0 md:p-3" : "p-4 md:p-6",
               )}
-              onTouchStart={(e) => { swipeStartX.current = e.touches[0]?.clientX ?? null }}
+              onTouchStart={(e) => {
+                // A drag along a video's timeline is a seek, never « fichier suivant ».
+                swipeStartX.current = e.target instanceof HTMLVideoElement ? null : (e.touches[0]?.clientX ?? null)
+              }}
               onTouchEnd={(e) => {
                 const from = swipeStartX.current
                 swipeStartX.current = null
@@ -180,6 +194,19 @@ export function FilePreviewDialog({
                     setStandInWasShrunk(Math.max(naturalWidth, naturalHeight) >= PREVIEW_EDGE)
                   }}
                   className="m-auto max-h-full max-w-full rounded-lg object-contain shadow-lg"
+                />
+              ) : render === "video" && url && !renderFailed ? (
+                /* The original, played from its blob. A codec this browser lacks fires `onError`, which lands on
+                   the « téléchargez-le » panel below rather than a black box that never starts. */
+                <video
+                  key={url}
+                  src={url}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  aria-label={`Vidéo ${file.fileName}`}
+                  onError={() => setRenderFailed(true)}
+                  className="m-auto max-h-full max-w-full rounded-lg bg-black shadow-lg"
                 />
               ) : render === "pdf" && url && !renderFailed ? (
                 <PatientFilePdfPreview
@@ -259,6 +286,18 @@ export function FilePreviewDialog({
                           this is the primary action, and an unlabelled glyph is not how a dentist discovers the
                           one control that turns a flat stand-in into something they can actually read. */}
                       Visionneuse
+                    </Button>
+                  ) : originalHere ? (
+                    // ⚠️ REPLACES « Pleine résolution » for a camera photo: that control decodes the cloud's 2 560 px
+                    // copy, while the original — the camera's own pixels — is on this PC and opens in Windows' viewer.
+                    <Button
+                      variant="ghost"
+                      onClick={() => void openOriginalOnThisPc(file.id)}
+                      aria-label={`Ouvrir l’original de ${file.fileName} sur ce PC`}
+                      className="shrink-0 gap-2 coarse:h-11 coarse:min-w-11"
+                    >
+                      <ExternalLink className="h-4 w-4 shrink-0" />
+                      <span className="hidden sm:inline">Original</span>
                     </Button>
                   ) : (
                     showFullResolution &&

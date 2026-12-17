@@ -197,7 +197,7 @@ public class MoneyReadConsistencyTests
             ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(),
             It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(0m);
         _creditNotes.Setup(r => r.GetRefundedBetweenAsync(
-            ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(0m);
+            ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(0m);
         _expenses.Setup(r => r.GetTotalBetweenAsync(
             ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(0m);
 
@@ -530,7 +530,7 @@ public class MoneyReadConsistencyTests
             ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(),
             It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(800.250m);
         _creditNotes.Setup(r => r.GetRefundedBetweenAsync(
-            ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(150.750m);
+            ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(150.750m);
         _expenses.Setup(r => r.GetTotalBetweenAsync(
             ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(1300.000m);
 
@@ -565,7 +565,7 @@ public class MoneyReadConsistencyTests
         _invoices.Setup(r => r.GetCollectedBetweenAsync(
             ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(1000m);
         _creditNotes.Setup(r => r.GetRefundedBetweenAsync(
-            ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(250m);
+            ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(250m);
 
         var (money, _) = await DashboardMoneyAsync();
 
@@ -584,7 +584,7 @@ public class MoneyReadConsistencyTests
         Wire(Array.Empty<Invoice>(), Array.Empty<TreatmentPlan>());
 
         _creditNotes.Setup(r => r.GetRefundedBetweenAsync(
-            ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(180.500m);
+            ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(180.500m);
 
         var period = DashboardPeriod.Resolve(DashboardPeriodKey.Month, FixedNow);
         var (money, _) = await DashboardMoneyAsync();
@@ -665,7 +665,7 @@ public class MoneyReadConsistencyTests
             ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(),
             It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(800.250m);
         _creditNotes.Setup(r => r.GetRefundedBetweenAsync(
-            ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(150.750m);
+            ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(150.750m);
         _expenses.Setup(r => r.GetTotalBetweenAsync(
             ClinicId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(1300.000m);
 

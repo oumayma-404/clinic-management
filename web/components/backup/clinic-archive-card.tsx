@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Archive, ArrowDownToLine, ArrowUpFromLine, Loader2, ShieldAlert, TriangleAlert } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useDemo } from "@/lib/demo/demo-context"
+import { refuseInDemo } from "@/lib/demo/refuse-in-demo"
 import {
   Dialog,
   DialogContent,
@@ -55,6 +57,7 @@ const RESTORE_ACTION = "restore-clinic-archive"
  * their alignment.</p>
  */
 export function ClinicArchiveCard() {
+  const { isDemo } = useDemo()
   const [downloading, setDownloading] = useState(false)
   const [restoring, setRestoring] = useState(false)
   const [pending, setPending] = useState<File | null>(null)
@@ -75,13 +78,8 @@ export function ClinicArchiveCard() {
   const [pendingPoint, setPendingPoint] = useState<RecoveryPointDto | null>(null)
   const [restoringId, setRestoringId] = useState<string | null>(null)
 
-  // Which proof the step-up offers first.
-  //
-  // ⚠️ A failed read is NOT rendered as « this account has no second factor » — that is the collapse
-  // `check:responsive`'s `failed-read-as-empty` exists to stop. It is rendered as « we do not know », and not
-  // knowing means offering **both** proofs: the password every account has, and the code an enrolled one may
-  // prefer. Refusing the export over an unreadable probe would be the worse error by far, so this never gates
-  // anything — the server re-checks whichever proof arrives.
+  // Which proof the step-up offers first. Unknown offers the password — the one proof every account has; the
+  // dialog always lets an enrolled account switch between the two, and the server accepts either.
   const [totpKnown, setTotpKnown] = useState(false)
 
   useEffect(() => {
@@ -174,6 +172,7 @@ export function ClinicArchiveCard() {
     // The value is cleared BEFORE anything else runs: the element still holds the file otherwise, so re-picking
     // the same one after a failed restore fires no `change` event at all and the retry silently does nothing.
     event.target.value = ""
+    if (refuseInDemo(isDemo)) return
 
     if (picked) {
       setReport(null)
@@ -397,7 +396,7 @@ export function ClinicArchiveCard() {
             ? "Vous allez remettre en place les enregistrements manquants de ce cabinet."
             : "Vous allez télécharger l'intégralité du dossier médical de ce cabinet dans un fichier non chiffré."
         }
-        hasTotp={totpKnown ? hasTotp : true}
+        hasTotp={totpKnown && hasTotp}
         onConfirmed={(confirmationToken) => {
           const action = stepUpFor
           setStepUpFor(null)

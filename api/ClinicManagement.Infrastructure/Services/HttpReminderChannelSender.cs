@@ -34,24 +34,61 @@ public abstract class HttpReminderChannelSender
         _logger = logger;
     }
 
-    protected async Task<ReminderSendResult> PostJsonAsync(
+    protected Task<ReminderSendResult> PostJsonAsync(
         string url, object payload, string bearerToken, string channelLabel, CancellationToken cancellationToken)
+    {
+        var json = JsonSerializer.Serialize(payload);
+        return SendAsync(
+            () =>
+            {
+                var request = new HttpRequestMessage(HttpMethod.Post, url)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                };
+                request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {bearerToken}");
+                return request;
+            },
+            channelLabel,
+            clientName: null,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// A provider whose whole request is the URL (Tunisie SMS: the key travels in the query string).
+    ///
+    /// <para>⚠️ <paramref name="clientName"/> must name a client registered with <b>no logging handlers</b>: the
+    /// factory's default logging writes the full request URI at Information, which here is the account's key.</para>
+    /// </summary>
+    protected Task<ReminderSendResult> GetAsync(
+        string url, string channelLabel, string clientName, CancellationToken cancellationToken) =>
+        SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), channelLabel, clientName, cancellationToken);
+
+    private async Task<ReminderSendResult> SendAsync(
+        Func<HttpRequestMessage> buildRequest, string channelLabel, string? clientName, CancellationToken cancellationToken)
     {
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(SendTimeout);
 
-            var client = _httpClientFactory.CreateClient();
-            var json = JsonSerializer.Serialize(payload);
-            using var content = new StringContent(json, Encoding.UTF8, "application/json");
-            using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
-            request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {bearerToken}");
+            var client = clientName is null ? _httpClientFactory.CreateClient() : _httpClientFactory.CreateClient(clientName);
+            using var request = buildRequest();
 
             using var response = await client.SendAsync(request, timeoutCts.Token);
             if (response.IsSuccessStatusCode)
             {
-                return ReminderSendResult.Sent;
+                // A gateway may answer 200 and refuse inside the body (no credit, sender not approved), so a channel
+                // that knows its provider's codes reads them here. The default is Sent, unchanged for WhatsApp.
+                var successBody = await ReadBodyAsync(response, timeoutCts.Token);
+                var outcome = ClassifySuccess(successBody, channelLabel);
+                if (outcome.Outcome != ReminderSendOutcome.Sent)
+                {
+                    _logger.LogWarning(
+                        "{Channel} gateway answered {StatusCode} but refused the send. Response body: {Body}",
+                        channelLabel, (int)response.StatusCode, Truncate(successBody));
+                }
+
+                return outcome;
             }
 
             // ⚠️ Read the body ONCE and IN FULL, classify on that, and truncate only the copy the logger gets.
@@ -91,6 +128,13 @@ public abstract class HttpReminderChannelSender
     /// </param>
     protected virtual ReminderSendResult Classify(string body, int statusCode, string channelLabel) =>
         ReminderSendResult.Transient($"{channelLabel} gateway returned {statusCode}");
+
+    /// <summary>
+    /// How a <b>2xx</b> response is classified. A provider that reports its refusals inside a 200 overrides this; the
+    /// default trusts the status, which is what every channel did before. Same ⚠️ as <see cref="Classify"/>: nothing
+    /// from <paramref name="body"/> reaches the result.
+    /// </summary>
+    protected virtual ReminderSendResult ClassifySuccess(string body, string channelLabel) => ReminderSendResult.Sent;
 
     private static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {

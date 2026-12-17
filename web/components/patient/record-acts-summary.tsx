@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import { FlaskConical, Pill } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
+import { libreNoteLine, recordTitle } from "@/lib/dental-records/libre"
 import type { DentalRecordDto } from "@/lib/api/types"
 
 interface RecordActsSummaryProps {
@@ -188,6 +189,17 @@ export function RecordActsSummary({
   const acts = record.acts ?? []
   const justify = align === "end" ? "justify-end" : "justify-start"
 
+  // A saisie libre has no act: what it holds is its note.
+  if (record.kind === "Libre") {
+    const line = libreNoteLine(record)
+    return (
+      <div className={cn("flex flex-col gap-1", align === "end" && "items-end", className)}>
+        {!hideSingleName && <span className="text-sm">Saisie libre</span>}
+        {line && <span className="line-clamp-2 text-xs text-muted-foreground">{line}</span>}
+      </div>
+    )
+  }
+
   const teeth = (numbers: number[]) =>
     numbers.length > 0 ? (
       <span className={cn("inline-flex flex-wrap gap-1", justify)}>
@@ -203,7 +215,7 @@ export function RecordActsSummary({
 
   // No per-act detail on the wire (an older row, or a partial read): say what is known rather than nothing.
   if (acts.length <= 1) {
-    const name = acts.length === 1 ? acts[0].procedureName : record.procedureType
+    const name = acts.length === 1 ? acts[0].procedureName : recordTitle(record)
     const numbers = acts.length === 1 ? (acts[0].toothNumbers ?? []) : record.toothNumbers
     return (
       <div className={cn("flex flex-col gap-1", align === "end" && "items-end", className)}>

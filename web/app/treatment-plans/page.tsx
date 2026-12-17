@@ -20,10 +20,11 @@ import { TreatmentPlansTable } from "@/components/treatment-plans/treatment-plan
 import { TreatmentsInProgressList } from "@/components/treatments/treatments-in-progress-list"
 import { PLAN_STATUS_LABELS } from "@/components/treatment-plans/treatment-plan-labels"
 import { useSession } from "@/lib/auth/session"
-import { isAdminOrDoctor } from "@/lib/nav"
+import { isClinicMember } from "@/lib/auth/can"
 import { formatDateFr, toLocalIso } from "@/lib/format"
 import { Search, X } from "lucide-react"
 import { replaceUrl } from "@/lib/history"
+import { listSearchPlaceholder } from "@/lib/patient-search"
 
 const ALL_STATUSES = "all"
 
@@ -126,10 +127,9 @@ export default function TreatmentPlansPage() {
     return () => clearTimeout(t)
   }, [searchInput])
 
-  // L5 — « Exporter » is `AdminOrDoctor` server-side; hidden rather than shown-and-refused, the reasoning
-  // `access-denied-card` records. Presentation only, the endpoint is authoritative.
+  // « Exporter » is open to every clinic role (owner's call, 2026-11-28); the endpoint stays authoritative.
   const { user } = useSession()
-  const canExport = isAdminOrDoctor(user?.role)
+  const canExport = isClinicMember(user?.role)
 
   /*
    * Dashboard drill-throughs: ?status= (« Devis en attente de réponse », « Brouillons ») and
@@ -295,7 +295,7 @@ export default function TreatmentPlansPage() {
               id="treatments-search"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Rechercher un patient (ou un n° de devis)…"
+              placeholder={listSearchPlaceholder("N° de devis")}
               className="ps-8"
             />
           </div>

@@ -15,6 +15,13 @@ public class GetInvoiceRevenueQuery : IRequest<Result<InvoiceRevenueDto>>
 {
     public DateTime? From { get; set; }
     public DateTime? To { get; set; }
+
+    /// <summary>
+    /// The « Praticien » filter of /factures, with the invoice list's own semantics: notes attributed to this
+    /// practitioner only (an unattributed note is left out), and — as on the dashboard — the devis échéances, which
+    /// this read cannot narrow, are left out of « Total encaissé » (<see cref="InvoiceRevenueDto.CollectedOnTreatmentPlans"/> = 0).
+    /// </summary>
+    public Guid? DoctorId { get; set; }
 }
 
 public class GetInvoiceRevenueQueryHandler : IRequestHandler<GetInvoiceRevenueQuery, Result<InvoiceRevenueDto>>
@@ -53,7 +60,7 @@ public class GetInvoiceRevenueQueryHandler : IRequestHandler<GetInvoiceRevenueQu
             // Unpaged: these are period totals, so every invoice in the window has to be summed. A page would
             // report the revenue of 25 invoices as the revenue of the month.
             var invoices = (await _invoiceRepository.GetFilteredAsync(
-                clinicId, request.From, request.To, cancellationToken: cancellationToken)).Items;
+                clinicId, request.From, request.To, doctorId: request.DoctorId, cancellationToken: cancellationToken)).Items;
 
             // Only issued (numbered) invoices count; drafts carry no number and cancelled ones are excluded
             // from invoiced/outstanding.
@@ -91,12 +98,14 @@ public class GetInvoiceRevenueQueryHandler : IRequestHandler<GetInvoiceRevenueQu
             if (request.From.HasValue && request.To.HasValue)
             {
                 var collected = await _invoiceRepository.GetCollectedBetweenAsync(
-                    clinicId, request.From.Value, request.To.Value, cancellationToken: cancellationToken);
-                planCollected = await _planRepository.GetInstallmentCollectedBetweenAsync(
-                    clinicId, request.From.Value, request.To.Value, billedPlanIds, cancellationToken);
+                    clinicId, request.From.Value, request.To.Value, request.DoctorId, cancellationToken);
+                planCollected = request.DoctorId.HasValue
+                    ? 0m
+                    : await _planRepository.GetInstallmentCollectedBetweenAsync(
+                        clinicId, request.From.Value, request.To.Value, billedPlanIds, cancellationToken);
                 // Net out avoirs refunded in the same window so "encaissé" matches the caisse (finding #8).
                 var refunds = await _creditNoteRepository.GetRefundedBetweenAsync(
-                    clinicId, request.From.Value, request.To.Value, cancellationToken);
+                    clinicId, request.From.Value, request.To.Value, request.DoctorId, cancellationToken);
                 totalCollected = collected + planCollected - refunds;
             }
             else
@@ -111,8 +120,10 @@ public class GetInvoiceRevenueQueryHandler : IRequestHandler<GetInvoiceRevenueQu
                 // honestly expressed as the whole time axis, so the windowed call is asked for exactly that.
                 var creditedByInvoice = await _creditNoteRepository.GetTotalsForInvoicesAsync(
                     billable.Select(i => i.Id).ToList(), cancellationToken);
-                planCollected = await _planRepository.GetInstallmentCollectedBetweenAsync(
-                    clinicId, DateTime.MinValue, DateTime.MaxValue, billedPlanIds, cancellationToken);
+                planCollected = request.DoctorId.HasValue
+                    ? 0m
+                    : await _planRepository.GetInstallmentCollectedBetweenAsync(
+                        clinicId, DateTime.MinValue, DateTime.MaxValue, billedPlanIds, cancellationToken);
                 totalCollected = billable.Sum(i => i.AmountCollected) + planCollected - creditedByInvoice.Values.Sum();
             }
 

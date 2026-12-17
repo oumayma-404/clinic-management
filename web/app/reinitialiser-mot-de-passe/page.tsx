@@ -10,9 +10,11 @@ import { PasswordInput } from "@/components/ui/password-input"
 import { Label } from "@/components/ui/label"
 import { FormErrorBanner } from "@/components/ui/form-error-banner"
 import { authApi } from "@/lib/api/auth"
+import { deviceName } from "@/lib/auth/device-name"
 import { usePasswordMinLength } from "@/lib/hooks/use-password-policy"
 import { getErrorMessage, isNetworkError } from "@/lib/errors"
 import { replaceUrl } from "@/lib/history"
+import { appSurface } from "@/lib/shell"
 
 /** The single French refusal the server sends for expired / spent / unknown / account-no-longer-resettable. */
 const FALLBACK_REFUSAL =
@@ -43,15 +45,14 @@ function takeTokenFromFragment(): string | null {
  * verifying *is* the whole action; here the token is only spent once the person has typed a password, so the effect
  * captures it and waits. A link opened by a mail client's link-preview fetch must not burn itself.
  *
- * ⚠️ **No session is issued on success** (the server sends no token and sets no cookie), so this ends at a link to
- * the login screen rather than a redirect into the app. That is the design and not an omission: holding the e-mail
- * is not holding the second factor, and the six-digit code is still required at the sign-in that follows.
+ * Spending the link opens the session in this browser (`sign-in-without-authenticator`), so success goes straight
+ * into the app. An account holding a second factor gets no session (holding the e-mail is not holding the code),
+ * and this ends at a link to the login screen, where the code is asked.
  */
 export default function ResetPasswordPage() {
   const minLength = usePasswordMinLength()
 
   const [password, setPassword] = useState("")
-  const [confirmation, setConfirmation] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [done, setDone] = useState(false)
@@ -70,11 +71,6 @@ export default function ResetPasswordPage() {
     e.preventDefault()
     setError(null)
 
-    if (password !== confirmation) {
-      setError("Les deux mots de passe ne correspondent pas.")
-      return
-    }
-
     // ⚠️ The floor comes from the server (`usePasswordMinLength`), never a literal — four screens each carried
     // their own number once, and raising the constant left them refusing at one figure while the API refused at
     // another and quoted the stale one in French. `null` means « not known yet », in which case we do not
@@ -86,7 +82,15 @@ export default function ResetPasswordPage() {
 
     setIsSubmitting(true)
     try {
-      await authApi.completePasswordReset(token.current ?? "", password)
+      const { signedIn } = await authApi.completePasswordReset(token.current ?? "", password, {
+        deviceLabel: deviceName(),
+        clientSurface: appSurface(),
+      })
+      if (signedIn) {
+        // A full navigation so the new cookie reaches the middleware and the providers.
+        window.location.href = "/"
+        return
+      }
       setDone(true)
     } catch (err) {
       setError(
@@ -118,15 +122,11 @@ export default function ResetPasswordPage() {
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
-                {/* Said here because it is the next thing that will happen and the person is already mid-recovery:
-                    arriving at a code prompt unwarned, having just proved their e-mail, reads as the reset not
-                    having worked. */}
                 <p className="text-sm text-muted-foreground">
-                  Votre code de vérification à six chiffres reste demandé à la connexion : il n&apos;a pas été
-                  modifié. Vos autres appareils ont été déconnectés.
+                  Votre code de vérification reste demandé à la connexion. Vos autres appareils ont été déconnectés.
                 </p>
                 <Button asChild className="min-h-11 w-full">
-                  <Link href="/login">Se connecter</Link>
+                  <Link href="/login?passwordChanged=1">Se connecter</Link>
                 </Button>
               </CardContent>
             </>
@@ -180,18 +180,6 @@ export default function ResetPasswordPage() {
                         Au moins {minLength} caractères.
                       </p>
                     )}
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="confirm-password">Confirmer le mot de passe</Label>
-                    <PasswordInput
-                      id="confirm-password"
-                      autoComplete="new-password"
-                      value={confirmation}
-                      disabled={isSubmitting}
-                      onChange={(e) => setConfirmation(e.target.value)}
-                      required
-                    />
                   </div>
 
                   <Button

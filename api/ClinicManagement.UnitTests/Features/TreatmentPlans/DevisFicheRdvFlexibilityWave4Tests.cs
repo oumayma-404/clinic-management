@@ -55,12 +55,13 @@ public class DevisFicheRdvFlexibilityWave4Tests
         repo.Setup(r => r.GetByIdAsync(appointment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(appointment);
         return new UpdateAppointmentCommandHandler(
             repo.Object, new Mock<IProcedureTypeRepository>().Object, new Mock<IDoctorRepository>().Object,
+            new Mock<IDoctorLeaveRepository>().Object,
             new Mock<IClinicRepository>().Object,
             new Mock<ITreatmentPlanRepository>().Object, Clinic().Object,
             new Mock<IClinicContext>().Object, (unitOfWork ?? new Mock<IUnitOfWork>()).Object,
             new Mock<IAppointmentGoogleSyncDispatcher>().Object,
             new Mock<INotificationGenerator>().Object, new Mock<IReminderScheduler>().Object,
-            NullLogger<UpdateAppointmentCommandHandler>.Instance);
+            NoLabOrders.Repository(), NullLogger<UpdateAppointmentCommandHandler>.Instance);
     }
 
     [Fact]
@@ -425,7 +426,11 @@ public class DevisFicheRdvFlexibilityWave4Tests
             new Mock<IUnitOfWork>().Object);
         DoctorDto Entry(Doctor d) => new() { Id = d.Id, FirstName = d.FirstName, LastName = d.LastName, Specialty = d.Specialty };
 
-        await handler.Handle(new UpdateDoctorsCommand { Doctors = new List<DoctorDto> { Entry(kept) } }, CancellationToken.None);
+        await handler.Handle(new UpdateDoctorsCommand
+        {
+            Doctors = new List<DoctorDto> { Entry(kept) },
+            RetiredDoctorIds = new List<Guid> { leaving.Id },
+        }, CancellationToken.None);
         Assert.False(leaving.IsActive);
         doctors.Verify(r => r.Remove(It.IsAny<Doctor>()), Times.Never);
 

@@ -17,7 +17,7 @@ namespace ClinicManagement.API.Controllers;
 /// <summary>« Paramètres → PC de secours »: the clinic admin's side (<c>clinic-pc-copy</c>). Absent where no change log is published.</summary>
 [ApiController]
 [Route("api/relay")]
-[Authorize(Policy = AuthorizationPolicies.AdminOnly)]
+[Authorize(Policy = AuthorizationPolicies.AdminOrManager)]
 [AllowedWhileCloudFenced("Managing the PC de secours itself — retiring it is how an administrator frees a cabinet whose PC fell silent.")]
 public class RelayController : ApiControllerBase
 {
@@ -220,7 +220,6 @@ public class RelayController : ApiControllerBase
         RelayRefusals.VersionMismatchCode => StatusCodes.Status409Conflict,
         RelayRefusals.NotRetiredCode => StatusCodes.Status409Conflict,
         // The password and the code were right; something else is owed first (AC-1.5).
-        RelayRefusals.AuthenticatorRequiredCode => StatusCodes.Status403Forbidden,
         RelayRefusals.PasswordChangeRequiredCode => StatusCodes.Status403Forbidden,
         "relay_blob_not_found" => StatusCodes.Status404NotFound,
         _ => StatusCodes.Status400BadRequest,

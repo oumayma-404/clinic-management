@@ -159,6 +159,7 @@ public static class MessagingReportCommand
             output.AppendLine(
                 $"   {line.ClinicId}  {Truncate(line.ClinicName, 28),-28}  "
                 + $"forfait {MessagingVerbs.Allowance(line.Allowance),13}  "
+                + $"report {MessagingVerbs.Count(line.CarriedIn),8}  "
                 + $"envoyés {MessagingVerbs.Count(line.Consumed),8}  "
                 + $"reste {MessagingVerbs.Count(line.Remaining),8}  {line.SenderStateLabel}");
 
@@ -190,6 +191,7 @@ public static class MessagingReportCommand
         output.AppendLine($"  Clinic id       : {cabinet.ClinicId}");
         output.AppendLine($"  Standing forfait: {MessagingVerbs.Allowance(cabinet.StandingAllowance)} / month");
         output.AppendLine($"  This month      : {MessagingVerbs.Allowance(cabinet.Allowance)} allowed, "
+            + $"{MessagingVerbs.Count(cabinet.CarriedIn)} carried over, "
             + $"{MessagingVerbs.Count(cabinet.Consumed)} sent, {MessagingVerbs.Count(cabinet.Remaining)} left");
         output.AppendLine($"  Sender          : {cabinet.SenderStateLabel}");
         output.AppendLine($"  Verdict         : {cabinet.Bucket}");

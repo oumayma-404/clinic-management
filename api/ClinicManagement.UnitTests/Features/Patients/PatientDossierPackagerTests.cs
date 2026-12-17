@@ -221,4 +221,35 @@ public class PatientDossierPackagerTests
         contentType: "image/jpeg",
         fileSize: size,
         fileType: FileType.Scan);
+
+    // Cabinet de groupe A7 — the booking fills `DoctorId` and never `DoctorName`, so the RDV export read a blank
+    // « Praticien » for every visit; the fiches had no such column at all.
+    [Fact]
+    public void Both_exports_name_the_practitioner_from_the_record()
+    {
+        var patient = APatient();
+        var drB = Guid.NewGuid();
+        var visit = new Appointment(
+            Guid.NewGuid(), ClinicId, patient.Id, drB, new DateTime(2026, 8, 3, 9, 0, 0, DateTimeKind.Utc),
+            TimeSpan.FromMinutes(30));
+        var legacy = new Appointment(
+            Guid.NewGuid(), ClinicId, patient.Id, null, new DateTime(2026, 8, 4, 9, 0, 0, DateTimeKind.Utc),
+            TimeSpan.FromMinutes(30), doctorName: "Dr Ancien");
+        var fiche = new DentalRecord(
+            Guid.NewGuid(), patient.Id, ClinicId, new DateTime(2026, 8, 3, 9, 0, 0, DateTimeKind.Utc), 0m, true);
+        fiche.SetDoctor(drB);
+
+        var dossier = PatientDossierPackager.Build(
+            patient, "Cabinet", new[] { visit, legacy }, new[] { fiche }, Array.Empty<ToothState>(),
+            Array.Empty<MedicalDocument>(), Array.Empty<PatientFile>(), Array.Empty<(Guid, string, byte[])>(),
+            new HashSet<Guid>(), Today, new Dictionary<Guid, string> { [drB] = "Brahim Saïdi" });
+
+        var entries = Entries(dossier);
+        Assert.Contains("Brahim Saïdi", entries["rendez-vous.csv"]);
+        // The snapshot still speaks for a row that names no record.
+        Assert.Contains("Dr Ancien", entries["rendez-vous.csv"]);
+        var fiches = entries["fiches-de-soins.csv"];
+        Assert.StartsWith("Date;Praticien;Acte", fiches.TrimStart('\uFEFF'));
+        Assert.Contains("Brahim Saïdi", fiches);
+    }
 }

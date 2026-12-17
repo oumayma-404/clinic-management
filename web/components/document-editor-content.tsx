@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef, useEffect, useCallback, useMemo } from "react"
+import { useState, useRef, useEffect, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -16,7 +16,6 @@ import {
   ArrowLeft,
   FileText,
   Download,
-  Loader2,
   Plus,
   X,
   Pill,
@@ -47,6 +46,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useRouter, useParams, useSearchParams } from "next/navigation"
 import { patientsApi } from "@/lib/api/patients"
+import { PatientPicker } from "@/components/patients/patient-picker"
 import { appointmentsApi } from "@/lib/api/appointments"
 import { medicalDocumentsApi } from "@/lib/api/medical-documents"
 import { useFetchUserStatus } from "@/lib/hooks/use-user-status"
@@ -57,8 +57,10 @@ import type { BillableActLine } from "@/lib/api/dental-records"
 import { useMedications, useProcedureTypes } from "@/lib/hooks/use-catalogues"
 import type { PatientDto, MedicationDto } from "@/lib/api/types"
 import { ApiError } from "@/lib/api/client"
-import { getErrorMessage } from "@/lib/errors"
+import { getErrorMessage, showErrorToast } from "@/lib/errors"
 import { useDoctors } from "@/lib/hooks/use-doctors"
+import { PractitionerSelect, PRACTITIONER_CHOICE_REQUIRED, isGroupPractice } from "@/components/practitioner-select"
+import type { DoctorDto } from "@/lib/api/clinics"
 import { specialtyLabel } from "@/lib/specialties"
 import { format, parseISO } from "date-fns"
 import { fr } from "date-fns/locale"
@@ -414,6 +416,23 @@ function MedicationItem({
   )
 }
 
+/** A printed name that only ever meant « nobody » — the editor's own placeholder. */
+function isPlaceholderName(name: string | null | undefined): boolean {
+  const trimmed = (name ?? "").trim()
+  return trimmed === "" || trimmed === "Dr. [Nom]"
+}
+
+/**
+ * A document written before it recorded its dentist, matched by its printed name — exact and case-insensitive, the
+ * fiche's « Dr. » prefix ignored. Two dentists sharing the name match nobody: a guess is not a match.
+ */
+function doctorByPrintedName(roster: DoctorDto[], printed: string): DoctorDto | undefined {
+  if (isPlaceholderName(printed)) return undefined
+  const key = (name: string) => name.trim().replace(/^dr\.?\s+/i, "").toLocaleLowerCase("fr")
+  const matches = roster.filter((d) => d.id && key(d.name) === key(printed))
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 export function DocumentEditorContent() {
   const router = useRouter()
   const params = useParams()
@@ -429,13 +448,11 @@ export function DocumentEditorContent() {
 
   const [selectedPatient, setSelectedPatient] = useState<string>("")
 
-  const [patientSearchOpen, setPatientSearchOpen] = useState(false)
-  const [patients, setPatients] = useState<PatientDto[]>([])
-  const [filteredPatients, setFilteredPatients] = useState<PatientDto[]>([])
-  const [patientSearchQuery, setPatientSearchQuery] = useState("")
-  const [loadingPatients, setLoadingPatients] = useState(false)
-  /** The patient list read failed — never rendered as « Aucun patient disponible ». */
-  const [patientsFailed, setPatientsFailed] = useState(false)
+  /** The chosen patient's record — the picker hands it over, or it is read by id (a deep link, a stored document). */
+  const [patientRecord, setPatientRecord] = useState<PatientDto | null>(null)
+  /** That read failed — the document then has no patient to print, and says so. */
+  const [patientReadFailed, setPatientReadFailed] = useState(false)
+  const [patientReadRetry, setPatientReadRetry] = useState(0)
   const [saving, setSaving] = useState(false)
   // ⚠️ Seeded null, NEVER from the URL. Seeding it made the edit-load effect's `urlDocumentId !== documentId`
   // guard false on the very first render, so reopening a stored document never issued its GET and « Mettre à
@@ -581,18 +598,6 @@ export function DocumentEditorContent() {
     loadClinicInfo()
   }, [])
 
-  // FR-2.5: the CNOMDT ordre from the current doctor's profile, for the A4 preview's letterhead — never
-  // retyped. Only fills when empty, so a legacy document's stored ordre is kept. Re-runs on `documentId` too:
-  // loading a document sets it to "" (possibly after the doctor already resolved), so depending on the id
-  // re-applies the profile fallback instead of leaving the preview's letterhead a line short of the PDF's.
-  // ⚠️ The certificat does not print it at all — see `DocumentIdentity.CarriesOrdreNumber`.
-  useEffect(() => {
-    const ordre = currentUserDoctor?.ordreNumberCnomdt
-    if (ordre) {
-      setFormFields((prev) => (prev.doctorOrderNumber ? prev : { ...prev, doctorOrderNumber: ordre }))
-    }
-  }, [currentUserDoctor, documentId])
-
   /*
    * ── K3: the treating practitioner is chosen, never guessed ──────────────────────────────────────────────────
    *
@@ -607,30 +612,74 @@ export function DocumentEditorContent() {
    * (`features/cnam-ui-withdrawal/notes.md`), so what is left here is the defaulting effect alone.
    */
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>("")
+  /** The named refusal under « Émis par » (cabinet de groupe A1) — never a silently disabled button. */
+  const [doctorError, setDoctorError] = useState<string | null>(null)
+  const doctorFieldRef = useRef<HTMLButtonElement>(null)
+  /** The loaded document's own issuer — what it reopens on, before any default. */
+  const [loadedIssuer, setLoadedIssuer] = useState<{
+    issuingDoctorId: string | null
+    doctorName: string
+    doctorSpecialty: string
+  } | null>(null)
+  /** The RDV's dentist when the editor was opened from a visit (`?appointmentId=`), and whether that read settled. */
+  const [appointmentDoctorId, setAppointmentDoctorId] = useState<string | null>(null)
+  const [appointmentDoctorSettled, setAppointmentDoctorSettled] = useState(!(urlAppointmentId && !urlDocumentId))
+  const groupPractice = isGroupPractice(doctors)
 
   /*
-   * Default the selection: the logged-in user's own doctor record when there is one, otherwise — and only when the
-   * clinic has **exactly one** practitioner — that one. The single-dentist case is not a guess (there is nothing to
-   * guess between), and the spec is explicit that such a cabinet must not be handed a pointless empty picker; the
-   * control stays visible and pre-filled. With two or more practitioners and no linked doctor, this deliberately
-   * leaves the field empty.
-   *
-   * Fills only while empty, so it never overrides a choice the user has made, and re-runs on `documentId` for the
-   * same reason the ordre effect does: loading a document can land after the roster has already resolved.
+   * Default the selection, in this order (cabinet de groupe A1): the document's own issuer › a legacy document's
+   * printed name matched exactly › the RDV's dentist › the signed-in dentist › the only active one › nobody.
+   * It waits for the document and the RDV to load — filling from the signed-in dentist first is how reopening a
+   * colleague's ordonnance used to re-issue it in the reader's name. Fills only while empty, so it never overrides
+   * a choice the user made.
    */
   useEffect(() => {
     if (selectedDoctorId) return
-    if (currentUserDoctor?.id) {
+    if (loadingDocument || !appointmentDoctorSettled) return
+    if (loadedIssuer) {
+      const own = loadedIssuer.issuingDoctorId
+        ? allDoctors.find((d) => d.id === loadedIssuer.issuingDoctorId)
+        : undefined
+      const named = own ?? doctorByPrintedName(allDoctors, loadedIssuer.doctorName)
+      if (named?.id) {
+        setSelectedDoctorId(named.id)
+        return
+      }
+      // A legacy document naming nobody on the roster keeps its printed name — except at one dentist, where the
+      // editor has always printed that dentist.
+      if (doctors.length === 1 && doctors[0].id) setSelectedDoctorId(doctors[0].id)
+      return
+    }
+    const rdvDoctor = appointmentDoctorId ? doctors.find((d) => d.id === appointmentDoctorId) : undefined
+    if (rdvDoctor?.id) {
+      setSelectedDoctorId(rdvDoctor.id)
+      return
+    }
+    if (currentUserDoctor?.id && currentUserDoctor.isActive !== false) {
       setSelectedDoctorId(currentUserDoctor.id)
       return
     }
     if (doctors.length === 1 && doctors[0].id) {
       setSelectedDoctorId(doctors[0].id)
     }
-  }, [currentUserDoctor, doctors, selectedDoctorId, documentId])
+  }, [
+    allDoctors, appointmentDoctorId, appointmentDoctorSettled, currentUserDoctor, doctors, loadedIssuer,
+    loadingDocument, selectedDoctorId,
+  ])
 
   // A reopened document keeps its prescriber even once retired (I3) — the roster is only for the default.
   const chosenDoctor = allDoctors.find((d) => d.id === selectedDoctorId) ?? null
+  /** A legacy document's printed identity, kept when nobody on the roster matches it. */
+  const legacyIssuer = !chosenDoctor && loadedIssuer && !isPlaceholderName(loadedIssuer.doctorName) ? loadedIssuer : null
+  /** 2+ dentists and nobody named: save, print and download are refused by name. */
+  const issuerMissing = groupPractice && !chosenDoctor && !legacyIssuer
+  const refuseWithoutIssuer = (): boolean => {
+    if (!issuerMissing) return false
+    setDoctorError(PRACTITIONER_CHOICE_REQUIRED)
+    toast.error(PRACTITIONER_CHOICE_REQUIRED)
+    doctorFieldRef.current?.focus()
+    return true
+  }
 
   /*
    * ⚠️ The `doctors[0]` fall-back is **gone**, for every document type — the narrow scoping K3 left in place no
@@ -648,12 +697,24 @@ export function DocumentEditorContent() {
    * Note what did *not* change: the defaulting effect above still pre-fills the caller's own record, and still
    * pre-fills the single-practitioner cabinet — there is nothing to guess between there. This only stops the
    * ≥2-practitioner case from silently picking one, which is exactly the case reception works in.
+   *
+   * ⚠️ And no fall-back to `currentUserDoctor` either (A1): the defaulting effect already offers it for a NEW
+   * document, and falling back here re-issued every reopened document in the reader's name.
    */
-  const selectedDoctor = chosenDoctor ?? currentUserDoctor ?? null
+  const selectedDoctor = chosenDoctor
 
+  // FR-2.5: the issuer's CNOMDT ordre on the A4 preview's letterhead — never retyped, and the chosen dentist's,
+  // since the server prints that one. A dentist with none leaves a legacy document's stored ordre in place.
+  // ⚠️ The certificat does not print it at all — see `DocumentIdentity.CarriesOrdreNumber`.
+  useEffect(() => {
+    const ordre = selectedDoctor?.ordreNumberCnomdt
+    if (ordre) {
+      setFormFields((prev) => (prev.doctorOrderNumber === ordre ? prev : { ...prev, doctorOrderNumber: ordre }))
+    }
+  }, [selectedDoctor?.id, selectedDoctor?.ordreNumberCnomdt, documentId])
 
   const formData = {
-    doctorName: selectedDoctor?.name || "Dr. [Nom]",
+    doctorName: selectedDoctor?.name || legacyIssuer?.doctorName || "Dr. [Nom]",
     /**
      * AC-P2.42 — mapped **here**, at the single point every printed surface derives from: the letterhead, the
      * certificat body sentence, the DOCX letterhead + signature block, and the on-screen preview's letterhead +
@@ -667,7 +728,8 @@ export function DocumentEditorContent() {
      * English catalog key (AC-P2.43). `specialtyLabel` passes unknown values through, so re-saving an older
      * French snapshot is idempotent.
      */
-    doctorSpecialty: specialtyLabel(selectedDoctor?.specialty) || "[Spécialité]",
+    doctorSpecialty:
+      (selectedDoctor ? specialtyLabel(selectedDoctor.specialty) : legacyIssuer?.doctorSpecialty) || "[Spécialité]",
     clinicName: clinicInfo?.name || "[Nom du cabinet]",
     clinicAddress: clinicInfo?.address || "[Adresse]",
     clinicCity: clinicInfo?.city || "",
@@ -706,7 +768,7 @@ export function DocumentEditorContent() {
    */
   useEffect(() => {
     if (documentType !== "liaison") return
-    const patient = patients.find((p) => p.id === selectedPatient)
+    const patient = patientRecord?.id === selectedPatient ? patientRecord : null
     if (!patient) return
     const seeded = [
       patient.allergies?.trim() ? `Allergies : ${patient.allergies.trim()}` : null,
@@ -716,33 +778,25 @@ export function DocumentEditorContent() {
       .join("\n")
     if (!seeded) return
     setFormFields((prev) => (prev.traitementEnCours ? prev : { ...prev, traitementEnCours: seeded }))
-  }, [documentType, patients, selectedPatient, documentId])
+  }, [documentType, patientRecord, selectedPatient, documentId])
 
-  /*
-   * Load patients from the API.
-   *
-   * ⚠️ The failure is recorded rather than emptied into « Aucun patient disponible » — the same class of defect the
-   * `failed-read-as-empty` check now bans in its single-expression form. On this screen the consequence is that
-   * every document type becomes unusable (the patient is required) while the picker states the clinic has no
-   * patients, and the only report was a `console.error` nobody sees.
-   */
-  const loadPatients = useCallback(async () => {
-    try {
-      setLoadingPatients(true)
-      const data = await patientsApi.list()
-      setPatients(data)
-      setFilteredPatients(data)
-      setPatientsFailed(false)
-    } catch {
-      setPatientsFailed(true)
-    } finally {
-      setLoadingPatients(false)
-    }
-  }, [])
-
+  // Read the chosen patient when the picker did not hand the record over.
   useEffect(() => {
-    void loadPatients()
-  }, [loadPatients])
+    if (!selectedPatient || patientRecord?.id === selectedPatient) return
+    let cancelled = false
+    setPatientReadFailed(false)
+    patientsApi
+      .get(selectedPatient)
+      .then((patient) => {
+        if (!cancelled) setPatientRecord(patient)
+      })
+      .catch(() => {
+        if (!cancelled) setPatientReadFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedPatient, patientRecord, patientReadRetry])
 
   // Post-visit review deep-link: resolve the appointment's patient and pre-select it. Skipped when editing
   // an existing document (that flow sets the patient from the loaded document).
@@ -755,8 +809,12 @@ export function DocumentEditorContent() {
         if (!cancelled && appointment.patientId) {
           setSelectedPatient(appointment.patientId)
         }
+        // The visit's dentist is who the document defaults to (cabinet de groupe A1).
+        if (!cancelled) setAppointmentDoctorId(appointment.doctorId ?? null)
       } catch {
         // Non-blocking — the user can still pick the patient manually.
+      } finally {
+        if (!cancelled) setAppointmentDoctorSettled(true)
       }
     }
     preselectFromAppointment()
@@ -772,22 +830,6 @@ export function DocumentEditorContent() {
     setSelectedPatient(urlPatientId)
   }, [urlPatientId, urlDocumentId, urlAppointmentId])
 
-  // Filter patients based on search query
-  useEffect(() => {
-    if (!patientSearchQuery.trim()) {
-      setFilteredPatients(patients)
-      return
-    }
-
-    const query = patientSearchQuery.toLowerCase()
-    const filtered = patients.filter((patient) => {
-      const patientName = getPatientName(patient).toLowerCase()
-      const patientAge = calculateAge(patient.dateOfBirth)?.toLowerCase() || ""
-      return patientName.includes(query) || patientAge.includes(query) || patient.id.toLowerCase().includes(query)
-    })
-    setFilteredPatients(filtered)
-  }, [patientSearchQuery, patients])
-
   // Load document for editing if ID is present in URL
   useEffect(() => {
     if (urlDocumentId && urlDocumentId !== documentId && !renewedRef.current) {
@@ -801,6 +843,13 @@ export function DocumentEditorContent() {
           // reached from three places and the only copy that can be trusted is the one the GET just returned.
           setDocumentVersion(doc.version)
           setSelectedPatient(doc.patientId)
+          // Reopen on THIS document's dentist, never on whoever is reading it (cabinet de groupe A1).
+          setLoadedIssuer({
+            issuingDoctorId: doc.issuingDoctorId ?? null,
+            doctorName: doc.doctorName,
+            doctorSpecialty: doc.doctorSpecialty,
+          })
+          setSelectedDoctorId("")
 
           // Parse and set form fields from contentJson
           const content = JSON.parse(doc.contentJson)
@@ -1143,6 +1192,10 @@ export function DocumentEditorContent() {
       return;
     }
 
+    if (refuseWithoutIssuer()) {
+      return;
+    }
+
     if (saving) {
       return; // Prevent action while saving
     }
@@ -1372,6 +1425,10 @@ export function DocumentEditorContent() {
       return;
     }
 
+    if (refuseWithoutIssuer()) {
+      return;
+    }
+
     const loadingToast = toast.loading("Génération du PDF…", {
       description: "Un instant, le document se prépare.",
     });
@@ -1439,11 +1496,7 @@ export function DocumentEditorContent() {
     } catch (error) {
       console.error('Error saving PDF to files:', error);
       toast.dismiss(loadingToast);
-      const errorMessage = error instanceof ApiError ? error.message : "Une erreur est survenue";
-      toast.error("L'enregistrement du PDF a échoué", {
-        description: errorMessage,
-        duration: 4000,
-      });
+      showErrorToast(error, { title: "L'enregistrement du PDF a échoué", fallback: "Une erreur est survenue" });
     }
   };
 
@@ -1475,6 +1528,10 @@ export function DocumentEditorContent() {
         description: "Sélectionnez un patient avant d'imprimer le document.",
         duration: 3000,
       });
+      return;
+    }
+
+    if (refuseWithoutIssuer()) {
       return;
     }
 
@@ -1573,6 +1630,8 @@ export function DocumentEditorContent() {
       return
     }
 
+    if (refuseWithoutIssuer()) return
+
     // No « destinataire requis » refusal any more: a lettre de liaison has no recipient field to fill, so the
     // only thing that guard could do is refuse every letter this editor can now write.
 
@@ -1634,10 +1693,8 @@ export function DocumentEditorContent() {
           recipientDoctorName: recipientDoctorName || undefined,
           recipientDoctorSpecialty: recipientDoctorSpecialty || undefined,
           contentJson,
-          // Re-assert the practitioner on every save: the editor rebuilds contentJson from its own fields, so the
-          // reserved cachet/ordre keys are not in the payload and the server re-resolves them. Omitted, it would
-          // fall back to the stored snapshot — right for the background PDF job, wrong here, where the user may
-          // have just changed who the document is issued by.
+          // The chosen dentist re-issues the document (name, spécialité, cachet from that record). Omitted — a
+          // legacy document nobody on the roster matches — the server keeps the identity it was issued with.
           issuingDoctorId: selectedDoctor?.id || undefined,
           version: documentVersion,
         })
@@ -1697,11 +1754,7 @@ export function DocumentEditorContent() {
 
     } catch (error) {
       console.error("Failed to save document:", error)
-      const errorMessage = error instanceof ApiError ? error.message : "Une erreur est survenue"
-      toast.error("L'enregistrement a échoué", {
-        description: errorMessage,
-        duration: 4000,
-      })
+      showErrorToast(error, { title: "L'enregistrement a échoué", fallback: "Une erreur est survenue" })
     } finally {
       setSaving(false)
     }
@@ -1729,11 +1782,7 @@ export function DocumentEditorContent() {
     }
   }
 
-  const getSelectedPatientData = () => {
-    return patients.find((p) => p.id === selectedPatient)
-  }
-
-  const patientData = getSelectedPatientData()
+  const patientData = patientRecord?.id === selectedPatient ? patientRecord : undefined
   const patientAge = patientData ? calculateAge(patientData.dateOfBirth) : null
 
   return (
@@ -1791,96 +1840,49 @@ export function DocumentEditorContent() {
 
             {/* Patient Selection */}
             <div className="space-y-2">
-              <Label className="text-sm font-semibold text-foreground">Patient *</Label>
-              <Popover open={patientSearchOpen} onOpenChange={setPatientSearchOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={patientSearchOpen}
-                    className="w-full justify-between text-left h-11 bg-transparent"
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (!loadingPatients) {
-                        setPatientSearchOpen(true);
-                      }
-                    }}
-                  >
-                    {selectedPatient && patientData ? (
-                      <span className="font-medium">{getPatientName(patientData)}</span>
-                    ) : (
-                      <span className="text-muted-foreground">
-                        {loadingPatients ? "Chargement…" : "Sélectionner un patient…"}
-                      </span>
-                    )}
-                    {loadingPatients ? (
-                      <Loader2 className="ml-2 h-4 w-4 shrink-0 animate-spin opacity-50" />
-                    ) : (
-                      <Search className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                    )}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-[384px] p-0 z-50" align="start" onOpenAutoFocus={(e) => e.preventDefault()}>
-                  <div className="p-2 border-b">
-                    <div className="relative">
-                      <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        placeholder="Rechercher un patient…"
-                        value={patientSearchQuery}
-                        onChange={(e) => setPatientSearchQuery(e.target.value)}
-                        className="pl-8 h-9"
-                        autoFocus
-                      />
-                    </div>
-                  </div>
-                  <div className="max-h-[300px] overflow-y-auto">
-                    {loadingPatients ? (
-                      <div className="flex items-center justify-center p-8">
-                        <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
-                        <span className="ml-2 text-sm text-muted-foreground">Chargement...</span>
-                      </div>
-                    ) : patientsFailed ? (
-                      <LoadFailureNotice
-                        message="La liste des patients n'a pas pu être chargée."
-                        detail="Ce n'est pas un cabinet sans patients — la lecture a échoué."
-                        onRetry={() => void loadPatients()}
-                        className="m-2"
-                      />
-                    ) : filteredPatients.length === 0 ? (
-                      <div className="p-8 text-center text-sm text-muted-foreground">
-                        {patientSearchQuery ? "Aucun patient ne correspond." : "Aucun patient enregistré."}
-                      </div>
-                    ) : (
-                      <div className="p-1">
-                        {filteredPatients.map((patient) => {
-                          const patientName = getPatientName(patient)
-                          const patientAge = calculateAge(patient.dateOfBirth)
-                          
-                          return (
-                            <div
-                              key={patient.id}
-                              onClick={() => {
-                                setSelectedPatient(patient.id)
-                                setPatientSearchOpen(false)
-                                setPatientSearchQuery("")
-                              }}
-                              className="flex items-center justify-between px-3 py-2 rounded-sm cursor-pointer hover:bg-accent hover:text-accent-foreground transition-colors"
-                            >
-                              <span className="font-medium text-sm">{patientName}</span>
-                              {patientAge && (
-                                <span className="text-xs text-muted-foreground">{patientAge}</span>
-                              )}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </PopoverContent>
-              </Popover>
+              <Label htmlFor="document-patient" className="text-sm font-semibold text-foreground">
+                Patient *
+              </Label>
+              <PatientPicker
+                id="document-patient"
+                value={selectedPatient}
+                valueLabel={patientData ? getPatientName(patientData) : null}
+                onChange={(patient) => {
+                  setPatientRecord(patient)
+                  setSelectedPatient(patient.id)
+                }}
+                modal={false}
+                emptyLabel="Sélectionner un patient…"
+                className="h-11"
+              />
+              {patientReadFailed && (
+                <LoadFailureNotice
+                  variant="inline"
+                  message="Le dossier du patient n'a pas pu être chargé."
+                  onRetry={() => setPatientReadRetry((n) => n + 1)}
+                />
+              )}
             </div>
+
+            {/* Cabinet de groupe A1 — who signs. Only at 2+ dentists: a one-dentist cabinet sees what it always saw. */}
+            {groupPractice && (
+              <PractitionerSelect
+                ref={doctorFieldRef}
+                id="issuing-doctor"
+                label="Émis par *"
+                value={selectedDoctorId}
+                onChange={(id) => {
+                  setSelectedDoctorId(id)
+                  setDoctorError(null)
+                }}
+                allDoctors={allDoctors}
+                keepId={selectedDoctorId || loadedIssuer?.issuingDoctorId}
+                placeholder={legacyIssuer ? legacyIssuer.doctorName : "Choisir le praticien"}
+                error={doctorError}
+                labelClassName="text-sm font-semibold text-foreground"
+                triggerClassName="data-[size=default]:h-11"
+              />
+            )}
 
             {/*
               THE PATIENT'S ALERTS, on the types that PRESCRIBE — see `DOCUMENT_TYPES_WITH_MEDICAL_ALERTS`,
