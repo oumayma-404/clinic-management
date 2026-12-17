@@ -98,6 +98,7 @@ import Link from "next/link"
 import { MANUALLY_SETTABLE_STATUSES, admitsLateArrival, appointmentStatusLabel } from "@/components/appointment-labels"
 import { LateArrivalChips } from "@/components/appointment-late-arrival-chips"
 import { ArrivalButton, useArrivalAction } from "@/components/staff-chat/arrival-action"
+import { AppointmentLabOrders } from "@/components/lab-orders/appointment-lab-orders"
 
 /**
  * Sentinel for "no practitioner" in the Radix Select, which cannot hold an empty-string value. Mapped to `""`
@@ -261,7 +262,6 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
   const conflict = useConflict()
   const { error, setError, clearMessage: clearBanner, reset: resetConflict } = conflict
   const [showCancelDialog, setShowCancelDialog] = useState(false)
-  const arrival = useArrivalAction(appointment, open, () => {})
   /**
    * « Supprimer (créé par erreur) » — deliberately NOT a second door to « Annulé ». A séance nobody ever booked
    * on purpose is not an absence, and `Cancelled` counts in the « taux d'absence », so tidying the agenda that
@@ -469,6 +469,31 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
       .catch(() => { /* keep the prop — see above */ })
     return () => { cancelled = true }
   }, [open, appointment?.id])
+
+  /**
+   * « Signaler l'arrivée » here also writes THIS visit (it enters the salle d'attente and its statut may move), which
+   * spends the version the form holds: the next « Enregistrer » was refused as « modifié par quelqu'un d'autre » —
+   * 4 times at one cabinet, 2026-12-07 and 12-09. So the row is re-read and reconciled as on open: what only the
+   * server changed is taken, the typing is kept, and the statut the arrival moved is never named as « quelqu'un
+   * d'autre ». Dropped if the window has moved on, or it would hydrate the next visit.
+   */
+  const openVisitIdRef = useRef<string | null>(null)
+  openVisitIdRef.current = open ? (appointment?.id ?? null) : null
+  const rereadAfterArrival = useCallback(async () => {
+    const id = openVisitIdRef.current
+    if (!id) return
+    try {
+      const fresh = await appointmentsApi.get(id)
+      if (openVisitIdRef.current !== id) return
+      reconcileRef.current(fresh, ["status"])
+      setRefreshed(fresh)
+    } catch {
+      /* the save's own 409 and « Recharger » remain the backstop */
+    }
+  }, [])
+  const arrival = useArrivalAction(appointment, open, () => {}, rereadAfterArrival)
+  /** Until the arrival and its re-read are done, a save would still carry the old version (QA F-1, 2026-12-09). */
+  const arrivalInFlight = arrival.control?.sending === true
 
   /**
    * « Recharger » — the way out of a real conflict, and the only one this dialog had been missing.
@@ -778,8 +803,11 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
   /** What a colleague's save replaced over typing, named until the next save. */
   const [takenOver, setTakenOver] = useState<AppointmentSection[]>([])
 
-  /** Takes, section by section, what only the server changed — and names what both changed (`form-merge.ts`). */
-  const reconcileWith = (server: AppointmentDto) => {
+  /**
+   * Takes, section by section, what only the server changed — and names what both changed (`form-merge.ts`).
+   * `ownWrite`: the sections this window's own action just wrote — taken, never named as « quelqu'un d'autre ».
+   */
+  const reconcileWith = (server: AppointmentDto, ownWrite: readonly AppointmentSection[] = []) => {
     const opened = openedRef.current
     if (!opened) return
     const { take, takenOver: named } = mergeSections(APPOINTMENT_SECTIONS, storedSnapshot(opened), screenSnapshot(), storedSnapshot(server))
@@ -788,7 +816,8 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
     setHydratedStatus(server.status.toLowerCase())
     setHydratedLateArrival(server.lateArrivalMinutes ?? null)
     openedRef.current = server
-    if (named.length > 0) setTakenOver((prev) => [...new Set([...prev, ...named])])
+    const others = named.filter((section) => !ownWrite.includes(section))
+    if (others.length > 0) setTakenOver((prev) => [...new Set([...prev, ...others])])
   }
   const reconcileRef = useRef(reconcileWith)
   reconcileRef.current = reconcileWith
@@ -1066,6 +1095,8 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault()
+    // Enter in a field submits too, past the disabled button: wait for the arrival's re-read like the button does.
+    if (arrivalInFlight) return
     // AC-3.2: the first save after the app switched server is refused once; « Recharger » keeps the typing.
     if (carried.consumeSwitch()) {
       conflict.raise(carried.switchRefusal)
@@ -1246,6 +1277,15 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
                     <Link href={ficheHref(source.patientId, source.id)}>Fiche de soins</Link>
                   </Button>
                 )}
+                {/* The bons this visit is the « RDV de pose » of (`lab-order-fitting-booking`). Full width, under
+                    the identity: it says what the visit is FOR, which the acts below may not. */}
+                <div className="basis-full empty:hidden">
+                  <AppointmentLabOrders
+                    orders={source.labOrders}
+                    started={parseISO(source.appointmentDateTime).getTime() <= Date.now()}
+                    patientName={patientName}
+                  />
+                </div>
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">Créneau occupé — aucun patient</p>
@@ -1684,7 +1724,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
                     variant="outline"
                     size="icon"
                     className="me-auto min-w-9 bg-card coarse:size-11 coarse:min-w-11"
-                    disabled={loading}
+                    disabled={loading || arrivalInFlight}
                     aria-label="Autres actions sur le rendez-vous"
                   >
                     <MoreHorizontal className="h-4 w-4" />
@@ -1712,7 +1752,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
               </Button>
               {/* Not disabled on an overlap: the collision is advisory and the server offers the override. */}
               {/* One label in flight too — « Enregistrement… » pushed the row past 320 px on a coarse pointer. */}
-              <Button type="submit" className="flex-1 md:flex-none" disabled={loading} aria-busy={loading}>
+              <Button type="submit" className="flex-1 md:flex-none" disabled={loading || arrivalInFlight} aria-busy={loading}>
                 {loading ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (

@@ -1,10 +1,22 @@
 import { apiGet, apiPost, apiPut, apiDelete } from './client';
-import type { DentalRecordDto, DentalActInput } from './types';
+import type { DentalRecordDto, DentalActInput, DentalRecordKind } from './types';
 // The ordonnance's line shape has ONE owner and it is the document registry — the fiche and the document
 // editor write the same `content.medications` array, and a private copy here would be the fourth.
 import type { PrescriptionLine } from '../documents';
 
 export interface CreateDentalRecordRequest {
+  /**
+   * `"Libre"` records a « Saisie libre »: a date, a note and what was cashed — no act. Omitted means a fiche.
+   *
+   * ⚠️ Tri-state on update: omit it and the record keeps its kind; send `"Fiche"` on a libre to complete it
+   * into a fiche (« Compléter en fiche »). A fiche never becomes a libre — the server refuses it.
+   */
+  kind?: DentalRecordKind;
+  /**
+   * « Aucun rendez-vous », chosen on purpose. Without it the server links the day's single visit on its own,
+   * which is right for a fiche and wrong for an advance paid at the desk. Create only; never with `appointmentId`.
+   */
+  noVisit?: boolean;
   interventionDate: string;
   amountPaid: number;
   /**

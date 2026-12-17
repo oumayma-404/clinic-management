@@ -41,6 +41,12 @@ public class DentalRecordConfiguration : IEntityTypeConfiguration<DentalRecord>
         builder.Property(dr => dr.AmountPaid)
             .IsRequired();
 
+        // Fiche or saisie libre. No model default (a store default would make EF skip the column on insert);
+        // the migration's defaultValue 0 makes every existing row a fiche, which is what they are.
+        builder.Property(dr => dr.Kind)
+            .HasConversion<int>()
+            .IsRequired();
+
         // How the session was settled, and — for a cheque — which cheque. All four nullable: a null method is
         // « not recorded », which every read takes as cash, and that is the truth about every row written before
         // the column existed. Deliberately NOT backfilled.

@@ -130,9 +130,9 @@ export function PatientOutstandingStrip({
    *
    * Measured at 320×568: four documents rendered a **964 px** band, and this sits between the odontogramme and
    * the seven tabs — so a patient with a handful of unpaid notes pushed the whole record two screens down.
-   * `patient-undocumented-visits` capped itself for the same reason one section up.
+   * `patient-history` (« Historique ») caps itself for the same reason at the top of the page.
    *
-   * It caps by rows and not by pixels, deliberately: that component's own docstring says a px cap is honest
+   * It caps by rows and not by pixels, deliberately: `patient-history`'s own docstring says a px cap is honest
    * there **because every row is a single line**, and these are not — a card carries a title, the acts it
    * covers, two or three money fields and a full-width action, so no constant describes N of them. Nothing
    * factual is lost either way, because the header above already states the whole total and the full document

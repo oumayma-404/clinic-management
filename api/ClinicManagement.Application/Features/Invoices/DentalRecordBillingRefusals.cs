@@ -84,6 +84,14 @@ public static class DentalRecordBillingRefusals
         + "Établissez un avoir sur cette note d'honoraires, puis refacturez la séance.";
 
     /// <summary>
+    /// <see cref="ActsChanged"/> for a saisie libre, under the same <see cref="ActsChangedCode"/> so the correction
+    /// is still offered: a libre has no acts, only an amount, and completing it into a fiche changes the note too.
+    /// </summary>
+    public static string LibreChanged(string? invoiceNumber) =>
+        $"Cette saisie libre est facturée sur {Document(invoiceNumber)} : pour changer son montant ou la compléter "
+        + "en fiche de soins, utilisez « Corriger la note ».";
+
+    /// <summary>
     /// The note this fiche is on is cancelled or fully credited (A-1). Deliberately a refusal rather than raising a
     /// second document: two notes d'honoraires for one séance is exactly the duplicate the whole guard exists to
     /// prevent, and the clinic can no longer tell which one the patient holds.

@@ -1,9 +1,11 @@
 using ClinicManagement.Application.Common;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.DTOs;
 using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
+using ClinicManagement.Application.Features.Files;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
@@ -129,6 +131,19 @@ public class CreatePatientCommand : IRequest<Result<PatientDto>>
     /// « Nouveau patient » form is where an emergency walk-in is registered with nothing but a name.</para>
     /// </summary>
     public bool? AllowDuplicate { get; set; }
+
+    /// <summary>
+    /// The dossier number the practice's PREVIOUS software gave this patient, kept as his « N° » here so the paper
+    /// file and the screen agree. Sent only by an import; omitted, the database gives the next number as always.
+    /// <para>Refused unless the caller runs the clinic, the number is 1–<see cref="Patient.MaxImportedNumber"/>, and no
+    /// patient of the clinic holds it (<see cref="NumberTakenCode"/>). New patients then continue after the highest.</para>
+    /// <para>⚠️ Deliberately absent from <c>PatientFromRequest</c> and the CSV import: one door, gated here.</para>
+    /// </summary>
+    public int? ImportedNumber { get; set; }
+
+    /// <summary>The refusal code when <see cref="ImportedNumber"/> is already held — an importer reads it as « already
+    /// created », since the old number is unique in the old software too.</summary>
+    public const string NumberTakenCode = "patient_number_taken";
 }
 
 public class MedicalHistoryEntryDto
@@ -184,6 +199,26 @@ public class CreatePatientCommandHandler : IRequestHandler<CreatePatientCommand,
 
             var clinicId = user.ClinicId;
 
+            if (request.ImportedNumber is { } importedNumber)
+            {
+                if (!user.RunsTheClinic())
+                {
+                    return Result<PatientDto>.Failure(
+                        "Seuls l'administrateur ou le gestionnaire du cabinet peuvent reprendre un numéro de dossier.");
+                }
+
+                if (importedNumber is < 1 or > Patient.MaxImportedNumber)
+                {
+                    return Result<PatientDto>.Failure(
+                        $"Un numéro de dossier va de 1 à {Patient.MaxImportedNumber}.");
+                }
+
+                if (await _patientRepository.NumberTakenAsync(clinicId, importedNumber, cancellationToken))
+                {
+                    return NumberTaken(importedNumber);
+                }
+            }
+
             /*
              * « Ce patient existe déjà » — the duplicate guard, run before anything is built or written.
              *
@@ -235,8 +270,21 @@ public class CreatePatientCommandHandler : IRequestHandler<CreatePatientCommand,
 
             var patient = built.Value!;
 
+            if (request.ImportedNumber is { } adopted)
+            {
+                patient.AdoptImportedNumber(adopted);
+            }
+
             await _patientRepository.AddAsync(patient, cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex) when (request.ImportedNumber is { } raced && UniqueViolation.Is(ex))
+            {
+                // Taken between the check above and the save — `IX_Patients_ClinicId_Number` decided it.
+                return NumberTaken(raced);
+            }
 
             // Create medical history entries if provided
             if (request.MedicalHistoryEntries != null && request.MedicalHistoryEntries.Any())
@@ -316,4 +364,9 @@ public class CreatePatientCommandHandler : IRequestHandler<CreatePatientCommand,
             return Result<PatientDto>.Failure(ErrorMessages.Generic, ex);
         }
     }
+
+    private static Result<PatientDto> NumberTaken(int number) =>
+        Result<PatientDto>.Failure(
+            $"Le N° {number} est déjà attribué à un patient de ce cabinet.",
+            CreatePatientCommand.NumberTakenCode);
 }

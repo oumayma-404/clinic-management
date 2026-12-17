@@ -30,6 +30,7 @@ import { refusalFor } from "@/lib/api/upload-policy"
 import { useUploadPolicy } from "@/lib/hooks/use-upload-policy"
 import { useDemo } from "@/lib/demo/demo-context"
 import { refuseInDemo } from "@/lib/demo/refuse-in-demo"
+import { USER_ROLE_LABELS_FR } from "@/lib/api/users"
 
 const tunisianGovernorates = TUNISIAN_GOVERNORATES
 
@@ -857,8 +858,8 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                         <SelectValue placeholder="Sélectionnez votre rôle" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="doctor">Médecin</SelectItem>
-                        <SelectItem value="secretary">Secrétaire / Assistant(e)</SelectItem>
+                        <SelectItem value="doctor">{USER_ROLE_LABELS_FR.doctor}</SelectItem>
+                        <SelectItem value="secretary">{USER_ROLE_LABELS_FR.secretary}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

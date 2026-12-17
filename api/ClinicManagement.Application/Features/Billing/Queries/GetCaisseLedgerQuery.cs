@@ -219,9 +219,13 @@ public class GetCaisseLedgerQueryHandler : IRequestHandler<GetCaisseLedgerQuery,
             {
                 // The cheque's number and bank are searchable (L8): « où est passé le chèque 4512 ? » is a
                 // question staff ask out loud, and the statement is the one screen that lists every movement.
-                filtered = filtered.Where(m => SearchTerm.Matches(
-                    request.SearchTerm, m.Label, m.PatientName, m.Reference, m.Method,
-                    m.ChequeNumber, m.ChequeBankName));
+                var searchedPatients = await _patientRepository.GetIdsMatchingSearchAsync(
+                    clinicId, request.SearchTerm, cancellationToken);
+                filtered = filtered.Where(m =>
+                    SearchTerm.Matches(
+                        request.SearchTerm, m.Label, m.PatientName, m.Reference, m.Method,
+                        m.ChequeNumber, m.ChequeBankName)
+                    || (m.PatientId is { } patientId && searchedPatients.Contains(patientId)));
             }
 
             // `ordered` is itself a List, so an unfiltered read costs no copy — the cast succeeds.

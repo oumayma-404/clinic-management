@@ -175,9 +175,14 @@ public class GetReceivablesQueryHandler : IRequestHandler<GetReceivablesQuery, R
             // summed, so there is no query to put a LIMIT on: paging either input would page the wrong thing.
             // (The two ledger reads themselves are already bounded by « owes something », not by the clinic's
             // whole history.)
-            var filtered = string.IsNullOrWhiteSpace(request.SearchTerm)
+            // The patient half is the patients page's own rule (name either order, any phone, N°).
+            var patientIds = string.IsNullOrWhiteSpace(request.SearchTerm)
+                ? null
+                : await _patientRepository.GetIdsMatchingSearchAsync(clinicId, request.SearchTerm, cancellationToken);
+            var filtered = patientIds is null
                 ? sorted
-                : sorted.Where(r => SearchTerm.Matches(request.SearchTerm, r.PatientName)).ToList();
+                : sorted.Where(r => SearchTerm.Matches(request.SearchTerm, r.PatientName)
+                                    || patientIds.Contains(r.PatientId)).ToList();
 
             // The total is computed over `filtered` — every matching debtor — BEFORE the page is cut, because
             // « Total dû » is a statement about the clinic's receivables and not about the 25 rows on screen.

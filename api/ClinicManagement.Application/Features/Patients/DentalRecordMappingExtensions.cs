@@ -14,6 +14,7 @@ public static class DentalRecordMappingExtensions
         DoctorId = record.DoctorId,
         InterventionDate = record.InterventionDate,
         ProcedureType = record.ProcedureType,
+        Kind = record.Kind.ToString(),
         Cost = record.Cost,
         AmountPaid = record.AmountPaid,
         PaymentMethod = record.PaymentMethod?.ToString(),

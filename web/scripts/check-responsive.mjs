@@ -4712,7 +4712,7 @@ check(
 check(
   "fiche-door-has-one-composer",
   "N57",
-  "The link that opens a visit's fiche de soins is built in one place (`lib/visits/fiche-door.ts`)",
+  "The links that open a visit's fiche de soins or saisie libre are built in one place (`lib/visits/fiche-door.ts`)",
   "`seance-au-fauteuil`: the fiche is written while the patient is in the chair, so the agenda, the RDV window, " +
     "« Au fauteuil », the patient's « Rendez-vous » tab and a treatment's séances all offer it — and the patient page " +
     "opens the visit's EXISTING fiche when the link names its visit. Nine places used to compose `?addRecord=1` by " +
@@ -4724,10 +4724,13 @@ check(
       return [{ file: OWNER, text: "missing — the one composer this check protects is gone; retarget or retire the check" }];
     }
     const owner = ALL_FILES.find((f) => rel(f) === OWNER);
-    if (scanLines([owner], /addRecord=1/).length === 0) {
-      return [{ file: OWNER, text: "no longer composes `addRecord=1` — this check is blind, fix it" }];
+    // `saisie-libre`: `?addLibre=1` opens the same visit's other door, so it has the same one composer (`libreHref`).
+    for (const door of ["addRecord=1", "addLibre=1"]) {
+      if (scanLines([owner], new RegExp(door)).length === 0) {
+        return [{ file: OWNER, text: `no longer composes \`${door}\` — this check is blind, fix it` }];
+      }
     }
-    return scanLines(tsx().filter((f) => rel(f) !== OWNER), /addRecord=1/);
+    return scanLines(tsx().filter((f) => rel(f) !== OWNER), /add(?:Record|Libre)=1/);
   },
 );
 
@@ -4836,6 +4839,418 @@ check(
     if (seen === 0) {
       return [{ file: "components/create-appointment-dialog.tsx", text: "found no plan-booking door — this check is blind, fix it" }];
     }
+    return hits;
+  },
+);
+
+check(
+  "record-door-routes-by-kind",
+  "N64",
+  "A saved record opens on its own editor: a saisie libre on its sheet, a fiche on the fiche modal",
+  "`saisie-libre`: a saisie libre is a DentalRecord with no act, and the fiche modal's save sends `kind: \"Fiche\"` " +
+    "for it — i.e. opening a libre in that modal and pressing Enregistrer completes it into a fiche, a decision " +
+    "nobody made. The patient page has ONE door (`openRecord`) that branches on `record.kind`; every place that " +
+    "hands a record to the fiche modal (`setEditingRecord(<record>)`) must sit in a function that names `Libre` — " +
+    "`openRecord` itself, or the explicit « Compléter en fiche ». Derived from the setter's calls, no list.",
+  () => {
+    const OWNER = "app/patients/[id]/page.tsx";
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "missing — the page holding the one record door is gone; retarget this check" }];
+    // Non-vacuity: the one door must still exist and still branch on the kind.
+    const door = /const openRecord = [\s\S]*?\r?\n {2}\}\r?\n/.exec(read(owner));
+    if (!door || !/"Libre"/.test(door[0])) {
+      return [{ file: OWNER, text: "`openRecord` no longer branches on `\"Libre\"` — this check is blind, fix it" }];
+    }
+    const hits = [];
+    for (const file of tsx()) {
+      const src = read(file);
+      const re = /setEditingRecord\(\s*(?!null\s*\))/g;
+      let m;
+      while ((m = re.exec(src)) !== null) {
+        // From the nearest enclosing `const name =` (a handler or a callback) to the call itself.
+        const before = src.slice(0, m.index);
+        const start = Math.max(before.lastIndexOf("\n  const "), before.lastIndexOf("\nconst "), 0);
+        if (/Libre/.test(src.slice(start, m.index))) continue;
+        hits.push({
+          file: rel(file),
+          line: before.split(/\r?\n/).length,
+          text: "hands a record to the fiche modal without asking whether it is a saisie libre — go through `openRecord`",
+        });
+      }
+    }
+    return hits;
+  },
+);
+
+check(
+  "role-labels-have-one-owner",
+  "N62",
+  "A role's French name is the same on both sides of the wire",
+  "A role is stored as an English key and named in French twice: `USER_ROLE_LABELS_FR` for every screen, and " +
+    "`RoleLabels.French` for what the SERVER writes — the feedback e-mail, the congé notices, the join refusal. " +
+    "Renaming « Secrétaire » to « Assistant(e) / Secrétaire » on one side only would leave the other printing the " +
+    "old name with no error. Compared in BOTH directions, keyed on the stored role.",
+  () => {
+    const TS = "lib/api/users.ts";
+    const CS = "../api/ClinicManagement.Application/Common/RoleLabels.cs";
+    const USER = "../api/ClinicManagement.Domain/Entities/User.cs";
+
+    const tsFile = ALL_FILES.find((f) => rel(f) === TS);
+    if (!tsFile) return [{ file: TS, text: "the browser's role map is gone — the pair needs retargeting" }];
+    let csSrc, userSrc;
+    try {
+      csSrc = readFileSync(join(WEB_ROOT, CS), "utf8");
+      userSrc = readFileSync(join(WEB_ROOT, USER), "utf8");
+    } catch {
+      return [{ file: TS, text: `the server's half is unreadable at ${CS} or ${USER} — the pairing would break silently` }];
+    }
+
+    const tsBody = read(tsFile).split("USER_ROLE_LABELS_FR")[1]?.split("};")[0] ?? "";
+    const tsPairs = new Map([...tsBody.matchAll(/^\s*(\w+)\s*:\s*'([^']+)'/gm)].map((m) => [m[1], m[2]]));
+
+    const roleKey = new Map([...userSrc.matchAll(/const string (Role\w+) = "([^"]+)"/g)].map((m) => [m[1], m[2]]));
+    const consts = new Map([...csSrc.matchAll(/const string (\w+) = "([^"]+)"/g)].map((m) => [m[1], m[2]]));
+    const csPairs = new Map();
+    for (const m of csSrc.matchAll(/User\.(Role\w+)\s*=>\s*(?:"([^"]+)"|(\w+))/g)) {
+      csPairs.set(roleKey.get(m[1]) ?? m[1], m[2] ?? consts.get(m[3]) ?? `<unresolved ${m[3]}>`);
+    }
+
+    if (tsPairs.size === 0 || csPairs.size === 0) {
+      return [{ file: TS, text: `one half parsed empty (browser ${tsPairs.size}, server ${csPairs.size}) — the shape changed and this check can no longer see drift` }];
+    }
+    const problems = [];
+    for (const [key, label] of tsPairs) {
+      if (!csPairs.has(key)) problems.push({ file: TS, text: `« ${key} » has no server label in RoleLabels.French` });
+      else if (csPairs.get(key) !== label) problems.push({ file: TS, text: `« ${key} » reads « ${label} » here and « ${csPairs.get(key)} » on the server` });
+    }
+    for (const [key] of csPairs) {
+      if (!tsPairs.has(key)) problems.push({ file: TS, text: `« ${key} » is named only on the server` });
+    }
+    return problems;
+  },
+);
+
+check(
+  "patient-pickers-search-the-server",
+  "N63",
+  "A patient is searched through ONE hook, and « aucun patient » names the term it answered",
+  "A patient is found by name, phone or N° through ONE rule, applied in SQL (`PatientRepository.ApplySearch`). " +
+    "Seven pickers once loaded `patientsApi.list()` and filtered in the browser; then the five searching boxes " +
+    "each kept their own effect, and four of them printed « Aucun patient pour « Mrad » » while « Mrad » was still " +
+    "being asked — the last empty answer relabelled with the new term. `usePatientSearch` (lib/patient-search.ts) " +
+    "ties every answer to the term it answers: no `.tsx` calls `patientsApi.list(`, and a screen using the hook " +
+    "that prints « Aucun patient » must gate it on the `\"answered\"` status.",
+  () => {
+    const OWNER = "lib/patient-search.ts";
+    const hits = [];
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "the shared patient search is gone — retarget this check" }];
+    const ownerCall = read(owner).match(/patientsApi\.list\(([^)]*)\)/);
+    if (!ownerCall || !/\bsearchTerm\b/.test(ownerCall[1])) {
+      hits.push({ file: OWNER, text: "`usePatientSearch` no longer asks the server with a `searchTerm`" });
+    }
+    let users = 0;
+    for (const file of ALL_FILES.filter((f) => f.endsWith(".tsx"))) {
+      const src = read(file);
+      for (const m of src.matchAll(/patientsApi\.list\(/g)) {
+        const line = src.slice(0, m.index).split(/\r?\n/).length;
+        hits.push({ file: rel(file), line, text: "searches patients by hand — use `usePatientSearch` or `PatientPicker`" });
+      }
+      if (!/\busePatientSearch\(/.test(src)) continue;
+      users++;
+      if (/Aucun patient/.test(src) && !/"answered"/.test(src)) {
+        hits.push({ file: rel(file), text: "prints « Aucun patient » without checking the answer is for the term on screen" });
+      }
+    }
+    if (users === 0) hits.push({ file: OWNER, text: "no screen uses `usePatientSearch` — this check is blind, fix it" });
+    return hits;
+  },
+);
+
+check(
+  "seance-paid-has-one-owner",
+  "N65",
+  "What a séance took is summed in `lib/dental-records/seance-paid.ts` and nowhere else",
+  "`saisie-libre`: « payé » on a séance is the note's figure (or `amountPaid`) PLUS what it collected on a treatment " +
+    "(`collectedOnTreatment`). The « Historique » band, the Fiches tab and the sheet all show it, and a second hand-" +
+    "written sum is how one of them forgets the treatment half and reads 0 on a séance paid on a devis. Derived: " +
+    "any `+` arithmetic beside `collectedOnTreatment` outside the owner fails; the owner must still do the sum.",
+  () => {
+    const OWNER = "lib/dental-records/seance-paid.ts";
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "missing — the one summing rule is gone; retarget this check" }];
+    const sum = /\+[^+=\n]*\bcollectedOnTreatment\b|\bcollectedOnTreatment\b[^;\n]*?\s\+\s/;
+    if (scanLines([owner], sum).length === 0) {
+      return [{ file: OWNER, text: "no longer sums `collectedOnTreatment` — this check is blind, fix it" }];
+    }
+    return scanLines(tsx().filter((f) => rel(f) !== OWNER), sum);
+  },
+);
+
+check(
+  "record-title-has-one-owner",
+  "N66",
+  "A séance is titled through `recordTitle()`, never by reading `procedureType` alone",
+  "`saisie-libre`: a saisie libre is a record with no act, so the server's `procedureType` on it is the placeholder " +
+    "« Soins dentaires ». Three screens read that field as the séance's name and called a saisie libre « Soins " +
+    "dentaires » (the notes strip, the patient summary, « Facturer »). Derived: any `.procedureType` read on a line " +
+    "that does not decide on the record's kind fails; `lib/dental-records/libre.ts` is the one place that does.",
+  () => {
+    const OWNER = "lib/dental-records/libre.ts";
+    const owner = ALL_FILES.find((f) => rel(f) === OWNER);
+    if (!owner) return [{ file: OWNER, text: "missing — the one titling rule is gone; retarget this check" }];
+    const read = /\.procedureType\b/;
+    const decides = (line) => /libre/i.test(line);
+    if (scanLines([owner], read, decides).length === 0) {
+      return [{ file: OWNER, text: "no longer reads `procedureType` beside the kind — this check is blind, fix it" }];
+    }
+    return scanLines(tsx().filter((f) => rel(f) !== OWNER), read, (line) => !decides(line));
+  },
+);
+
+// ── the agenda's overlap layout, run for real ─────────────────────────────────────────────────────────────────
+
+/**
+ * `lib/agenda/overlap-layout.ts` is pure and import-free so this gate can transpile it ALONE and run it — the
+ * second runtime import this script makes, for the same reason as the phone corpus: a rule that decides where a
+ * patient's name lands on the agenda is checked by running it, not by reading it. Loaded once, before the
+ * checks; a failure is kept and reported by the check rather than thrown, so the rest of the gate still runs.
+ */
+const OVERLAP_LAYOUT_OWNER = "lib/agenda/overlap-layout.ts";
+const overlapLayoutLoad = await (async () => {
+  try {
+    const ts = (await import("typescript")).default;
+    const out = ts.transpileModule(readFileSync(join(WEB_ROOT, OVERLAP_LAYOUT_OWNER), "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+    const url = "data:text/javascript;base64," + Buffer.from(out.outputText, "utf8").toString("base64");
+    return { module: await import(url) };
+  } catch (error) {
+    return { error };
+  }
+})();
+
+check(
+  "agenda-layout-corpus",
+  "N67",
+  "The agenda's overlap layout keeps every visit reachable and every name readable, on the corpus",
+  "`features/agenda-overlap-readability`: with several patients booked close together the agenda drew five " +
+    "lanes of a 150 px Semaine column — five coloured lines with no name on any of them. The layout module now " +
+    "cascades a narrow band and puts what still cannot fit behind a « +N » chip, and either half can fail " +
+    "silently: a visit that is neither painted nor in a chip has vanished from the agenda, and a later card " +
+    "painted over an earlier card's name line is the original complaint back. Both are geometry no type sees, " +
+    "so this runs `lib/agenda/overlap-layout.corpus.json` through the module at every band of each device and " +
+    "asserts the invariants: every visit exactly once · a chip hides two or more, and never its whole group " +
+    "when the band holds two cards · start-ascending paint order " +
+    "· every card inside its band and at least the narrowest readable width · a later card leaves the covered " +
+    "name its `COVERED_NAME_MIN_SHARE` · a lone visit takes the whole band · a band wide enough for every lane " +
+    "at the readable width does not cascade (Jour on a computer looks as it always did) · an unmeasured band " +
+    "is plain lanes. The device options are READ from `appointment-calendar.tsx`, never copied here, and three " +
+    "tripwires fail a corpus that stopped exercising the cascade, the chip or the side-by-side lanes.",
+  () => {
+    const CORPUS = "lib/agenda/overlap-layout.corpus.json";
+    const CALENDAR = "components/appointment-calendar.tsx";
+    if (overlapLayoutLoad.error) {
+      return [{ file: OVERLAP_LAYOUT_OWNER, text: `could not transpile and load it: ${overlapLayoutLoad.error.message}` }];
+    }
+    const { layoutDayAppointments, overlapClusters } = overlapLayoutLoad.module;
+    if (typeof layoutDayAppointments !== "function" || typeof overlapClusters !== "function") {
+      return [{ file: OVERLAP_LAYOUT_OWNER, text: "no longer exports layoutDayAppointments + overlapClusters — retarget this check" }];
+    }
+
+    let corpus;
+    try {
+      corpus = JSON.parse(read(join(WEB_ROOT, CORPUS)));
+    } catch (error) {
+      return [{ file: CORPUS, text: `could not read the corpus: ${error.message}` }];
+    }
+    const scenarios = Array.isArray(corpus.scenarios) ? corpus.scenarios : [];
+    if (scenarios.length < 5) return [{ file: CORPUS, text: `only ${scenarios.length} scenario(s) parsed — the corpus shape changed` }];
+
+    // The covered-name share is the module's own constant, read rather than restated.
+    const share = Number(read(join(WEB_ROOT, OVERLAP_LAYOUT_OWNER)).match(/const COVERED_NAME_MIN_SHARE\s*=\s*([\d.]+)/)?.[1]);
+    if (!(share > 0 && share <= 1)) {
+      return [{ file: OVERLAP_LAYOUT_OWNER, text: "COVERED_NAME_MIN_SHARE is gone or reshaped — update this parser, do NOT inline the value" }];
+    }
+
+    // Each device's options, as the calendar declares them (an identifier resolves to that file's own `const`).
+    const calendarSrc = read(join(WEB_ROOT, CALENDAR));
+    const optionsOf = (name) => {
+      const body = calendarSrc.match(new RegExp(`const ${name}\\b[^=]*=\\s*\\{([^}]*)\\}`))?.[1];
+      if (!body) return null;
+      const opts = {};
+      for (const [, key, value] of body.matchAll(/(\w+)\s*:\s*([\w.]+)/g)) {
+        const n = /^\d/.test(value) ? Number(value) : Number(calendarSrc.match(new RegExp(`const ${value}\\s*=\\s*([\\d.]+)`))?.[1]);
+        opts[key] = n;
+      }
+      const keys = ["nameLinePx", "readableLanePx", "minLanePx", "indentPx", "maxDepth"];
+      return keys.every((k) => Number.isFinite(opts[k])) ? opts : null;
+    };
+    const DEVICE_CONSTS = { desktop: "OVERLAP_LAYOUT_DESKTOP", phone: "OVERLAP_LAYOUT_PHONE" };
+
+    const hits = [];
+    const seen = { overflow: false, cascade: false, lanes: false };
+    const EPS = 1e-6;
+
+    for (const [device, constName] of Object.entries(DEVICE_CONSTS)) {
+      const base = optionsOf(constName);
+      if (!base) {
+        hits.push({ file: CALENDAR, text: `${constName} is gone or reshaped — update this parser, do NOT copy the values here` });
+        continue;
+      }
+      const grid = corpus.devices?.[device];
+      if (!grid?.bands?.length || !grid?.hourHeights?.length) {
+        hits.push({ file: CORPUS, text: `no bands or hour heights for the ${device}` });
+        continue;
+      }
+
+      for (const scenario of scenarios) {
+        const items = scenario.items ?? [];
+        const byId = new Map(items.map((it) => [it.id, it]));
+        // The module's own normalisation: a zero-length booking lasts one minute.
+        const endOf = (it) => Math.max(it.endMin, it.startMin + 1);
+        const overlapsAny = (it) => items.some((o) => o !== it && it.startMin < endOf(o) && o.startMin < endOf(it));
+        const maxSimultaneous = Math.max(0, ...items.map((it) => items.filter((o) => o.startMin <= it.startMin && it.startMin < endOf(o)).length));
+
+        // overlapClusters: a partition of the day, in start order, clusters not overlapping each other.
+        const clusters = overlapClusters(items);
+        const clustered = clusters.flatMap((c) => c.ids);
+        if (clustered.length !== items.length || new Set(clustered).size !== items.length) {
+          hits.push({ file: CORPUS, text: `${scenario.name}: overlapClusters does not list every visit exactly once` });
+        }
+        for (let i = 1; i < clusters.length; i++) {
+          if (clusters[i].startMin < clusters[i - 1].endMin) {
+            hits.push({ file: CORPUS, text: `${scenario.name}: clusters ${i - 1} and ${i} overlap in time — one chain was split` });
+          }
+        }
+
+        for (const hourHeightPx of grid.hourHeights) {
+          for (const bandPx of grid.bands) {
+            const opts = { ...base, bandPx, hourHeightPx };
+            const at = `${scenario.name} · ${device} · ${bandPx} px · ${hourHeightPx} px/h`;
+            const fail = (text) => hits.push({ file: CORPUS, text: `${at}: ${text}` });
+            let placements;
+            try {
+              placements = layoutDayAppointments(items, opts);
+            } catch (error) {
+              fail(`threw ${error.message}`);
+              continue;
+            }
+
+            // Every visit exactly once, painted or behind a chip; nothing invented.
+            const count = new Map();
+            for (const p of placements) {
+              for (const id of p.kind === "block" ? [p.id] : p.ids) count.set(id, (count.get(id) ?? 0) + 1);
+              if (p.kind === "overflow" && p.ids.length < 2) fail(`a chip hides ${p.ids.length} visit — show it instead`);
+              // A band that holds two cards never shows a chip alone: at least one card of its group stays painted.
+              if (p.kind === "overflow" && bandPx >= 2 * opts.minLanePx && p.slot < 1) fail("a chip stands alone — its whole group is hidden");
+            }
+            for (const it of items) if (count.get(it.id) !== 1) fail(`${it.id} appears ${count.get(it.id) ?? 0} time(s)`);
+            for (const id of count.keys()) if (!byId.has(id)) fail(`placement for an unknown id ${id}`);
+
+            // Start-ascending paint order.
+            for (let i = 1; i < placements.length; i++) {
+              if (placements[i].startMin < placements[i - 1].startMin) fail(`paint order goes back in time at #${i}`);
+            }
+
+            if (placements.some((p) => p.kind === "overflow")) seen.overflow = true;
+            if (placements.some((p) => p.depth > 0)) seen.cascade = true;
+            if (placements.some((p) => p.kind === "block" && p.depth === 0 && p.slots > 1)) seen.lanes = true;
+
+            // An unmeasured band is plain lanes — what the agenda drew before this module.
+            if (bandPx <= 0) {
+              if (placements.some((p) => p.kind === "overflow" || p.depth > 0)) fail("cascaded or hid a visit with no measured band");
+              continue;
+            }
+            // A band wide enough for every lane at the readable width does not cascade.
+            if (maxSimultaneous * opts.readableLanePx <= bandPx && placements.some((p) => p.kind === "overflow" || p.depth > 0)) {
+              fail(`cascaded although ${maxSimultaneous} lane(s) fit at ${opts.readableLanePx} px`);
+            }
+
+            const rect = (p) => {
+              const inset = p.depth * opts.indentPx;
+              const avail = bandPx - inset;
+              const left = inset + (avail * p.slot) / p.slots;
+              const width = (avail * (p.kind === "block" ? p.span : 1)) / p.slots;
+              const endMin = p.kind === "block" ? endOf(byId.get(p.id)) : p.endMin;
+              return { left, right: left + width, width, startMin: p.startMin, endMin };
+            };
+            const rects = placements.map(rect);
+            rects.forEach((r, i) => {
+              const what = placements[i].kind === "block" ? placements[i].id : "a chip";
+              if (r.left < -EPS || r.right > bandPx + EPS) fail(`${what} leaves its band (${r.left.toFixed(1)}–${r.right.toFixed(1)} px)`);
+              if (bandPx >= opts.minLanePx && r.width < opts.minLanePx - EPS) {
+                fail(`${what} is ${r.width.toFixed(1)} px wide, under the ${opts.minLanePx} px floor`);
+              }
+            });
+
+            // A lone visit takes the whole band.
+            for (const it of items) {
+              if (overlapsAny(it)) continue;
+              const p = placements.find((q) => q.kind === "block" && q.id === it.id);
+              if (p && (p.depth !== 0 || p.slot !== 0 || p.span !== 1 || p.slots !== 1)) fail(`${it.id} overlaps nothing and does not take the whole band`);
+            }
+
+            // No later card covers more than (1 − share) of an earlier, still-running card's name line.
+            const pxPerMin = hourHeightPx / 60;
+            for (let i = 0; i < rects.length; i++) {
+              for (let j = i + 1; j < rects.length; j++) {
+                const a = rects[i];
+                const b = rects[j];
+                const sideBySide = Math.min(a.right, b.right) - Math.max(a.left, b.left) <= 0.5;
+                if (sideBySide || b.startMin >= a.endMin) continue;
+                const clearance = (b.startMin - a.startMin) * pxPerMin;
+                if (clearance < opts.nameLinePx && clearance < share * opts.nameLinePx - EPS) {
+                  const name = (k) => (placements[k].kind === "block" ? placements[k].id : "a chip");
+                  fail(`${name(j)} covers ${name(i)}'s name (${clearance.toFixed(1)} px below it, needs ${(share * opts.nameLinePx).toFixed(1)})`);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (!seen.overflow) hits.push({ file: CORPUS, text: "no scenario produced a « +N » chip — the corpus no longer tests the overflow" });
+    if (!seen.cascade) hits.push({ file: CORPUS, text: "no scenario cascaded — the corpus no longer tests the cascade" });
+    if (!seen.lanes) hits.push({ file: CORPUS, text: "no scenario laid out side-by-side lanes — the corpus no longer tests the wide band" });
+    return hits;
+  },
+);
+
+check(
+  "agenda-layout-has-one-owner",
+  "N67",
+  "Where an agenda visit sits beside its neighbours is decided in `lib/agenda/overlap-layout.ts` alone",
+  "The agenda packed overlapping visits into lanes with a private `computeOverlapLanes` inside " +
+    "`appointment-calendar.tsx`, and that packer is what drew five unreadable slivers in a Semaine column. The " +
+    "layout is a pure module now, and `agenda-layout-corpus` is the only test it has — a second packer anywhere " +
+    "(the old one restored, or a new one for another day view) would be untested geometry beside tested " +
+    "geometry, and the two would disagree about the same morning. Derived from the SHAPE, not a file list: a " +
+    "first-fit lane packer (`.findIndex((end) => end <= …)`) or the retired names outside the owner fail; the " +
+    "calendar must call `layoutDayAppointments`; and the owner must stay import-free, since the corpus check " +
+    "transpiles it alone.",
+  () => {
+    const CALENDAR = "components/appointment-calendar.tsx";
+    const owner = ALL_FILES.find((f) => rel(f) === OVERLAP_LAYOUT_OWNER);
+    if (!owner) return [{ file: OVERLAP_LAYOUT_OWNER, text: "missing — the one layout owner is gone; retarget this check" }];
+    const hits = [];
+    const firstFit = /\.findIndex\(\s*\(?\s*(\w+)\s*\)?\s*=>\s*\1\s*<=/;
+    if (scanLines([owner], firstFit).length === 0) {
+      hits.push({ file: OVERLAP_LAYOUT_OWNER, text: "no longer packs lanes first-fit — this check is blind, fix it" });
+    }
+    if (/^\s*import\s/m.test(read(owner))) {
+      hits.push({ file: OVERLAP_LAYOUT_OWNER, text: "imports something — `agenda-layout-corpus` transpiles this file alone" });
+    }
+    const calendar = ALL_FILES.find((f) => rel(f) === CALENDAR);
+    if (!calendar) {
+      hits.push({ file: CALENDAR, text: "missing — retarget this check" });
+    } else if (scanLines([calendar], /\blayoutDayAppointments\(/).length === 0) {
+      hits.push({ file: CALENDAR, text: "no longer lays out a day through `layoutDayAppointments`" });
+    }
+    const others = tsx().filter((f) => f !== owner);
+    hits.push(...scanLines(others, firstFit));
+    hits.push(...scanLines(others, /\b(computeOverlapLanes|colEnds|laneEnds)\b/));
     return hits;
   },
 );

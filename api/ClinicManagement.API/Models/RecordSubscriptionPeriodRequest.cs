@@ -11,6 +11,9 @@ namespace ClinicManagement.API.Models;
 /// </param>
 /// <param name="Complimentary">« Offert » (AC-4.8) — recorded as such, never as a payment of 0,000 DT.</param>
 /// <param name="EndsOn">An inclusive last day named outright, for what a duration cannot express.</param>
+/// <param name="IncludesReminders">
+/// « Inclure les rappels SMS »: they switch on with their forfait on the first day the period covers. Absent = no.
+/// </param>
 public record RecordSubscriptionPeriodRequest(
     string? IdempotencyKey,
     bool Complimentary,
@@ -21,4 +24,5 @@ public record RecordSubscriptionPeriodRequest(
     decimal? AmountDt,
     string? Method,
     string? Reference,
-    string? Note);
+    string? Note,
+    bool IncludesReminders = false);

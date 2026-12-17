@@ -9,21 +9,19 @@ import { useFreshVersion } from "@/lib/hooks/use-fresh-version"
 import { DiscardChangesDialog } from "@/components/ui/discard-changes-dialog"
 import { Button } from "@/components/ui/button"
 import { FormErrorBanner } from "@/components/ui/form-error-banner"
-import { LoadFailureNotice } from "@/components/ui/load-failure"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import { Check, ChevronsUpDown, Trash2, Plus, Search, X } from "lucide-react"
+import { Trash2, Plus, Search, X } from "lucide-react"
 import { toast } from "sonner"
 import { invoicesApi, type InvoiceLineInput, type CreateInvoiceRequest } from "@/lib/api/invoices"
-import { patientsApi } from "@/lib/api/patients"
+import { PatientPicker } from "@/components/patients/patient-picker"
 import { useProcedureTypes } from "@/lib/hooks/use-catalogues"
 import { ApiError } from "@/lib/api/client"
-import type { InvoiceDto, PatientDto, ProcedureTypeDto } from "@/lib/api/types"
+import type { InvoiceDto, ProcedureTypeDto } from "@/lib/api/types"
 import { formatAmount, formatDT, parseAmountInput, quoteFr } from "@/lib/format"
-import { cn } from "@/lib/utils"
 import { useDoctors } from "@/lib/hooks/use-doctors"
 import { PractitionerSelect, isGroupPractice } from "@/components/practitioner-select"
 
@@ -111,17 +109,13 @@ export function InvoiceFormModal({
   appointmentId,
   onSuccess,
 }: InvoiceFormModalProps) {
-  const [patients, setPatients] = useState<PatientDto[]>([])
   /*
    * The shared act catalogue. A failed read must say so rather than render as an empty picker: the clinic's own
    * acts are the ONLY source, so « aucun acte trouvé » on a network blip reads as « ce cabinet n'a aucun tarif ».
    */
   const { items: procedures, failed: proceduresFailed, retry: retryProcedures } = useProcedureTypes()
   /** Same rule for the patient list — « aucun patient » must never be how a network blip renders. */
-  const [patientsFailed, setPatientsFailed] = useState(false)
-  const [patientsReload, setPatientsReload] = useState(0)
   const [patientId, setPatientId] = useState("")
-  const [patientPickerOpen, setPatientPickerOpen] = useState(false)
   const [lines, setLines] = useState<LineRow[]>([emptyLine()])
   /**
    * Cabinet de groupe A6 — who a note typed at the desk is credited to. Null = untouched: the signed-in dentist,
@@ -155,45 +149,9 @@ export function InvoiceFormModal({
    * (void, cancel, carry the money across) is that one transaction. So it saves and issues together.
    */
   const isCorrection = !!editingInvoice?.supersedesInvoiceId
-  const selectedPatient = patients.find((p) => p.id === patientId)
-  /*
-   * Falls back to the invoice's own `patientName` when the id is not in the loaded page — the list is capped at
-   * 500, so a large clinic editing an older draft would otherwise see « Sélectionner un patient » over a draft
-   * that already has one, and reassign it by accident.
-   */
-  const selectedPatientName = selectedPatient
-    ? `${selectedPatient.firstName} ${selectedPatient.lastName}`
-    : patientId && editingInvoice?.patientId === patientId
-      ? editingInvoice.patientName ?? ""
-      : ""
-
-  /*
-   * The patient list, in an effect **of its own** so « Réessayer » can re-run it.
-   *
-   * ⚠️ The failure is recorded, exactly like `proceduresFailed` above: `.catch(() => setPatients([]))` printed
-   * « Aucun patient trouvé » on the trigger *and* inside the picker — in a clinic with three hundred files, on the
-   * form that has to name one before a note d'honoraires can exist.
-   *
-   * Split out rather than given a reload token in place: this used to sit inside the prefill effect, and adding a
-   * token to *that* one's deps would re-seed the lines and discard everything the user has typed.
-   */
-  useEffect(() => {
-    if (!open || presetPatientId) return
-    let cancelled = false
-    patientsApi
-      .list({ limit: 500 })
-      .then((data) => {
-        if (cancelled) return
-        setPatients(data)
-        setPatientsFailed(false)
-      })
-      .catch(() => {
-        if (!cancelled) setPatientsFailed(true)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [open, presetPatientId, patientsReload])
+  // An edited draft names its own patient, so its trigger needs no read.
+  const editingPatientName =
+    patientId && editingInvoice?.patientId === patientId ? editingInvoice.patientName ?? undefined : undefined
 
   useEffect(() => {
     if (!open) return
@@ -379,84 +337,14 @@ export function InvoiceFormModal({
             {presetPatientId ? (
               <Input id="patient" value={presetPatientName ?? "Patient"} disabled />
             ) : (
-              /*
-               * A searchable Popover + `Command`, not a `<Select>`.
-               *
-               * The fetch above asks for up to **500 patients**, and a plain Select is an unfiltered scroll
-               * through all of them — on the one form where picking the wrong name issues a fiscal document
-               * against the wrong person. The act picker fifty lines below already uses this exact pattern for
-               * a far shorter list, so the file contained both the problem and its answer.
-               *
-               * `modal` is load-bearing: the parent Dialog disables pointer events outside its content, and a
-               * non-modal Popover portalled to <body> inherits that — the list would be keyboard-only.
-               */
-              <Popover open={patientPickerOpen} onOpenChange={setPatientPickerOpen} modal>
-                <PopoverTrigger asChild>
-                  <Button
-                    id="patient"
-                    type="button"
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={patientPickerOpen}
-                    disabled={loading}
-                    className="h-9 w-full justify-between font-normal"
-                  >
-                    <span className={cn("truncate", !patientId && "text-muted-foreground")}>
-                      {selectedPatientName ||
-                        (patientsFailed
-                          ? "Liste indisponible"
-                          : patients.length === 0
-                            ? "Aucun patient trouvé"
-                            : "Sélectionner un patient")}
-                    </span>
-                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent
-                  className="p-0"
-                  align="start"
-                  style={{ width: "var(--radix-popover-trigger-width)" }}
-                >
-                  <Command>
-                    <CommandInput placeholder="Rechercher un patient…" />
-                    <CommandList>
-                      {patientsFailed ? (
-                        <LoadFailureNotice
-                          message="La liste des patients n'a pas pu être chargée."
-                          detail="Ce n'est pas un cabinet sans patients — la lecture a échoué."
-                          onRetry={() => setPatientsReload((n) => n + 1)}
-                          className="m-2"
-                        />
-                      ) : (
-                        <CommandEmpty>Aucun patient trouvé.</CommandEmpty>
-                      )}
-                      <CommandGroup>
-                        {patients.map((p) => {
-                          const fullName = `${p.firstName} ${p.lastName}`
-                          return (
-                            <CommandItem
-                              key={p.id}
-                              value={fullName}
-                              onSelect={() => {
-                                setPatientId(p.id)
-                                setPatientPickerOpen(false)
-                              }}
-                            >
-                              <Check
-                                className={cn(
-                                  "mr-2 h-4 w-4",
-                                  patientId === p.id ? "opacity-100" : "opacity-0",
-                                )}
-                              />
-                              {fullName}
-                            </CommandItem>
-                          )
-                        })}
-                      </CommandGroup>
-                    </CommandList>
-                  </Command>
-                </PopoverContent>
-              </Popover>
+              <PatientPicker
+                id="patient"
+                value={patientId}
+                valueLabel={editingPatientName}
+                onChange={(patient) => setPatientId(patient.id)}
+                disabled={loading}
+                className="h-9"
+              />
             )}
           </div>
 

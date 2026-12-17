@@ -17,6 +17,7 @@ import {
 import { EmptyState } from "@/components/ui/empty-state"
 import { LoadFailureNotice } from "@/components/ui/load-failure"
 import type { DentalRecordDto } from "@/lib/api/types"
+import { recordTitle } from "@/lib/dental-records/libre"
 import { formatDT, formatDateFr } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { ZONES, zoneChipClass } from "@/lib/zones"
@@ -93,7 +94,7 @@ export function BulletinSeancesDialog({ open, onOpenChange, records, failed, onR
               {seances.map((record) => {
                 const inputId = `bulletin-seance-${record.id}`
                 const acts = record.acts ?? []
-                const names = acts.length > 0 ? acts.map((a) => a.procedureName).join(" · ") : record.procedureType
+                const names = acts.length > 0 ? acts.map((a) => a.procedureName).join(" · ") : recordTitle(record)
                 const teeth = (record.toothNumbers ?? []).join(", ")
                 const added = onBulletin(record)
                 return (

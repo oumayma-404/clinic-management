@@ -67,6 +67,20 @@ public class PatientRepository : IPatientRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlySet<Guid>> GetIdsMatchingSearchAsync(
+        Guid clinicId,
+        string searchTerm,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = await MatchingIds(_context.Patients.Where(p => p.ClinicId == clinicId), searchTerm)
+            .ToListAsync(cancellationToken);
+        return ids.ToHashSet();
+    }
+
+    /// <summary>The ids <see cref="ApplySearch"/> finds, as a subquery a record list ORs beside its own matches.</summary>
+    internal static IQueryable<Guid> MatchingIds(IQueryable<Patient> patients, string? searchTerm) =>
+        ApplySearch(patients, searchTerm).Select(p => p.Id);
+
     public async Task<Patient?> GetByIdWithAppointmentsAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.Patients
@@ -170,7 +184,7 @@ public class PatientRepository : IPatientRepository
     /// only way two reads can share the rule instead of holding a copy each: a second copy is exactly how the
     /// files directory would come to disagree with the patients list about which « Béchir » exists.</para>
     /// </summary>
-    private static IQueryable<Patient> ApplySearch(IQueryable<Patient> query, string? searchTerm)
+    internal static IQueryable<Patient> ApplySearch(IQueryable<Patient> query, string? searchTerm)
     {
         var pattern = SearchTerm.ToLikePattern(searchTerm);
         if (pattern is null)
@@ -488,6 +502,13 @@ public class PatientRepository : IPatientRepository
     {
         return await _context.Patients
             .CountAsync(p => p.ClinicId == clinicId, cancellationToken);
+    }
+
+    public async Task<bool> NumberTakenAsync(Guid clinicId, int number, CancellationToken cancellationToken = default)
+    {
+        // `IX_Patients_ClinicId_Number` serves this; the unique constraint behind it still decides a race.
+        return await _context.Patients
+            .AnyAsync(p => p.ClinicId == clinicId && p.Number == number, cancellationToken);
     }
 
     public async Task<Patient> AddAsync(Patient patient, CancellationToken cancellationToken = default)

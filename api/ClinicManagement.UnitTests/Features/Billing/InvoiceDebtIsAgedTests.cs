@@ -88,6 +88,20 @@ public class InvoiceDebtIsAgedTests
         return Assert.Single(result.Value!.Items);
     }
 
+    private async Task<ReceivablesPageDto> SearchAsync(string term, params Guid[] patientsRuleMatches)
+    {
+        _patients.Setup(r => r.GetIdsMatchingSearchAsync(ClinicId, term, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(patientsRuleMatches.ToHashSet());
+        var handler = new GetReceivablesQueryHandler(
+            _invoices.Object, _plans.Object, _patients.Object, _clinicResolver.Object,
+            NullLogger<GetReceivablesQueryHandler>.Instance);
+
+        var result = await handler.Handle(new GetReceivablesQuery { SearchTerm = term }, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        return result.Value!;
+    }
+
     /// <summary>N clinic-local days before today, as the instant an issue date would hold.</summary>
     private static DateTime DaysAgo(int days) =>
         ClinicClock.StartOfLocalDayUtc(ClinicClock.ClinicToday().AddDays(-days));
@@ -207,5 +221,27 @@ public class InvoiceDebtIsAgedTests
         var row = await RowAsync();
 
         Assert.Equal(2000.000m, row.TotalOutstanding);
+    }
+
+    [Fact]
+    public async Task A_Debtor_Is_Found_By_Their_Patient_Number()
+    {
+        InvoiceDebt(150m, DaysAgo(3));
+
+        var page = await SearchAsync("N° 247", PatientId);
+
+        Assert.Equal(PatientId, Assert.Single(page.Items).PatientId);
+        Assert.Equal(150m, page.TotalOutstanding);
+    }
+
+    [Fact]
+    public async Task A_Debtor_The_Patients_Rule_Does_Not_Match_Is_Not_Listed()
+    {
+        InvoiceDebt(150m, DaysAgo(3));
+
+        var page = await SearchAsync("N° 248");
+
+        Assert.Empty(page.Items);
+        Assert.Equal(0m, page.TotalOutstanding);
     }
 }
