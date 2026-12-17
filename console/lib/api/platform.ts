@@ -967,3 +967,123 @@ export async function fetchNewsAudience(token: string): Promise<PlatformNewsAudi
 export async function fetchNewsHistory(token: string): Promise<PlatformNewsBroadcast[]> {
   return consoleFetch<PlatformNewsBroadcast[]>("/platform/news", { token });
 }
+
+// ── « Utilisation » (console-usage-live) ───────────────────────────────────────────────────────────────────────
+
+/** One Tunisian day of every cabinet's use, computed by the server when the page asks. No patient, no amount. */
+export interface PlatformUsage {
+  /** `AAAA-MM-JJ`. */
+  day: string;
+  dayLabel: string;
+  previousDay: string;
+  /** Null when `day` is today. */
+  nextDay: string | null;
+  computedAt: string;
+  figures: PlatformUsageFigures;
+  /** Cabinets that recorded something or opened the app that day, busiest first. */
+  cabinets: PlatformUsageCabinet[];
+  notOpened: { clinicId: string; name: string }[];
+  /** The 8 days ending on `day`, all cabinets. */
+  lastDays: { day: string; dayLabel: string; actions: number }[];
+  /** Monday → `day`; each week row's `dayActions` lines up with it. */
+  weekDayLabels: string[];
+  week: PlatformUsageWeekRow[];
+  /** Since the salle d'attente's first use, per cabinet. */
+  waitingRoom: PlatformUsageWaitingRoomRow[];
+  totals: PlatformUsageTotalsRow[];
+}
+
+export interface PlatformUsageFigures {
+  clinicsWorked: number;
+  clinicsTotal: number;
+  actions: number;
+  arrived: number;
+  calledIn: number;
+  averageWaitMinutes: number | null;
+  weekToDate: number;
+  sameDaysLastWeek: number;
+}
+
+export interface PlatformUsageCabinet {
+  clinicId: string;
+  name: string;
+  city: string | null;
+  /** « Payé jusqu'au 02/01/2028 », « Essai jusqu'au 19/12/2026 »… built server-side. */
+  coverLabel: string;
+  actions: number;
+  firstAt: string | null;
+  lastAt: string | null;
+  hours: { hour: number; actions: number }[];
+  /** Who acted (busiest first), then who only opened the app (`actions` 0). */
+  staff: PlatformUsageStaff[];
+  actionCounts: { label: string; count: number }[];
+  appointmentsToday: PlatformUsageAppointments;
+  waitingRoomToday: PlatformUsageWait;
+}
+
+export interface PlatformUsageStaff {
+  staffName: string;
+  staffRole: string;
+  actions: number;
+  firstAt: string | null;
+  lastAt: string | null;
+  deviceLabel: string | null;
+  openedAt: string | null;
+}
+
+export interface PlatformUsageAppointments {
+  booked: number;
+  done: number;
+  withFiche: number;
+  noShow: number;
+  awaitingClosure: number;
+  upcoming: number;
+  cancelled: number;
+  setAside: number;
+}
+
+export interface PlatformUsageWait {
+  arrived: number;
+  calledIn: number;
+  finished: number;
+  walkIns: number;
+  averageWaitMinutes: number | null;
+  longestWaitMinutes: number | null;
+}
+
+export interface PlatformUsageWeekRow {
+  clinicId: string;
+  name: string;
+  dayActions: number[];
+  weekToDate: number;
+  lastWeek: number;
+}
+
+export interface PlatformUsageWaitingRoomRow extends PlatformUsageWait {
+  clinicId: string;
+  name: string;
+}
+
+export interface PlatformUsageTotalsRow {
+  clinicId: string;
+  name: string;
+  patients: number;
+  appointments: number;
+  upcomingAppointments: number;
+  ficheCount: number;
+  devisCount: number;
+  noteCount: number;
+  documentCount: number;
+  fileCount: number;
+}
+
+/** A day that is not `AAAA-MM-JJ`. */
+export const USAGE_DAY_INVALID_CODE = "usage_day_invalid";
+
+/** A day after today. */
+export const USAGE_DAY_IN_FUTURE_CODE = "usage_day_in_future";
+
+export async function fetchUsage(token: string, day?: string): Promise<PlatformUsage> {
+  const suffix = day ? `?day=${encodeURIComponent(day)}` : "";
+  return consoleFetch<PlatformUsage>(`/platform/usage${suffix}`, { token });
+}

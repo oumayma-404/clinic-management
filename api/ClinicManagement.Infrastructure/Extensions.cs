@@ -326,6 +326,9 @@ public static class Extensions
         // with a portfolio of « jamais mesuré » and no history to backfill from.
         services.AddScoped<IClinicActivityRepository, ClinicActivityRepository>();
 
+        // The console's « Utilisation » page (console-usage-live): read when the page opens, never stored.
+        services.AddScoped<IPlatformUsageRepository, PlatformUsageRepository>();
+
         // The console's access ledger (platform-console Part 3). Unconditional for the same reason: the console
         // controllers are unreachable without the listener, and a ledger registered behind a capability would fail
         // to resolve on precisely the deployment where somebody switched the console on.

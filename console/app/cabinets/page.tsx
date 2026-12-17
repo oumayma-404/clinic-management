@@ -79,6 +79,12 @@ export default async function CabinetsPage({ searchParams }: PageProps) {
             wraps rather than collapsing behind a hamburger, because these few items fit at 320 px on two lines. */}
         <div className="flex flex-wrap items-center gap-2">
           <Link
+            href="/utilisation"
+            className="inline-flex min-h-11 items-center rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/50"
+          >
+            Utilisation
+          </Link>
+          <Link
             href="/journal"
             className="inline-flex min-h-11 items-center rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/50"
           >
