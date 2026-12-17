@@ -292,6 +292,7 @@ how it was built, `notes.md` is what shipped.
 - [`gestionnaire-role`](features/gestionnaire-role/notes.md) — « Gestionnaire » : tout l'admin sauf le tableau de bord, Factures / Caisse / Chèques, le journal et le mode discret, et jamais un compte admin
 - [`secretary-wider-access`](features/secretary-wider-access/notes.md) — La secrétaire fait les devis, supprime dans le dossier patient, gère les patients et les catalogues (2026-11-28) · les corrections d'argent restent fermées
 - [`money-discreet-mode`](features/money-discreet-mode/notes.md) — « Mode discret » : un clic masque l'argent du cabinet sur tous les postes, le mot de passe (ou un code) de l'admin le réaffiche
+- [`sign-in-alerts`](features/sign-in-alerts/notes.md) — A refused sign-in is logged with the address typed (never text that is not one — it may be a password), at all six credential doors · the vendor is e-mailed in five cases, never more than ten an hour
 - [`multi-tenant-cloud`](features/multi-tenant-cloud/notes.md) — Three deployment topologies, one capability per question (US-1 / Part A) · The hosted runtime can be watched, and it cannot race itself (US-6 / Part F) · Every blob knows whose it is (US-5 / Part E)
 - [`windows-desktop-app`](features/windows-desktop-app/notes.md) — Local-disk file storage (Phase 2) · Connectivity awareness (Phase 3, Local mode) · LAN hosting & security gates (Phase 4, Local mode) · Packaging, installers & manual backup (Phase 5, Local mode)
 

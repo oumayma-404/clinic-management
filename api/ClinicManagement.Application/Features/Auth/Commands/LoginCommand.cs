@@ -1,6 +1,7 @@
 using MediatR;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
+using ClinicManagement.Application.Common.SignIn;
 using ClinicManagement.Application.DTOs;
 using ClinicManagement.Application.Features.Auth.Sessions;
 using ClinicManagement.Domain.Entities;
@@ -12,10 +13,11 @@ namespace ClinicManagement.Application.Features.Auth.Commands;
 /// Local-mode login: authenticates an email + password against a local account
 /// and returns an app-signed JWT. No-op / not used in Cloud mode.
 /// </summary>
-public class LoginCommand : IRequest<Result<LoginResultDto>>
+public class LoginCommand : IRequest<Result<LoginResultDto>>, ICredentialAttempt
 {
     public string Email { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
+    public SignInDoor Door => SignInDoor.ClinicSignIn;
 
     /// <summary>
     /// The one-time code, where the account holds a second factor
