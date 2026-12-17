@@ -223,6 +223,21 @@ public class StaffNotification : AggregateRoot<Guid>
         return notification;
     }
 
+    /// <summary>
+    /// « Votre filleul s'est abonné » (<c>clinic-referral</c>), for the referrer's administrators only — the remise is
+    /// about what the cabinet pays its software vendor, which reception does not see. No actor: the vendor recorded the
+    /// friend's payment, nobody at this cabinet did anything. Deep-links to « Abonnement », where the remise is shown.
+    /// </summary>
+    public static StaffNotification ForReferralReward(
+        Guid id, Guid clinicId, string title, string message, DateTime effectiveFeedTimeUtc)
+    {
+        var notification = new StaffNotification(
+            id, clinicId, NotificationCategory.ReferralRewardEarned, title, message,
+            effectiveFeedTimeUtc, NotificationTargetKind.Subscription);
+        notification.TargetRole = User.RoleAdmin;
+        return notification;
+    }
+
     /// <summary>A congé event: for one secretary (<paramref name="targetUserId"/>) or, when null, for every admin.</summary>
     public static StaffNotification ForStaffLeave(
         Guid id, Guid clinicId, NotificationCategory category, string title, string message,

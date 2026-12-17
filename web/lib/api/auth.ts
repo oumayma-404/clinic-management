@@ -163,6 +163,16 @@ export interface ClinicSignUpRequest {
    * field collected and not sent is a step silently discarded between the form and the clinic.
    */
   workingHoursJson?: string;
+  /**
+   * clinic-referral: the parrainage code typed, or carried by `?parrain=`. Refused with `referral_code_unknown` when
+   * it names no cabinet — a fact about what was typed, so it reveals nothing about the address.
+   */
+  referralCode?: string;
+}
+
+/** « Invité par … » under the code field: the inviting cabinet's name, and nothing else. */
+export interface ReferralCodeLookupDto {
+  referrerName: string;
 }
 
 /**
@@ -242,6 +252,13 @@ export const authApi = {
   /** Spends the sign-up link and, on success, opens the cabinet in this browser (through the BFF: it writes cookies). */
   verifySignUp: async (token: string, device: SessionDeviceFields = {}): Promise<ClinicSignUpVerificationDto> =>
     postSessionDoor<ClinicSignUpVerificationDto>('/bff/auth/signup/verify', { token, ...device }),
+
+  /**
+   * clinic-referral: who a parrainage code belongs to. Anonymous like the sign-up it serves; a 404 carrying
+   * `referral_code_unknown` is « Code inconnu », any other failure is « couldn't check » — never the same picture.
+   */
+  lookupReferralCode: async (code: string): Promise<ReferralCodeLookupDto> =>
+    apiGet<ReferralCodeLookupDto>(`/auth/referral-codes/${encodeURIComponent(code)}`, undefined, null),
 
   /**
    * Asks for a reset link. Anonymous by definition — whoever calls this cannot sign in.

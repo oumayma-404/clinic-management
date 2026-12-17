@@ -32,6 +32,9 @@ public class ClinicSignUpRequest
     /// what <c>WorkingHoursResolver</c> already means by « none ».
     /// </summary>
     public string? WorkingHoursJson { get; set; }
+
+    /// <summary>Optional parrainage code (<c>clinic-referral</c>), typed or carried by <c>?parrain=</c>.</summary>
+    public string? ReferralCode { get; set; }
 }
 
 /// <summary>The verification link's payload — the raw token, which exists only in the email that carried it.</summary>

@@ -25,4 +25,9 @@ public record RecordSubscriptionPeriodRequest(
     string? Method,
     string? Reference,
     string? Note,
-    bool IncludesReminders = false);
+    bool IncludesReminders = false,
+    // clinic-referral: spend every available parrainage remise on this payment. The count the sheet showed is sent
+    // back so a remise earned meanwhile cannot silently change the price (409 referral_rewards_changed).
+    bool ApplyReferralRewards = false,
+    int? ExpectedReferralRewardCount = null,
+    decimal? ListAmountDt = null);

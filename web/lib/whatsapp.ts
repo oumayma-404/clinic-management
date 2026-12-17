@@ -91,3 +91,12 @@ export function labOrderFollowUpMessage(
     `Pouvez-vous nous indiquer où il en est ? Merci.`
   )
 }
+
+/**
+ * A `wa.me` link with **no recipient**: WhatsApp opens its contact picker with `text` already typed — what a
+ * dentist sharing a parrainage code with a colleague wants (`clinic-referral`). Here rather than at the call site so
+ * `wa.me` stays composed in one file.
+ */
+export function whatsAppShareUrl(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text.trim())}`
+}

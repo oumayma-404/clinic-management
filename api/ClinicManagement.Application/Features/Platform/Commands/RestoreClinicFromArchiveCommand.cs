@@ -6,6 +6,7 @@ using ClinicManagement.Application.Features.Backup.Archive;
 using ClinicManagement.Application.Features.Clinics;
 using ClinicManagement.Application.Features.Platform.Dtos;
 using ClinicManagement.Application.Features.Subscriptions;
+using ClinicManagement.Application.Features.Subscriptions.Referrals;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
@@ -224,6 +225,13 @@ public class RestoreClinicFromArchiveCommandHandler
                 // new one does: what it had before is the vendor's own ledger, which an archive never carries.
                 await LocalClinicProvisioning.StageEntitlementAsync(
                     restoredClinic.Id, _subscriptions, _subscriptionPolicy, cancellationToken);
+
+                // clinic-referral: the archive never carries the referral code (it is unique across the install), so
+                // a re-created cabinet is minted a fresh one, as a new cabinet would be.
+                if (restoredClinic.ReferralCode is null)
+                {
+                    await ReferralCodeMinter.AssignAsync(restoredClinic, _clinics, cancellationToken);
+                }
 
                 await PlatformAccessLedger.RecordAsync(
                     _accessEntries,

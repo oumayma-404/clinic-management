@@ -301,8 +301,8 @@ public class IncludedRemindersTests
         return new RecordSubscriptionPeriodCommandHandler(
             _harness.Clinics.Object, _harness.Users.Object, _harness.Subscriptions, _journal,
             new FakePlatformSession { AccountId = AccountId, Email = "vendeur@editeur.tn" },
-            _harness.UnitOfWork.Object, scope, NullLogger<RecordSubscriptionPeriodCommandHandler>.Instance,
-            availability.Object, Starter(sells));
+            _harness.UnitOfWork.Object, scope, _harness.Referrals.Object, _harness.StaffNotifications.Object,
+            NullLogger<RecordSubscriptionPeriodCommandHandler>.Instance, availability.Object, Starter(sells));
     }
 
     private static RecordSubscriptionPeriodCommand AYear(bool withReminders) => new()

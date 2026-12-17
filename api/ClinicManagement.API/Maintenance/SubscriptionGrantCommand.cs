@@ -86,6 +86,8 @@ public static class SubscriptionGrantCommand
                 scope.ServiceProvider.GetRequiredService<IClinicRepository>(),
                 scope.ServiceProvider.GetRequiredService<IUserRepository>(),
                 scope.ServiceProvider.GetRequiredService<IUnitOfWork>(),
+                scope.ServiceProvider.GetRequiredService<IReferralRepository>(),
+                scope.ServiceProvider.GetRequiredService<IStaffNotificationRepository>(),
                 scope.ServiceProvider
                     .GetRequiredService<ILoggerFactory>()
                     .CreateLogger<GrantSubscriptionPeriodCommandHandler>());

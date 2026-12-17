@@ -238,5 +238,12 @@ public enum NotificationCategory
     /// One row per cabinet; crossing 95 % replaces the 80 % row with a NEW one so it badges the bell again, and the row
     /// goes once usage falls back under 75 % — which is what re-arms the alert.
     /// </summary>
-    StorageNearlyFull = 30
+    StorageNearlyFull = 30,
+
+    /// <summary>
+    /// A cabinet this one invited has made its first payment, and the remise it earns waits for this cabinet's next
+    /// payment (<c>clinic-referral</c>). One row per referral, ever — <c>Referral.RewardNoticedAtUtc</c> is the dedupe.
+    /// Admins only, in-app only: it is good news about the next invoice, not something to act on from a lock screen.
+    /// </summary>
+    ReferralRewardEarned = 31
 }

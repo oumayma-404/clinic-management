@@ -30,6 +30,9 @@ import { refusalFor } from "@/lib/api/upload-policy"
 import { useUploadPolicy } from "@/lib/hooks/use-upload-policy"
 import { useDemo } from "@/lib/demo/demo-context"
 import { refuseInDemo } from "@/lib/demo/refuse-in-demo"
+import { ApiError } from "@/lib/api/client"
+import { normalizeReferralCode } from "@/lib/referral"
+import { ReferralCodeField, type ReferralCodeCheck } from "@/components/signup/referral-code-field"
 import { USER_ROLE_LABELS_FR } from "@/lib/api/users"
 
 const tunisianGovernorates = TUNISIAN_GOVERNORATES
@@ -78,6 +81,8 @@ export type SetupWizardFlow = "setup" | "signup"
 interface SetupWizardProps {
   onComplete: () => void
   flow?: SetupWizardFlow
+  /** clinic-referral: a parrainage code carried by the link (`/signup?parrain=`). Sign-up flow only. */
+  initialReferralCode?: string
 }
 
 /**
@@ -87,8 +92,12 @@ interface SetupWizardProps {
  */
 const DEFAULT_TRIAL_DAYS = 30
 
-export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardProps) {
+export default function SetupWizard({ onComplete, flow = "setup", initialReferralCode }: SetupWizardProps) {
   const isSignup = flow === "signup"
+  // clinic-referral: the code from the link, editable; and what its lookup said, so a code that names no cabinet
+  // holds « Suivant » on step 1 rather than being refused after the whole form has been filled.
+  const [referralCode, setReferralCode] = useState(initialReferralCode ?? "")
+  const [referralCheck, setReferralCheck] = useState<ReferralCodeCheck>("unchecked")
   // The server's own neutral sentence, shown verbatim once a signup is accepted. Non-null IS the success state.
   const [signupAcknowledgement, setSignupAcknowledgement] = useState<string | null>(null)
   const router = useRouter()
@@ -248,6 +257,10 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
   }
 
   const isStep1Valid = () => {
+    // A code typed on the public sign-up must be complete and must name a cabinet (a failed check does not block).
+    if (isSignup && (referralCheck === "unknown" || referralCheck === "incomplete" || referralCheck === "checking")) {
+      return false
+    }
     // Local first-run: the admin account email (step 2) is the clinic's contact email, so a separate
     // clinic email isn't collected here (it would otherwise be dropped on submit).
     if (isLocalMode) {
@@ -352,6 +365,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
           },
           // No « Horaires » step on the public flow, so no hours are sent: the cabinet starts with no restriction
           // and sets them in « Paramètres ».
+          referralCode: normalizeReferralCode(referralCode) || undefined,
         })
         setSignupAcknowledgement(result.message)
         setIsLoading(false)
@@ -400,6 +414,15 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
       // Redirect to app immediately after successful creation
       window.location.href = "/"
     } catch (err) {
+      // clinic-referral: the server refused the code (it can stop naming a cabinet between the check and the
+      // submit). Its field is on step 1, so the refusal goes there, beside it, rather than on the last step.
+      if (err instanceof ApiError && err.code === "referral_code_unknown") {
+        setCurrentStep(1)
+        setReferralCheck("unknown")
+        setError(getErrorMessage(err))
+        setIsLoading(false)
+        return
+      }
       // Single formatting point (lib/errors): keeps the French fallback when the thrown value carries
       // no usable message, instead of rendering a bare `undefined`/transport string.
       setError(getErrorMessage(err, "La création du cabinet a échoué. Veuillez réessayer."))
@@ -588,7 +611,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                   <p className="text-muted-foreground">Parlez-nous de votre cabinet</p>
                 </div>
 
-                <div className="grid md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-2">
                     <Label htmlFor="clinic-name" className="text-sm font-medium">
                       Nom du cabinet <span className="text-destructive">*</span>
@@ -634,7 +657,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                   />
                 </div>
 
-                <div className="grid md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-2">
                     <Label htmlFor="phone" className="text-sm font-medium">
                       Numéro de téléphone <span className="text-destructive">*</span>
@@ -667,6 +690,10 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                     </div>
                   )}
                 </div>
+
+                {isSignup && (
+                  <ReferralCodeField value={referralCode} onChange={setReferralCode} onCheck={setReferralCheck} />
+                )}
 
                 {/*
                   No logo on the public door. Blobs are keyed `clinics/{clinicId}/…` and the clinic does not
@@ -758,7 +785,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
                         required
                       />
                     </div>
-                    <div className="grid md:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-2">
                         <Label htmlFor="admin-password" className="text-sm font-medium">
                           Mot de passe <span className="text-destructive">*</span>
@@ -866,7 +893,7 @@ export default function SetupWizard({ onComplete, flow = "setup" }: SetupWizardP
 
                   {role === "doctor" && (
                     <div className="space-y-4 pt-4 border-t">
-                      <div className="grid md:grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="space-y-2">
                           <Label htmlFor="first-name" className="text-sm font-medium">
                             Prénom <span className="text-destructive">*</span>

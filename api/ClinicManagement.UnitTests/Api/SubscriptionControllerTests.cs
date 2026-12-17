@@ -93,6 +93,15 @@ public class SubscriptionControllerTests
         Assert.Null(MethodPolicy(nameof(SubscriptionController.GetSubscription)));
     }
 
+    // clinic-referral: the parrainage card and « enter a code later » are for whoever runs the cabinet (admin or
+    // gestionnaire, like the history) — the remise is about what the cabinet pays its vendor, never reception's.
+    [Fact]
+    public void The_Parrainage_Actions_Are_For_Whoever_Runs_The_Cabinet()
+    {
+        Assert.Equal(AuthorizationPolicies.AdminOrManager, MethodPolicy(nameof(SubscriptionController.GetReferrals)));
+        Assert.Equal(AuthorizationPolicies.AdminOrManager, MethodPolicy(nameof(SubscriptionController.ApplyReferralCode)));
+    }
+
     // A new action here must decide its own policy. Without this, an action added later inherits `AnyClinicRole` —
     // which for a *read of the vendor's money* would widen the AC-2.2 exception by omission.
     [Fact]
@@ -102,6 +111,8 @@ public class SubscriptionControllerTests
         {
             nameof(SubscriptionController.GetSubscription),
             nameof(SubscriptionController.GetHistory),
+            nameof(SubscriptionController.GetReferrals),
+            nameof(SubscriptionController.ApplyReferralCode),
         };
 
         var actions = typeof(SubscriptionController)

@@ -665,5 +665,16 @@ public sealed record DataMigrationCounts(
     /// a clinic authored itself is not expected to have one and a protocol a clinic deleted on purpose is not
     /// reported — only a seeded act that never received its own.</para>
     /// </summary>
-    int? SeededActsWithoutStepProtocol = null
+    int? SeededActsWithoutStepProtocol = null,
+    /// <summary>
+    /// Cabinets with no parrainage code (<c>clinic-referral</c>). Must be 0 — every construction door mints one
+    /// and the migration backfilled the rest. Remedy: re-run <c>AddClinicReferrals.BackfillReferralCodesSql</c>,
+    /// which touches NULL rows only. Null before the column exists.
+    /// </summary>
+    int? ClinicsWithoutReferralCode = null,
+    /// <summary>
+    /// Cabinets that have spent more parrainage remises than <c>ReferralRewardPolicy.MaxRewards</c> on payments that
+    /// still stand. Must be 0. Remedy: cancel the extra payment in the console, which gives its remises back.
+    /// </summary>
+    int? ReferrersOverRewardLimit = null
 );

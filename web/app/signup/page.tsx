@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import SetupWizard from "@/components/setup-wizard"
 import { authApi } from "@/lib/api/auth"
 import { CAPABILITY_PROBE_TIMEOUT_MS, withTimeout } from "@/lib/capability-probe"
+import { REFERRAL_QUERY_KEY } from "@/lib/referral"
 
 /**
  * The public door onto a hosted backend — and, since the two flows were unified, **the same wizard `/setup`
@@ -29,9 +30,13 @@ import { CAPABILITY_PROBE_TIMEOUT_MS, withTimeout } from "@/lib/capability-probe
 export default function SignUpPage() {
   const [isProbing, setIsProbing] = useState(true)
   const [signupClosed, setSignupClosed] = useState(false)
+  // clinic-referral: `/signup?parrain=K7M4QX` prefills the code. Read in the effect, not through `useSearchParams`, so
+  // the page needs no Suspense boundary — the probe below already holds the form until the effect has run.
+  const [referralCode, setReferralCode] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     let cancelled = false
+    setReferralCode(new URLSearchParams(window.location.search).get(REFERRAL_QUERY_KEY) ?? undefined)
 
     const probe = async () => {
       try {
@@ -92,7 +97,7 @@ export default function SignUpPage() {
 
   // `onComplete` is a no-op: in the signup flow the wizard ends on its own « Vérifiez votre boîte mail » panel
   // rather than handing control back — nothing exists yet to navigate into.
-  return <SetupWizard flow="signup" onComplete={() => {}} />
+  return <SetupWizard flow="signup" onComplete={() => {}} initialReferralCode={referralCode} />
 }
 
 /** The centred column the two pre-wizard states share. Wide content is the wizard's own concern. */

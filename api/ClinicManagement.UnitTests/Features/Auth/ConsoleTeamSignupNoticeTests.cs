@@ -138,6 +138,7 @@ public class ConsoleTeamSignupNoticeTests
             Sender(sent).Object,
             appUrl.Object,
             Accounts(Oumayma, Eya).Object,
+            new Mock<IReferralRepository>().Object,
             Mock.Of<ISessionOpener>(),
             new Mock<ILogger<VerifyClinicSignUpCommandHandler>>().Object);
 

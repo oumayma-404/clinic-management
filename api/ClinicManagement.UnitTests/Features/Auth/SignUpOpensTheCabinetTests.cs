@@ -62,6 +62,7 @@ public class SignUpOpensTheCabinetTests
             Sender(sent).Object,
             appUrl.Object,
             Accounts(Oumayma, Eya).Object,
+            new Mock<IReferralRepository>().Object,
             opener.Object,
             new Mock<ILogger<VerifyClinicSignUpCommandHandler>>().Object);
 
@@ -117,6 +118,7 @@ public class SignUpOpensTheCabinetTests
             Sender(sent).Object,
             appUrl.Object,
             Accounts(Oumayma, Eya).Object,
+            new Mock<IReferralRepository>().Object,
             opener.Object,
             new Mock<ILogger<VerifyClinicSignUpCommandHandler>>().Object);
 

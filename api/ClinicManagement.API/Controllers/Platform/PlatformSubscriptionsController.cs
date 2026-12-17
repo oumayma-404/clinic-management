@@ -3,6 +3,7 @@ using ClinicManagement.API.Models;
 using ClinicManagement.Application.Common.Authorization;
 using ClinicManagement.Application.Features.Platform.Commands;
 using ClinicManagement.Application.Features.Platform.Dtos;
+using ClinicManagement.Application.Features.Subscriptions.Referrals;
 using Hangfire;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -73,6 +74,9 @@ public class PlatformSubscriptionsController : ApiControllerBase
                 Reference = request.Reference,
                 Note = request.Note,
                 IncludesReminders = request.IncludesReminders,
+                ApplyReferralRewards = request.ApplyReferralRewards,
+                ExpectedReferralRewardCount = request.ExpectedReferralRewardCount,
+                ListAmountDt = request.ListAmountDt,
             },
             cancellationToken);
 
@@ -88,12 +92,13 @@ public class PlatformSubscriptionsController : ApiControllerBase
             return Ok(result.Value);
         }
 
-        return HandleFailure(
-            result,
-            result.Code is RecordSubscriptionPeriodCommandHandler.UnknownClinicCode
-                or SetClinicRemindersIncludedFromConsoleCommandHandler.NotSoldCode
-                ? StatusCodes.Status404NotFound
-                : StatusCodes.Status400BadRequest);
+        return HandleFailure(result, result.Code switch
+        {
+            RecordSubscriptionPeriodCommandHandler.UnknownClinicCode => StatusCodes.Status404NotFound,
+            SetClinicRemindersIncludedFromConsoleCommandHandler.NotSoldCode => StatusCodes.Status404NotFound,
+            ReferralRefusals.RewardsChangedCode => StatusCodes.Status409Conflict,
+            _ => StatusCodes.Status400BadRequest,
+        });
     }
 
     /// <summary>

@@ -9,6 +9,8 @@ using ClinicManagement.Application.Features.Auth.Sessions;
 using ClinicManagement.Application.Features.Clinics;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
+using ClinicManagement.Domain.Services;
+using ClinicManagement.Domain.Enums;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -77,6 +79,7 @@ public class VerifyClinicSignUpCommandHandler
     private readonly ITransactionalEmailSender _emailSender;
     private readonly IPublicAppUrlProvider _appUrl;
     private readonly IPlatformAccountRepository _platformAccounts;
+    private readonly IReferralRepository _referrals;
     private readonly ISessionOpener _sessionOpener;
     private readonly ILogger<VerifyClinicSignUpCommandHandler> _logger;
 
@@ -94,6 +97,7 @@ public class VerifyClinicSignUpCommandHandler
         ITransactionalEmailSender emailSender,
         IPublicAppUrlProvider appUrl,
         IPlatformAccountRepository platformAccounts,
+        IReferralRepository referrals,
         ISessionOpener sessionOpener,
         ILogger<VerifyClinicSignUpCommandHandler> logger)
     {
@@ -110,6 +114,7 @@ public class VerifyClinicSignUpCommandHandler
         _emailSender = emailSender;
         _appUrl = appUrl;
         _platformAccounts = platformAccounts;
+        _referrals = referrals;
         _sessionOpener = sessionOpener;
         _logger = logger;
     }
@@ -175,6 +180,24 @@ public class VerifyClinicSignUpCommandHandler
                 // Passed through raw: `ProvisionAsync` runs it through WorkingHoursSerializer.Normalize, the same
                 // one first-run setup's hours go through, so both doors produce an identically-shaped Clinic.
                 WorkingHoursJson: signup.WorkingHoursJson);
+
+            // clinic-referral: who invited this cabinet, staged into the provision's one save. Resolved now rather than at
+            // sign-up — the referrer may have left in between — and a code that no longer resolves provisions the
+            // cabinet without a referral: a parrainage never fails a sign-up.
+            if (signup.ReferralCode is { } referralCode
+                && ReferralCodeFormat.IsWellFormed(referralCode)
+                && await _referrals.FindByCodeAsync(referralCode, cancellationToken) is { } referrer)
+            {
+                await _referrals.AddAsync(
+                    Referral.Create(
+                        referrer.ClinicId,
+                        provisionRequest.ClinicId,
+                        referralCode,
+                        ReferralRewardPolicy.PercentPerReward,
+                        ReferralSource.Signup,
+                        nowUtc),
+                    cancellationToken);
+            }
 
             // ⚠️ No ITenantScope.UseClinic here, deliberately. `provision-clinic` declares one because it has no
             // HTTP context at all; this request does, and the seed does not need a scope — ClinicCatalogSeeder

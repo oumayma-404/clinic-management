@@ -256,6 +256,18 @@ function Consequence({ preview }: { preview: PlatformCancellationPreview | null 
       <p className="mt-1 text-muted-foreground">
         État après l&apos;annulation : {preview.stateLabel}.
       </p>
+      {preview.referralRewardsReturned ? (
+        <p className="mt-1 text-muted-foreground">
+          {preview.referralRewardsReturned > 1
+            ? `${preview.referralRewardsReturned} remises parrainage redeviendront disponibles.`
+            : "1 remise parrainage redeviendra disponible."}
+        </p>
+      ) : null}
+      {preview.referralRewardLostBy ? (
+        <p className="mt-1 text-muted-foreground">
+          {preview.referralRewardLostBy} perdra la remise que ce premier paiement lui a fait gagner.
+        </p>
+      ) : null}
     </div>
   );
 }

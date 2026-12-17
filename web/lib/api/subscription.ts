@@ -1,4 +1,4 @@
-import { apiGet } from './client';
+import { apiGet, apiPost } from './client';
 import type { PagedResponse, PageParams } from './paging';
 
 /**
@@ -89,6 +89,39 @@ export interface SubscriptionPeriodDto {
 
 export type SubscriptionHistoryPageDto = PagedResponse<SubscriptionPeriodDto>;
 
+/** Where one invited cabinet's remise stands (`clinic-referral`). The French word travels as `statusLabel`. */
+export type ReferralStatus = 'Trial' | 'Earned' | 'Used' | 'BeyondLimit';
+
+export interface ReferralItemDto {
+  clinicName: string;
+  city: string | null;
+  signedUpOn: string;
+  status: ReferralStatus;
+  statusLabel: string;
+  usedOn: string | null;
+}
+
+/**
+ * The cabinet's « Parrainage » card (`clinic-referral`). The offer's numbers come from the server — nothing here
+ * hard-codes 20 % or 5. **Admin only.**
+ */
+export interface ReferralSummaryDto {
+  code: string | null;
+  /** `{public address}/signup?parrain=CODE`; null when the deployment has no public address — then the code alone. */
+  shareUrl: string | null;
+  percentPerReward: number;
+  maxRewards: number;
+  usedCount: number;
+  availableCount: number;
+  /** What the next payment comes off: the available remises stacked, capped at 100. */
+  availablePercent: number;
+  items: ReferralItemDto[];
+  /** This cabinet's own parrain, if any. */
+  referredByName: string | null;
+  /** True while nobody invited this cabinet and it has not paid yet. */
+  canEnterCode: boolean;
+}
+
 export const subscriptionApi = {
   /**
    * The cabinet's state, dates, tariff and payment instructions.
@@ -108,4 +141,14 @@ export const subscriptionApi = {
    */
   history: async (params: PageParams): Promise<SubscriptionHistoryPageDto> =>
     apiGet<SubscriptionHistoryPageDto>('/subscription/history', params),
+
+  /** clinic-referral: the cabinet's code, the colleagues it invited and their remises. Admin only. */
+  referrals: async (): Promise<ReferralSummaryDto> => apiGet<ReferralSummaryDto>('/subscription/referrals'),
+
+  /**
+   * « Vous avez un code de parrainage ? » — before the first payment, once. Refusals carry a code
+   * (`referral_code_unknown` · `referral_code_own` · `referral_already_set` · `referral_too_late`).
+   */
+  applyReferralCode: async (code: string): Promise<ReferralSummaryDto> =>
+    apiPost<ReferralSummaryDto>('/subscription/referral', { code }),
 };

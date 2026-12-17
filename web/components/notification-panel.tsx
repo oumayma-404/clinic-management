@@ -25,6 +25,7 @@ import {
   type LucideIcon,
   DatabaseBackup,
   Server,
+  Gift,
   UserPlus,
   UserRoundCheck,
   X,
@@ -98,6 +99,8 @@ const CATEGORY_ICON: Record<string, LucideIcon> = {
   PhotoOriginalsCopyStale: Camera,
   // Phase 3: the cabinet's hosted storage crossed 80 % or 95 % of its ceiling. Opens « Abonnement », where APEXA is reached.
   StorageNearlyFull: HardDrive,
+  // clinic-referral — a cabinet this one invited made its first payment: a remise waits on the next one. Opens « Abonnement ».
+  ReferralRewardEarned: Gift,
 }
 
 /**
@@ -154,6 +157,8 @@ const CATEGORY_TONE: Record<string, string> = {
   AttendanceSchemaBlocked: "bg-warning-wash text-warning-ink",
   PhotoOriginalsCopyStale: "bg-warning-wash text-warning-ink",
   StorageNearlyFull: "bg-warning-wash text-warning-ink",
+  // Good news, nothing to act on: the success tone.
+  ReferralRewardEarned: "bg-success-wash text-success",
 }
 
 function relativeTime(iso: string): string {

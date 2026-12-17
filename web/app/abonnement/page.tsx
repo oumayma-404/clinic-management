@@ -7,6 +7,7 @@ import { CalendarClock, CreditCard, Lock, Mail, MessageCircle, Phone, ShieldAler
 
 import { AppShell } from "@/components/app-shell"
 import { ClinicGuard } from "@/components/clinic-guard"
+import { ReferralCard } from "@/components/subscription/referral-card"
 import { SubscriptionHistoryTable } from "@/components/subscription/subscription-history-table"
 import { Badge } from "@/components/ui/badge"
 import { AccessDeniedCard } from "@/components/ui/access-denied-card"
@@ -179,6 +180,9 @@ function AbonnementContent() {
               <StateCard subscription={subscription} />
               <ContactCard subscription={subscription} />
             </div>
+
+            {/* clinic-referral: the owner's — the remise is about what the cabinet pays APEXA. */}
+            {isAdmin && <ReferralCard />}
 
             <section className="space-y-3" aria-labelledby="historique-abonnement">
               <h2 id="historique-abonnement" className="text-lg font-semibold text-foreground">

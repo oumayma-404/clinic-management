@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using ClinicManagement.Domain.Entities;
+using ClinicManagement.Domain.Services;
 
 namespace ClinicManagement.Infrastructure.Persistence.Configurations;
 
@@ -33,6 +34,10 @@ public class ClinicConfiguration : IEntityTypeConfiguration<Clinic>
 
         builder.Property(c => c.Code)
             .HasMaxLength(20);
+
+        // clinic-referral: the code a cabinet shares to invite colleagues. Unique where set; the backfill fills every row.
+        builder.Property(c => c.ReferralCode)
+            .HasMaxLength(ReferralCodeFormat.MaxStoredLength);
 
         // The letterhead bands — storage keys, the same width as Doctor.CachetStorageKey.
         builder.Property(c => c.LetterheadHeaderStorageKey)
@@ -114,6 +119,10 @@ public class ClinicConfiguration : IEntityTypeConfiguration<Clinic>
         builder.HasIndex(c => c.Code)
             .IsUnique()
             .HasFilter("\"Code\" IS NOT NULL");
+
+        builder.HasIndex(c => c.ReferralCode)
+            .IsUnique()
+            .HasFilter("\"ReferralCode\" IS NOT NULL");
 
         builder.Property(c => c.CreatedAt)
             .IsRequired();

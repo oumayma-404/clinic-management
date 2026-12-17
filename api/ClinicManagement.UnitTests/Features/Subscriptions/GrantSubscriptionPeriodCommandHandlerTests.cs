@@ -36,6 +36,7 @@ public class GrantSubscriptionPeriodCommandHandlerTests
 
     private static GrantSubscriptionPeriodCommandHandler Handler(SubscriptionVendorHarness harness) =>
         new(harness.Subscriptions, harness.Clinics.Object, harness.Users.Object, harness.UnitOfWork.Object,
+            harness.Referrals.Object, harness.StaffNotifications.Object,
             NullLogger<GrantSubscriptionPeriodCommandHandler>.Instance);
 
     private static GrantSubscriptionPeriodCommand Grant(

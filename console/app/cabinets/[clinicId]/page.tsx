@@ -16,6 +16,7 @@ import {
   fetchClinicDetail,
   redirectIfPasswordChangeRequired,
   type PlatformClinicDetail,
+  type PlatformClinicReferral,
 } from "@/lib/api/platform";
 import { EM_DASH, formatBytes, formatCount, formatDate, formatDateTime, formatFreshness, formatMoney } from "@/lib/format";
 import { remindersLine } from "@/lib/reminders-line";
@@ -87,6 +88,9 @@ export default async function CabinetDetailPage({ params }: PageProps) {
         <Subscription detail={detail} />
 
         <Suspension detail={detail} />
+
+        {/* clinic-referral. Absent from an older API, so no heading renders over nothing. */}
+        {detail.referral ? <Referral referral={detail.referral} /> : null}
 
         {/* Absent, not present-and-empty, where the deployment does not sell vendor messaging (EC-16) — the server
             sends null and no heading renders at all. */}
@@ -164,6 +168,55 @@ export default async function CabinetDetailPage({ params }: PageProps) {
 }
 
 /**
+ * « Parrainage » (`clinic-referral`): the cabinet's code, who invited it, and the colleagues it invited with where each
+ * remise stands. Every figure is the server's fold — the same one the payment sheet above applies.
+ */
+function Referral({ referral }: { referral: PlatformClinicReferral }) {
+  const earned = referral.referralRewardsUsed + referral.referralRewardsAvailable;
+
+  return (
+    <section aria-labelledby="referral-heading" className="rounded-lg border border-border bg-card p-4">
+      <h2 id="referral-heading" className="text-base font-semibold">
+        Parrainage
+      </h2>
+
+      <dl className="mt-4 grid grid-cols-1 gap-x-4 gap-y-3 min-[380px]:grid-cols-2 lg:grid-cols-4">
+        <Figure label="Code" value={referral.referralCode ?? EM_DASH} />
+        <Figure label="Parrainé par" value={referral.referredByName ?? "Personne"} />
+        <Figure label="Remises gagnées" value={`${earned} sur ${referral.referralMaxRewards}`} />
+        <Figure
+          label="À appliquer au prochain paiement"
+          value={referral.referralRewardsAvailable > 0 ? `−${referral.referralAvailablePercent} %` : "Aucune"}
+        />
+      </dl>
+
+      {referral.items.length > 0 ? (
+        <ul className="mt-4 space-y-2">
+          {referral.items.map((item) => (
+            <li
+              key={item.clinicId}
+              className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-border p-3 text-sm"
+            >
+              <Link href={`/cabinets/${item.clinicId}`} className="font-medium underline-offset-2 hover:underline">
+                {item.name}
+                {item.city ? <span className="font-normal text-muted-foreground"> · {item.city}</span> : null}
+              </Link>
+              <span className="text-xs text-muted-foreground">
+                {item.referralStatusLabel}
+                {item.qualifiedOn ? ` · payé le ${formatDate(item.qualifiedOn)}` : ""}
+                {item.usedOn ? ` · remise utilisée le ${formatDate(item.usedOn)}` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 text-sm text-muted-foreground">Aucun cabinet inscrit avec ce code.</p>
+      )}
+    </section>
+  );
+}
+
+/**
  * The entitlement, and the ledger behind it (AC-3.1, AC-3.2, US-4).
  *
  * ⚠️ **Every cancelled entry stays listed, struck through and marked in WORDS as well.** A strike-through alone is
@@ -187,6 +240,7 @@ function Subscription({ detail }: { detail: PlatformClinicDetail }) {
           clinicId={clinic.clinicId}
           clinicName={clinic.name}
           endsOn={clinic.endsOn}
+          referral={detail.referral ?? null}
           remindersOffered={detail.messaging !== null && !detail.messaging.remindersIncluded}
         />
       </div>
@@ -217,7 +271,14 @@ function Subscription({ detail }: { detail: PlatformClinicDetail }) {
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className={entry.isCancelled ? "font-medium line-through" : "font-medium"}>
                   {entry.kindLabel}
-                  {entry.amountDt === null ? "" : ` · ${formatMoney(entry.amountDt)}`}
+                  {/* « 699,000 DT − 60 % parrainage → 279,600 DT »: the arrow leads straight to the amount received. */}
+                  {entry.listAmountDt != null && entry.referralRewardPercent
+                    ? ` · ${formatMoney(entry.listAmountDt)} − ${entry.referralRewardPercent} % parrainage →${
+                        entry.amountDt === null ? "" : ` ${formatMoney(entry.amountDt)}`
+                      }`
+                    : entry.amountDt === null
+                      ? ""
+                      : ` · ${formatMoney(entry.amountDt)}`}
                   {entry.methodLabel ? ` · ${entry.methodLabel}` : ""}
                 </span>
                 <span className="text-xs text-muted-foreground">{formatDate(entry.recordedOn)}</span>

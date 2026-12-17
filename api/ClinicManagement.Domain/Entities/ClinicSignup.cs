@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using ClinicManagement.Domain.Common;
+using ClinicManagement.Domain.Services;
 
 namespace ClinicManagement.Domain.Entities;
 
@@ -64,6 +65,13 @@ public class ClinicSignup : AggregateRoot<Guid>
     /// </summary>
     public string? WorkingHoursJson { get; private set; }
 
+    /// <summary>
+    /// The parrainage code typed (or carried by the link) at sign-up, normalised (<c>clinic-referral</c>). Kept on
+    /// the row because the verification link may be opened on another device, where the sign-up page's URL is gone.
+    /// Resolved to a cabinet only at verification — the referrer may have left in between.
+    /// </summary>
+    public string? ReferralCode { get; private set; }
+
     /// <summary>SHA-256 (hex) of the raw token. The raw token exists only in the email that was sent.</summary>
     public string TokenHash { get; private set; } = string.Empty;
 
@@ -90,7 +98,8 @@ public class ClinicSignup : AggregateRoot<Guid>
         string? address = null,
         string? city = null,
         string? doctorInfoJson = null,
-        string? workingHoursJson = null)
+        string? workingHoursJson = null,
+        string? referralCode = null)
     {
         var signup = new ClinicSignup
         {
@@ -101,7 +110,7 @@ public class ClinicSignup : AggregateRoot<Guid>
 
         signup.Renew(
             clinicName, fullName, passwordHash, tokenHash, nowUtc,
-            phone, address, city, doctorInfoJson, workingHoursJson);
+            phone, address, city, doctorInfoJson, workingHoursJson, referralCode);
         return signup;
     }
 
@@ -124,7 +133,8 @@ public class ClinicSignup : AggregateRoot<Guid>
         string? address = null,
         string? city = null,
         string? doctorInfoJson = null,
-        string? workingHoursJson = null)
+        string? workingHoursJson = null,
+        string? referralCode = null)
     {
         if (string.IsNullOrWhiteSpace(clinicName))
         {
@@ -154,6 +164,7 @@ public class ClinicSignup : AggregateRoot<Guid>
         City = Blank(city);
         DoctorInfoJson = Blank(doctorInfoJson);
         WorkingHoursJson = Blank(workingHoursJson);
+        ReferralCode = ReferralCodeFormat.Normalize(referralCode);
         TokenHash = tokenHash;
         ExpiresAtUtc = nowUtc.Add(TokenLifetime);
         ConsumedAtUtc = null;

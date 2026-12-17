@@ -50,6 +50,10 @@ public class ControllerAuthorizationCoverageTests
         "Auth.VerifySignUp",         // the other half: consumes that token and provisions the clinic. Anonymous
                                      // for the same reason and gated by the same capability; the 32-byte
                                      // single-use token IS the credential, and it issues no session in exchange.
+        "Auth.LookupReferralCode",   // clinic-referral: « Invité par … » under the sign-up form's parrainage field. The
+                                     // visitor has no account yet; answers a cabinet's NAME only (the name its owner
+                                     // shares by sending the code), 404s where public sign-up does, and is rate-limited
+                                     // like its neighbours.
         "Backup.ExchangeArchiveGrant", // An UNATTENDED workstation exchanging its device secret for a token, so
                                       // there is no session to authenticate with and nobody present to sign in
                                       // — the 32-byte grant secret in the header IS the credential, matched

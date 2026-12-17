@@ -1,6 +1,10 @@
+using ClinicManagement.API.Models;
 using ClinicManagement.Application.Common.Authorization;
 using ClinicManagement.Application.DTOs;
 using ClinicManagement.Application.Features.Subscriptions.Queries;
+using ClinicManagement.Application.Features.Subscriptions.Referrals;
+using ClinicManagement.Application.Features.Subscriptions.Referrals.Commands;
+using ClinicManagement.Application.Features.Subscriptions.Referrals.Queries;
 using ClinicManagement.Infrastructure.Deployment;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -78,5 +82,56 @@ public class SubscriptionController : ApiControllerBase
             new GetSubscriptionHistoryQuery { Page = page, PageSize = pageSize }, cancellationToken);
 
         return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
+    }
+
+    /// <summary>
+    /// « Parrainage » (<c>clinic-referral</c>): this cabinet's code, the colleagues it invited and the remises they
+    /// earned. Admin or gestionnaire (« Abonnement » is his screen too) — the remise is about what the cabinet pays
+    /// its software vendor, and the code is the practitioner's to share.
+    /// </summary>
+    [HttpGet("referrals")]
+    [Authorize(Policy = AuthorizationPolicies.AdminOrManager)]
+    [AllowsWithoutSubscription("clinic-referral — an owner deciding whether to renew reads the remises waiting for it.")]
+    public async Task<ActionResult<ReferralSummaryDto>> GetReferrals(CancellationToken cancellationToken = default)
+    {
+        if (!_deployment.RequiresSubscription)
+        {
+            return NotFound();
+        }
+
+        var result = await _mediator.Send(new GetReferralSummaryQuery(), cancellationToken);
+
+        return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
+    }
+
+    /// <summary>
+    /// « Vous avez un code de parrainage ? » — the code a cabinet forgot at sign-up, typed before its first payment.
+    /// </summary>
+    [HttpPost("referral")]
+    [Authorize(Policy = AuthorizationPolicies.AdminOrManager)]
+    [AllowsWithoutSubscription(
+        "clinic-referral — saying who invited the cabinet records no clinical work, and a trial that has just lapsed "
+        + "is exactly the one about to make its first payment.")]
+    public async Task<ActionResult<ReferralSummaryDto>> ApplyReferralCode(
+        [FromBody] ApplyReferralCodeRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_deployment.RequiresSubscription)
+        {
+            return NotFound();
+        }
+
+        var result = await _mediator.Send(new ApplyReferralCodeCommand { Code = request.Code }, cancellationToken);
+        if (result.IsSuccess)
+        {
+            return Ok(result.Value);
+        }
+
+        return HandleFailure(result, result.Code switch
+        {
+            ReferralRefusals.AlreadySetCode => StatusCodes.Status409Conflict,
+            ReferralRefusals.TooLateCode => StatusCodes.Status409Conflict,
+            _ => StatusCodes.Status400BadRequest,
+        });
     }
 }

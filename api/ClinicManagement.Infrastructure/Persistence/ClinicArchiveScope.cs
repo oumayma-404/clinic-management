@@ -68,6 +68,9 @@ public static class ClinicArchiveScope
     {
         nameof(ClinicSubscription),
         nameof(SubscriptionPeriod),
+        // clinic-referral: the vendor's offer, and a row joining two cabinets — restoring it would let a practice
+        // hand itself remises from a file it controls (the SubscriptionPeriod reason), and its other half is not its own.
+        nameof(Referral),
         nameof(Notification),
         nameof(PushDelivery),
         nameof(DocumentEmail),
@@ -171,6 +174,9 @@ public static class ClinicArchiveScope
                 nameof(Clinic.GoogleRefreshTokenProtected),
                 nameof(Clinic.GoogleCalendarId),
                 nameof(Clinic.Code),
+                // clinic-referral: unique across the install, so restoring it into a re-created cabinet while the original
+                // still exists dies on the index; a restored cabinet is minted a fresh one instead.
+                nameof(Clinic.ReferralCode),
             },
         };
 

@@ -14,7 +14,11 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import type { PlatformPaymentRecorded } from "@/lib/api/platform";
+import {
+  REFERRAL_REWARDS_CHANGED_CODE,
+  type PlatformClinicReferral,
+  type PlatformPaymentRecorded,
+} from "@/lib/api/platform";
 import { formatDate } from "@/lib/format";
 import { remindersLine } from "@/lib/reminders-line";
 
@@ -46,11 +50,14 @@ export function RecordPaymentSheet({
   clinicId,
   clinicName,
   endsOn,
+  referral,
   remindersOffered,
 }: {
   clinicId: string;
   clinicName: string;
   endsOn: string | null;
+  /** clinic-referral: the cabinet's parrainage, from the same read as the fiche. Absent from an older API. */
+  referral?: PlatformClinicReferral | null;
   remindersOffered: boolean;
 }) {
   const router = useRouter();
@@ -71,11 +78,34 @@ export function RecordPaymentSheet({
   const [note, setNote] = useState("");
   const [withReminders, setWithReminders] = useState(false);
 
+  // clinic-referral: the remises this payment can spend, as the fiche read them. Applied by default — the cabinet
+  // earned them and this sheet is where they are honoured — and the count travels with the submission, so a remise
+  // earned since the fiche was drawn refuses the payment (409) instead of changing the price unseen.
+  const rewardsAvailable = referral?.referralRewardsAvailable ?? 0;
+  const rewardsPercent = referral?.referralAvailablePercent ?? 0;
+  const [applyRewards, setApplyRewards] = useState(true);
+  const [listAmount, setListAmount] = useState("");
+  const [amountTouched, setAmountTouched] = useState(false);
+  const spendsRewards = rewardsAvailable > 0 && applyRewards && !complimentary;
+
+  function listAmountChanged(value: string) {
+    setDirty(true);
+    setListAmount(value);
+  }
+
+  // The received amount follows the tariff and the remises until the vendor types it by hand (a rounded figure, a
+  // partial transfer). Derived on render, so a fiche re-read after a stale-remise refusal re-prices it at once.
+  const tariff = parseDt(listAmount);
+  const receivedAmount =
+    spendsRewards && !amountTouched && tariff !== null ? formatDtInput(tariff * (1 - rewardsPercent / 100)) : amount;
+
   function openChanged(next: boolean) {
     if (next) {
       // A fresh key per opening: two payments genuinely recorded one after the other must both land (EC-6), and
       // one key for the lifetime of the page would silently replay the first.
       setIdempotencyKey(crypto.randomUUID());
+      setApplyRewards(true);
+      setAmountTouched(false);
       setError(null);
       setRecorded(null);
       setDirty(false);
@@ -110,18 +140,21 @@ export function RecordPaymentSheet({
           idempotencyKey,
           complimentary,
           durationMonths: Number(duration),
-          amountDt: complimentary || amount.trim() === "" ? null : Number(amount.replace(",", ".")),
+          amountDt: complimentary || receivedAmount.trim() === "" ? null : Number(receivedAmount.replace(",", ".")),
           method: complimentary ? null : method,
           reference: reference.trim() === "" ? null : reference.trim(),
           note: note.trim() === "" ? null : note.trim(),
           includesReminders: remindersOffered && withReminders,
+          applyReferralRewards: spendsRewards,
+          expectedReferralRewardCount: spendsRewards ? rewardsAvailable : null,
+          listAmountDt: spendsRewards ? parseDt(listAmount) : null,
         }),
       });
 
       // ⚠️ Read the text and parse under a guard: `response.json().catch(() => ({}))` discards the status, which
       // is the only fact left when a body is unreadable — the rule `failed-read-as-empty` states.
       const raw = await response.text();
-      let body: { error?: string } & Partial<PlatformPaymentRecorded> = {};
+      let body: { error?: string; code?: string } & Partial<PlatformPaymentRecorded> = {};
       if (raw.length > 0) {
         try {
           body = JSON.parse(raw) as typeof body;
@@ -131,6 +164,16 @@ export function RecordPaymentSheet({
       }
 
       if (!response.ok) {
+        if (body.code === REFERRAL_REWARDS_CHANGED_CODE) {
+          // A friend paid, or a payment was cancelled, while this sheet was open. Re-read the fiche: the count and
+          // the price it derives are then the ones the next press spends — refusing every press with the count this
+          // sheet was opened on would leave a reload as the only way out.
+          setError(
+            "Les remises parrainage de ce cabinet ont changé pendant la saisie. Le formulaire est à jour : vérifiez le montant, puis enregistrez.",
+          );
+          router.refresh();
+          return;
+        }
         setError(body.error ?? `Le serveur a refusé l'enregistrement (${response.status}).`);
         return;
       }
@@ -218,17 +261,62 @@ export function RecordPaymentSheet({
               </div>
             </div>
 
+            {referral?.referredByName && referral.referralFirstPaymentPending ? (
+              <p className="rounded-md border border-border bg-muted/40 p-3 text-sm" role="status">
+                Parrainé par <span className="font-medium">{referral.referredByName}</span> — ce premier paiement lui
+                fait gagner une remise de {referral.referralPercentPerReward} %.
+              </p>
+            ) : null}
+
+            {rewardsAvailable > 0 && !complimentary ? (
+              <div className="space-y-3 rounded-md border border-primary/30 bg-primary/5 p-3">
+                <div className="flex items-start gap-3">
+                  <input
+                    id={`${fieldId}-rewards`}
+                    type="checkbox"
+                    className="mt-1 size-4"
+                    checked={applyRewards}
+                    onChange={(e) => edited(setApplyRewards)(e.target.checked)}
+                    disabled={submitting}
+                  />
+                  <Label htmlFor={`${fieldId}-rewards`} className="leading-snug">
+                    Remises parrainage : {rewardsAvailable} × {referral?.referralPercentPerReward ?? 0} % = −
+                    {rewardsPercent} %
+                  </Label>
+                </div>
+                {applyRewards ? (
+                  <div className="space-y-1.5">
+                    <Label htmlFor={`${fieldId}-list`}>Tarif avant remise (DT)</Label>
+                    <Input
+                      id={`${fieldId}-list`}
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="699,000"
+                      required
+                      value={listAmount}
+                      onChange={(e) => listAmountChanged(e.target.value)}
+                      disabled={submitting}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             {!complimentary ? (
               <>
                 <div className="space-y-1.5">
-                  <Label htmlFor={`${fieldId}-amount`}>Montant (DT)</Label>
+                  <Label htmlFor={`${fieldId}-amount`}>{spendsRewards ? "Montant reçu (DT)" : "Montant (DT)"}</Label>
                   <Input
                     id={`${fieldId}-amount`}
                     type="text"
                     inputMode="decimal"
                     placeholder="1200,000"
-                    value={amount}
-                    onChange={(e) => edited(setAmount)(e.target.value)}
+                    required={spendsRewards}
+                    value={receivedAmount}
+                    onChange={(e) => {
+                      setAmountTouched(true);
+                      edited(setAmount)(e.target.value);
+                    }}
                     disabled={submitting}
                   />
                 </div>
@@ -302,6 +390,19 @@ export function RecordPaymentSheet({
       </SheetContent>
     </Sheet>
   );
+}
+
+/** « 699,000 » or « 699.5 » → 699.5; blank or unreadable → null. */
+function parseDt(value: string): number | null {
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  const parsed = Number(trimmed.replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/** A DT figure as the amount field expects it: three decimals, a comma, no thousands separator. */
+function formatDtInput(value: number): string {
+  return (Math.round(value * 1000) / 1000).toFixed(3).replace(".", ",");
 }
 
 /**
