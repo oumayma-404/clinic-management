@@ -48,9 +48,8 @@ volume, because on a free tier the database is the only durable thing there is.
 
 **This is not a reduction.** The rows are still encrypted by the deployment's certificate
 (`DataProtection:CertificateBase64`), exactly as they were on the volume — a database dump does not disclose the
-ring. What it fixes is worse than what it costs: with an ephemeral ring, `RequiresAdminSecondFactor` being true
-on `HostedMultiTenant` means **every administrator's TOTP secret dies on redeploy**, locking them out of their
-own cabinet.
+ring. What it fixes is worse than what it costs: with an ephemeral ring **every TOTP secret dies on redeploy** — every console account's, and every clinic user who
+turned the (optional, since 2026-11-28) second factor on — locking them out of their own cabinet.
 
 **On a VM you may keep it or move back to a volume.** If you move back, it is a real migration, not a config
 flip: run `reprotect-secrets --rotate` under the new arrangement *before* deleting anything, and confirm

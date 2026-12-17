@@ -59,6 +59,7 @@ import {
 import { useSession } from "@/lib/auth/session"
 import type { AppointmentDto } from "@/lib/api/types"
 import { cn, parseDurationToMinutes } from "@/lib/utils"
+import { boardPresenceWord, liveBlockMinutes } from "@/lib/waiting-room"
 import type { DoctorDto } from "@/lib/api/clinics"
 import { doctorsApi, type DoctorLeaveDto } from "@/lib/api/doctors"
 import { useClinicLeaves } from "@/lib/hooks/use-doctor-leaves"
@@ -66,7 +67,7 @@ import { useDoctors } from "@/lib/hooks/use-doctors"
 import { dayFromKey, leaveCoversDay, leavePeriodLabel } from "@/lib/doctor-leaves"
 import { DoctorLeaveDialog } from "@/components/doctor-leaves/doctor-leave-dialog"
 import { AllDoctorLeavesDialog } from "@/components/doctor-leaves/all-leaves-dialog"
-import { canEditAnyLeave } from "@/lib/auth/can"
+import { canEditAnyLeave, runsTheClinic } from "@/lib/auth/can"
 import { WEEKDAYS, type WorkingDay } from "@/lib/working-hours"
 import {
   APPOINTMENT_STATUSES,
@@ -79,6 +80,28 @@ import {
   normalizeStatus,
 } from "@/components/appointment-labels"
 import { statusToneClass, type StatusTone } from "@/components/ui/status-tone"
+import { DoctorChip } from "@/components/agenda/doctor-chip"
+import { leadActHex, useAppointmentHue } from "@/lib/agenda/appointment-hue"
+import {
+  layoutDayAppointments,
+  overlapClusters,
+  type LayoutInput,
+  type LayoutOptions,
+  type Placement,
+} from "@/lib/agenda/overlap-layout"
+import {
+  DEFAULT_SLOT_SIZE,
+  SLOT_SIZES,
+  SLOT_SIZE_LABELS_FR,
+  SLOT_SIZE_SCALE,
+  readSlotSize,
+  writeSlotSize,
+  type SlotSize,
+} from "@/lib/agenda/slot-size"
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
+import { ModeSegmented } from "@/components/ui/mode-segmented"
+import { AgendaAppointmentPreview } from "@/components/agenda-appointment-preview"
+import { AgendaOverflowChip } from "@/components/agenda-overflow-chip"
 
 /** `13` → `"13:00"`. One place, because the hour label, the `data-time-slot` key and the scroll target must agree. */
 const hourSlot = (hour: number): string => `${String(hour).padStart(2, "0")}:00`
@@ -147,7 +170,7 @@ function isHourOpen(hour: number, window: OpenWindow | null): boolean {
  * so it was clamped taller than its own slot AND fell under the `isVerySmall` threshold below, which strips
  * the duration badge, the procedure name and the sync badge. The standard appointment rendered in the
  * degraded mode meant for a 5-minute one. Worse, two back-to-back 15-minute appointments sit 8.75 px apart
- * at 35 px/hour while both are clamped to 20 px, so they *visually overlapped* — and `computeOverlapLanes`
+ * at 35 px/hour while both are clamped to 20 px, so they *visually overlapped* — and the overlap layout
  * cannot lane them apart, because they do not overlap in time. At 48 a 30-minute block is 24 px (legible,
  * unclamped) and a 15-minute block is 12 px, so the clamp only ever bites on genuinely tiny durations.
  */
@@ -169,15 +192,41 @@ const HOUR_HEIGHT_PHONE = 64
  *
  * ⚠️ A floor is **not** a licence to overlap, and raising it is what makes that visible. Two consecutive
  * quarter-hour appointments sit `15/60 × 64 = 16 px` apart on a phone (12 px on a desktop), so clamping blindly
- * would paint the 09:00 block 12 px over the 09:15 one — an overlap `computeOverlapLanes` **cannot** lane apart,
+ * would paint the 09:00 block 12 px over the 09:15 one — an overlap the layout **cannot** lane apart,
  * because the two do not overlap *in time* and so are never in the same cluster. `renderAppointmentBlock`
  * therefore clamps to `min(floor, distance to the next appointment's start)`: a short visit with room around it
  * grows to the floor, a short visit with a neighbour keeps its true height. That is also why
- * `computeOverlapLanes` now reports `minutesToNextStart` — the geometry needs it, and the lane packer is the one
- * place that has already sorted the day.
+ * `layoutDayAppointments` reports `minutesToNextStart` — the geometry needs it, and the layout is the one place
+ * that has already sorted the day.
  */
 const MIN_APPT_HEIGHT = 18
 const MIN_APPT_HEIGHT_PHONE = 28
+
+/**
+ * How `lib/agenda/overlap-layout.ts` is tuned per device (`features/agenda-overlap-readability` D1–D4) — that
+ * module says what each number does. `nameLinePx` IS the block's height floor: the line a cascade must not cover
+ * is exactly the one the floor exists to paint.
+ *
+ * ⚠️ `readableLanePx` is what keeps Jour on a computer looking as it always did: a ~1 000 px band holds eight
+ * lanes above it, so a cascade only ever happens in a narrow band (Semaine, a tablet, a phone's Jour crowded past
+ * three at once).
+ */
+const OVERLAP_LAYOUT_DESKTOP: Omit<LayoutOptions, "bandPx" | "hourHeightPx"> = {
+  nameLinePx: MIN_APPT_HEIGHT,
+  readableLanePx: 112,
+  minLanePx: 48,
+  indentPx: 14,
+  maxDepth: 4,
+}
+const OVERLAP_LAYOUT_PHONE: Omit<LayoutOptions, "bandPx" | "hourHeightPx"> = {
+  nameLinePx: MIN_APPT_HEIGHT_PHONE,
+  readableLanePx: 96,
+  minLanePx: 40,
+  indentPx: 10,
+  maxDepth: 2,
+}
+/** A phone Semaine « N RDV » block draws one bar per visit, up to this many (D8). */
+const PHONE_WEEK_CLUSTER_BARS = 8
 
 /** One painted line of a phone Semaine block's name: 11 px `text-2xs` × `leading-[1.15]` — move both together. */
 const PHONE_WEEK_NAME_LINE_PX = 12.65
@@ -322,23 +371,6 @@ const PHONE_MONTH_MAX_DOTS = 3
 const PHONE_WEEKDAY_INITIALS = ["L", "M", "M", "J", "V", "S", "D"] as const
 
 
-/**
- * A procedure colour, validated. Returns `#rrggbb` or `null`.
- *
- * ⚠️ The validation is not defensive tidiness, it is the reason this value may be **interpolated into a CSS
- * expression** at all (`color-mix(… ${hex} …)`). `procedureColorHex` is clinic-editable data arriving over the
- * wire; a strict shape test is what stops an unexpected string from becoming a CSS declaration of its own.
- * Anything that is not three or six hex digits falls back to the themed default rather than painting garbage.
- */
-function parseProcedureHex(value: string | null | undefined): string | null {
-  if (!value) return null
-  const hex = value.trim().replace(/^#/, "")
-  if (/^[0-9a-fA-F]{3}$/.test(hex)) {
-    return `#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`
-  }
-  return /^[0-9a-fA-F]{6}$/.test(hex) ? `#${hex}` : null
-}
-
 /** The status tone an appointment paints with — the same table the status badges read. */
 function appointmentTone(appointment: { status: string }): StatusTone | undefined {
   return APPOINTMENT_STATUS_TONE[normalizeStatus(appointment.status)]
@@ -429,13 +461,32 @@ function renderStatusEdge(appointment: AppointmentDto) {
  *
  * The status → treatment mapping is keyed on `APPOINTMENT_STATUS_TONE`, the table `appointmentStatusBadgeClass`
  * already reads, so the agenda and a status badge cannot describe the same appointment differently.
+ *
+ * `hex` is `lib/agenda/appointment-hue.ts`' answer — the dentist's colour at 2+ dentists, the lead act's otherwise
+ * (cabinet-de-groupe round 2). Every treatment below composes on whichever it is.
  */
-function appointmentAppearance(appointment: AppointmentDto): { className: string; style: CSSProperties } {
+function appointmentAppearance(
+  appointment: AppointmentDto,
+  hex: string | null,
+  { contour = false }: { contour?: boolean } = {},
+): { className: string; style: CSSProperties } {
   const tone = appointmentTone(appointment)
-  const hex = parseProcedureHex(appointment.procedureColorHex)
 
-  const classes = ["border-l-4"]
+  /*
+   * `contour` — the grid blocks only (owner, 2026-12-16: tight visits of one hue read as one surface). A 1 px edge in
+   * the block's own hue at `--act-tint-edge`, the dashboard's act-card hairline token. A `border`, not an inset
+   * ring: `box-shadow` carries hover elevation and the « En cours » ring. Longhand colours, so `borderLeftColor`
+   * (the rail) composes with them. Month chips stay without: their « +N » row height is counted.
+   */
+  const classes = contour ? ["border", "border-l-4"] : ["border-l-4"]
   const style: CSSProperties = {}
+  const setContour = (paint: string) => {
+    if (!contour) return
+    const edge = `color-mix(in oklab, ${paint} var(--act-tint-edge), var(--card))`
+    style.borderTopColor = edge
+    style.borderRightColor = edge
+    style.borderBottomColor = edge
+  }
 
   if (isBusySlot(appointment)) {
     /*
@@ -458,6 +509,7 @@ function appointmentAppearance(appointment: AppointmentDto): { className: string
      * second, paler amber beside them.
      */
     style.borderLeftColor = "var(--warning-ink)"
+    setContour("var(--warning-ink)")
     return { className: cn(...classes), style }
   }
 
@@ -484,9 +536,11 @@ function appointmentAppearance(appointment: AppointmentDto): { className: string
     classes.push("text-card-foreground shadow-sm")
     style.backgroundColor = `color-mix(in oklab, ${hex} ${tint}, var(--card))`
     style.borderLeftColor = hex
+    setContour(hex)
   } else {
     classes.push("bg-accent text-accent-foreground")
     style.borderLeftColor = "var(--primary)"
+    setContour("var(--primary)")
   }
 
   /*
@@ -503,6 +557,7 @@ function appointmentAppearance(appointment: AppointmentDto): { className: string
       // the act genuinely stops identifying anything, because it is not going to happen.
       classes.push("opacity-60 line-through")
       style.borderLeftColor = "var(--muted-foreground)"
+      setContour("var(--muted-foreground)")
       break
     case "negative":
       // Absent. `border-dashed` reads as "did not happen" and — with the `UserX` glyph the block renders and the
@@ -758,7 +813,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
   // The "Push to Google" endpoint is AdminOnly — only admins get the action (finding #9); everyone still
   // sees the "non synchronisé" status badge.
   const { user } = useSession()
-  const isAdmin = user?.role === "admin"
+  const isAdmin = runsTheClinic(user?.role)
   const [pushingId, setPushingId] = useState<string | null>(null)
 
   const handlePushToGoogle = async (appointment: AppointmentDto) => {
@@ -860,7 +915,24 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     format(view === "day" ? startOfWeek(selectedDate, { weekStartsOn: 1 }) : startDate, "yyyy-MM-dd"),
     format(view === "day" ? endOfWeek(selectedDate, { weekStartsOn: 1 }) : endDate, "yyyy-MM-dd"),
   )
-  const { doctors: activeDoctors } = useDoctors()
+  const { doctors: activeDoctors, allDoctors } = useDoctors()
+  /** What colour each RDV is — the dentist's at 2+ dentists, the lead act's otherwise (`appointment-hue.ts`). */
+  const hue = useAppointmentHue()
+  /** Each block names its dentist once the cabinet has two (cabinet-de-groupe D7); in a one-chair cabinet it would not. */
+  const showDoctorChips = hue.byDentist
+  const doctorNameById = useMemo(
+    () => new Map(allDoctors.filter((d) => d.id).map((d) => [d.id as string, d.name])),
+    [allDoctors],
+  )
+  /** The dentist's name when blocks name it — the live roster name first, the RDV's own as the fallback. */
+  const blockDoctorName = (appointment: AppointmentDto): string | null =>
+    showDoctorChips && appointment.doctorId
+      ? doctorNameById.get(appointment.doctorId) ?? appointment.doctorName ?? null
+      : null
+  const renderDoctorChip = (appointment: AppointmentDto, className?: string) => {
+    const name = blockDoctorName(appointment)
+    return name ? <DoctorChip name={name} hex={hue.dentistHex(appointment.doctorId)} className={className} /> : null
+  }
   const visibleLeaves = useMemo(
     () => (doctorId ? windowLeaves.filter((leave) => leave.doctorId === doctorId) : windowLeaves),
     [windowLeaves, doctorId],
@@ -1020,6 +1092,14 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
    */
   // The floor, not the rendered height: on a wide screen `hourHeight` below stretches it to fill the scrollport.
   const baseHourHeight = isNarrow ? HOUR_HEIGHT_PHONE : HOUR_HEIGHT
+  /**
+   * « Taille des créneaux » (D3/D6) — a computer's hour height, per account on this device. Seeded AFTER mount, the
+   * rule `mounted` already follows, since the server render cannot read the browser's storage.
+   */
+  const [slotSize, setSlotSize] = useState<SlotSize>(DEFAULT_SLOT_SIZE)
+  useEffect(() => {
+    if (mounted) setSlotSize(readSlotSize(user?.email))
+  }, [mounted, user?.email])
   const gutterPx = isNarrow ? GUTTER_PHONE : 60
   const dayGridCols = isNarrow ? "grid-cols-[44px_1fr]" : "grid-cols-[60px_1fr]"
   /** The time grid's column template for the view on screen — one expression, read by the header, the hour grid
@@ -1160,21 +1240,53 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
    * is tuned for a fingertip rather than for a screenful — stretching a three-hour window over 600 px there
    * would put one appointment on a screen.
    */
-  const hourHeight = useMemo(() => {
+  const fillHourHeight = useMemo(() => {
     if (isNarrow || gridViewportHeight <= 0 || visibleHours.length === 0) return baseHourHeight
     const room = gridViewportHeight - hourGridOffsetTop
     return Math.max(baseHourHeight, Math.floor(room / visibleHours.length))
   }, [isNarrow, gridViewportHeight, hourGridOffsetTop, visibleHours.length, baseHourHeight])
+  /*
+   * « Taille des créneaux » scales the FILLED height, not the 48 px floor: a clinic open 09:00–17:00 already fills
+   * at ~80 px/h, so `max(48 × 1.5, 80)` would leave « Normale » looking exactly like « Compacte ». « Compacte » is the
+   * agenda as it always was. The phone keeps its own hour (D7).
+   */
+  const hourHeight = isNarrow ? fillHourHeight : Math.round(fillHourHeight * SLOT_SIZE_SCALE[slotSize])
+
+  /**
+   * The hour at the top of the scrollport when the size changed — the scroll effect below puts it back there once
+   * the rows have their new height, instead of jumping to « maintenant » or the opening hour.
+   */
+  const pendingScrollHourRef = useRef<number | null>(null)
+  const changeSlotSize = (next: SlotSize) => {
+    if (next === slotSize) return
+    const scroller = scrollContainerRef.current
+    // `scrollTop / hourHeight` hours below the first row: the sticky header covers the top of the scrollport by
+    // exactly the offset the rows start at, so the two cancel.
+    if (scroller && !isNarrow && view !== "month") {
+      pendingScrollHourRef.current = gridWindow.fromHour + scroller.scrollTop / hourHeight
+    }
+    setSlotSize(next)
+    writeSlotSize(user?.email, next)
+  }
+
+  /** The appointment overlay's own width — what one day's band is in px, for the overlap layout (D1). */
+  const overlayRef = useRef<HTMLDivElement>(null)
+  const [overlayWidth, setOverlayWidth] = useState(0)
 
   /* Re-measured on resize, not once on mount: the subscription banner and the filter-chips row both appear above
      this scrollport, and the deps are the four things that decide whether the ref points at anything at all. */
   useEffect(() => {
     const scroller = scrollContainerRef.current
     if (!scroller) return
-    const measure = () => setGridViewportHeight(scroller.clientHeight)
+    const overlay = overlayRef.current
+    const measure = () => {
+      setGridViewportHeight(scroller.clientHeight)
+      setOverlayWidth(overlay?.clientWidth ?? 0)
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(scroller)
+    if (overlay) observer.observe(overlay)
     return () => observer.disconnect()
   }, [view, isNarrow, mounted, loading])
 
@@ -1309,6 +1421,15 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
       const container = scrollContainerRef.current
       if (!container || !container.querySelector('[data-time-slot]')) return false
 
+      // A « Taille des créneaux » switch keeps the same hour at the top, and instantly: the reader asked for
+      // bigger rows, not to be taken somewhere.
+      const keepHour = pendingScrollHourRef.current
+      if (keepHour !== null) {
+        pendingScrollHourRef.current = null
+        container.scrollTo({ top: Math.max(0, (keepHour - gridWindow.fromHour) * hourHeight), behavior: "auto" })
+        return true
+      }
+
       if (isCurrentTimeVisible) {
         const now = new Date()
         const currentHourSlot = `${String(now.getHours()).padStart(2, '0')}:00`
@@ -1370,7 +1491,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
 
   // Horizontal band (as CSS calc expressions, without the wrapping `calc()`) for a day's appointment
   // column. Day view uses the full width right of the 60px time gutter; week view uses one of 7 equal
-  // day columns. `laneStyle` splits this band into side-by-side lanes when appointments overlap.
+  // day columns. `placementStyle` places a visit inside this band from the overlap layout's answer.
   // Derived from `gutterPx`, never a second copy of it: a phone's gutter is 48px, and a hardcoded 64/70 there
   // left every block overhanging its own column by the difference.
   const dayBandLeftExpr = `${gutterPx + 4}px`
@@ -1389,15 +1510,43 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     `${gutterPx}px + ((100% - ${gutterPx}px) / 7) * ${dayIndex} + ${weekBandInset}px`
   const weekBandWidthExpr = `(100% - ${gutterPx}px) / 7 - ${weekBandInset * 2}px`
 
-  // Split a day's column band into `colCount` equal side-by-side lanes; `colCount === 1` fills the band.
-  const laneStyle = (leftExpr: string, widthExpr: string, colIndex: number, colCount: number): CSSProperties => {
-    if (colCount <= 1) {
-      return { left: `calc(${leftExpr})`, width: `calc(${widthExpr})` }
-    }
+  /** The band's width in px, as the two expressions above resolve against the measured overlay — `0` until then. */
+  const dayBandPx = overlayWidth > 0 ? overlayWidth - (gutterPx + 10) : 0
+  const weekBandPx = overlayWidth > 0 ? (overlayWidth - gutterPx) / 7 - weekBandInset * 2 : 0
+  const overlapLayout = isNarrow ? OVERLAP_LAYOUT_PHONE : OVERLAP_LAYOUT_DESKTOP
+
+  /** The whole band — a lone visit, a phone Semaine cluster, and the drag previews. */
+  const bandStyle = (leftExpr: string, widthExpr: string): CSSProperties => ({
+    left: `calc(${leftExpr})`,
+    width: `calc(${widthExpr})`,
+  })
+
+  /**
+   * **The one place a placement becomes CSS.** Still `calc()` against the band, so a window resized between two
+   * measurements moves nothing sideways:
+   *
+   *   inset = depth × indent · avail = band − inset
+   *   left  = band.left + inset + avail × slot / slots · width = avail × span / slots (− 2 px before a neighbour)
+   */
+  const placementStyle = (leftExpr: string, widthExpr: string, placement: Placement): CSSProperties => {
+    const inset = placement.depth * overlapLayout.indentPx
+    const span = placement.kind === "block" ? placement.span : 1
+    if (placement.slots <= 1 && inset === 0) return bandStyle(leftExpr, widthExpr)
+    const avail = inset > 0 ? `(${widthExpr} - ${inset}px)` : `(${widthExpr})`
+    const start = inset > 0 ? `(${leftExpr}) + ${inset}px` : `(${leftExpr})`
+    const gap = placement.slot + span < placement.slots ? " - 2px" : ""
     return {
-      left: `calc((${leftExpr}) + (${widthExpr}) * ${colIndex} / ${colCount})`,
-      width: `calc((${widthExpr}) / ${colCount} - 2px)`,
+      left: `calc(${start} + ${avail} * ${placement.slot} / ${placement.slots})`,
+      width: `calc(${avail} * ${span} / ${placement.slots}${gap})`,
     }
+  }
+
+  /** What the overlap layout reads of a visit: its start and its LIVE end, the one the block draws (E4). */
+  const layoutInputOf = (appointment: AppointmentDto): LayoutInput => {
+    const start = new Date(appointment.appointmentDateTime)
+    const startMin = start.getHours() * 60 + start.getMinutes()
+    const minutes = liveBlockMinutes(appointment, parseDurationToMinutes(appointment.duration), currentTime.getTime())
+    return { id: appointment.id, startMin, endMin: startMin + Math.max(minutes, 1) }
   }
 
   /* ── The two grid gestures: drag empty hours to book a span, drag a block to move it ───────────────────── */
@@ -1419,8 +1568,8 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     if (dayIndex < 0) return null
     const position =
       view === "week"
-        ? laneStyle(weekBandLeftExpr(dayIndex), weekBandWidthExpr, 0, 1)
-        : laneStyle(dayBandLeftExpr, dayBandWidthExpr, 0, 1)
+        ? bandStyle(weekBandLeftExpr(dayIndex), weekBandWidthExpr)
+        : bandStyle(dayBandLeftExpr, dayBandWidthExpr)
     return {
       ...position,
       top: `${hourGridOffsetTop + ((fromMinutes - gridWindow.fromHour * 60) / 60) * hourHeight}px`,
@@ -1613,91 +1762,11 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
       )
     : null
 
-  // Assign overlapping appointments to side-by-side columns (Google-Calendar style) so simultaneous
-  // appointments share the slot width instead of stacking on top of each other. Appointments are packed
-  // into the first free column (a column frees once its last appointment ends); each cluster of
-  // chain-overlapping appointments gets `colCount` = the max columns it ever needed, so widths are
-  // consistent within the cluster. Works for any number of overlaps. Non-overlapping appointments get
-  // `colCount === 1` (full width). Order of the returned lanes is irrelevant (absolute-positioned).
   /**
-   * `minutesToNextStart` is how far below this block the next one begins — `Infinity` when nothing follows.
-   *
-   * It rides along here because this is the one place that has already sorted the day, and the geometry needs
-   * it: `MIN_APPT_HEIGHT(_PHONE)` is a floor applied to blocks that are *shorter than their neighbours are
-   * apart*, so without knowing that distance the clamp paints one appointment over the next. See the constant's
-   * own note — the two appointments in question never overlap **in time**, so no amount of laning separates
-   * them; only not growing them does.
+   * The one desktop block whose hover card is open (D9). Controlled, so a drag can hold every card shut and a click
+   * can close the card before the RDV window opens over it.
    */
-  type AppointmentLane = {
-    appointment: AppointmentDto
-    colIndex: number
-    colCount: number
-    minutesToNextStart: number
-  }
-  const computeOverlapLanes = (dayAppointments: AppointmentDto[]): AppointmentLane[] => {
-    const items = dayAppointments
-      .map((a) => {
-        const start = new Date(a.appointmentDateTime)
-        const startMin = start.getHours() * 60 + start.getMinutes()
-        const endMin = startMin + Math.max(parseDurationToMinutes(a.duration), 1)
-        return { appointment: a, startMin, endMin }
-      })
-      .sort((x, y) => x.startMin - y.startMin || x.endMin - y.endMin)
-
-    /*
-     * The next *strictly later* start, per item, in one backward pass over the sorted list. Strictly later
-     * matters: two appointments booked at the same minute are laned side by side, so they are not below each
-     * other and must not shorten each other. Deliberately measured against the whole day rather than against
-     * the item's own lane — a conservative distance can only ever keep a block at its true height, which is
-     * the behaviour before this change, whereas a too-generous one paints over a neighbour.
-     */
-    const nextStart = new Array<number>(items.length).fill(Number.POSITIVE_INFINITY)
-    for (let i = items.length - 2; i >= 0; i--) {
-      nextStart[i] =
-        items[i + 1].startMin > items[i].startMin ? items[i + 1].startMin : nextStart[i + 1]
-    }
-    const gapOf = new Map<AppointmentDto, number>()
-    items.forEach((it, i) => gapOf.set(it.appointment, nextStart[i] - it.startMin))
-
-    const lanes: AppointmentLane[] = []
-    let cluster: { appointment: AppointmentDto; startMin: number; endMin: number }[] = []
-    let colEnds: number[] = []
-    const colOf = new Map<AppointmentDto, number>()
-    let clusterMaxEnd = -1
-
-    const flush = () => {
-      const colCount = colEnds.length
-      for (const it of cluster) {
-        lanes.push({
-          appointment: it.appointment,
-          colIndex: colOf.get(it.appointment) ?? 0,
-          colCount,
-          minutesToNextStart: gapOf.get(it.appointment) ?? Number.POSITIVE_INFINITY,
-        })
-      }
-      cluster = []
-      colEnds = []
-      colOf.clear()
-      clusterMaxEnd = -1
-    }
-
-    for (const it of items) {
-      // A gap with no active appointment closes the current cluster.
-      if (cluster.length > 0 && it.startMin >= clusterMaxEnd) flush()
-      let col = colEnds.findIndex((end) => end <= it.startMin)
-      if (col === -1) {
-        col = colEnds.length
-        colEnds.push(it.endMin)
-      } else {
-        colEnds[col] = it.endMin
-      }
-      colOf.set(it.appointment, col)
-      cluster.push(it)
-      clusterMaxEnd = Math.max(clusterMaxEnd, it.endMin)
-    }
-    flush()
-    return lanes
-  }
+  const [hoverCardId, setHoverCardId] = useState<string | null>(null)
 
   // Render an appointment as a single continuous block, positioned by its start minute and sized
   // proportionally to its true duration, with a minimum height for legibility (AC-4). The block is an
@@ -1708,9 +1777,17 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     minutesToNextStart: number,
     // Lanes the block shares its column with — a phone's Semaine name only wraps when it has the column alone.
     colCount: number,
+    // `cascaded`: painted ON TOP of a visit still running (D2), so it carries a card-coloured outline as its edge.
+    { cascaded = false }: { cascaded?: boolean } = {},
   ) => {
     const aptStart = new Date(appointment.appointmentDateTime)
     const durationMinutes = parseDurationToMinutes(appointment.duration)
+    // Salle d'attente, round 2. A patient still « au fauteuil » past his booking grows the block to now (E4), so the
+    // desk sees the delay before the next patient asks; the block says who is here (E3); and a visit finished on the
+    // board, whose RDV took the real chair time, says when it had been booked (Q1).
+    const shownMinutes = liveBlockMinutes(appointment, durationMinutes, currentTime.getTime())
+    const presence = boardPresenceWord(appointment.waitingRoom)
+    const plannedStart = appointment.waitingRoom?.plannedStartUtc ? new Date(appointment.waitingRoom.plannedStartUtc) : null
     const startMinutesOfDay = aptStart.getHours() * 60 + aptStart.getMinutes()
     // `hourGridOffsetTop`, not bare arithmetic: the sticky day header sits above the grid inside the same
     // positioned wrapper, and the current-time line already accounts for it by reading the DOM.
@@ -1727,19 +1804,19 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
      *
      *   natural   = duration/60 × hourHeight   — the honest height, what the hour ruler says
      *   floor     = 28 px on a phone, 18 px on a desk machine (see MIN_APPT_HEIGHT_PHONE)
-     *   roomBelow = distance to the next appointment's START, from `computeOverlapLanes`
+     *   roomBelow = distance to the next appointment's START, from `layoutDayAppointments`
      *
      *   height    = max(natural, min(floor, roomBelow))
      *
      * The `min` is the load-bearing half. A 15-minute visit is 16 px at `HOUR_HEIGHT_PHONE` (12 px on a desktop)
      * and consecutive quarter-hour visits sit exactly that far apart, so a bare `max(natural, floor)` clamps the
-     * 09:00 block to 28 px and paints 12 px of it over the 09:15 one. `computeOverlapLanes` cannot rescue that:
+     * 09:00 block to 28 px and paints 12 px of it over the 09:15 one. The overlap layout cannot rescue that:
      * the two do not overlap **in time**, so they are never in one cluster and never get side-by-side lanes —
      * the defect looks like a rendering bug and is arithmetic. Clamping by the real room below means a short
      * visit grows to the floor when it is alone (the common case, and the reason for the floor) and keeps its
      * true 16 px when it has a neighbour (where growing it would lie about the schedule anyway).
      */
-    const naturalHeight = (durationMinutes / 60) * hourHeight
+    const naturalHeight = (shownMinutes / 60) * hourHeight
     const heightFloor = isNarrow ? MIN_APPT_HEIGHT_PHONE : MIN_APPT_HEIGHT
     const roomBelow = Number.isFinite(minutesToNextStart)
       ? (minutesToNextStart / 60) * hourHeight
@@ -1752,7 +1829,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     const hasRoomForSync = height >= 62
     const actsSummary = appointmentActsSummary(appointment)
     const actsCount = appointmentActsCount(appointment)
-    const colorStyle = appointmentAppearance(appointment)
+    const colorStyle = appointmentAppearance(appointment, hue.hueOf(appointment), { contour: true })
     const tone = appointmentTone(appointment)
     const statusLabel = appointmentStatusLabel(appointment.status)
     // ⚠️ A séance that is one étape of a treatment must not look like a loose visit — see `isPlanSeance`.
@@ -1804,7 +1881,13 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     const bookedActPrefix = canonicalStatus === "Completed" ? "prévu : " : ""
     // The booked slot never moves for a retard; this mark is the only place the agenda states one.
     const lateArrival = appointment.lateArrivalMinutes ?? 0
-    const blockLabel = `${appointment.patientName} · ${format(aptStart, "HH:mm")} · ${durationMinutes} min · ${statusLabel}${
+    const doctorName = blockDoctorName(appointment)
+    const doctorChip = renderDoctorChip(appointment)
+    const blockLabel = `${appointment.patientName} · ${format(aptStart, "HH:mm")}${
+      plannedStart ? ` (prévu ${format(plannedStart, "HH:mm")})` : ""
+    } · ${durationMinutes} min · ${statusLabel}${presence ? ` · ${presence}` : ""}${
+      doctorName ? ` · avec ${doctorName}` : ""
+    }${
       lateArrival > 0 ? ` · arrivé avec ${lateArrival} min de retard` : ""
     }${actsSummary ? ` · ${bookedActPrefix}${actsSummary}` : ""}${planSeance ? " · séance d'un devis" : ""}`
 
@@ -1864,6 +1947,10 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
             // Clearance for the 3px statut strip. After the padding shorthand, so tailwind-merge lets it win on
             // the inline-end side only.
             narrowColumn ? "pe-1.5" : "pe-2",
+            // A cascaded block's edge (D10). `outline-card` would also recolour the focus ring `globals.css` draws
+            // with `outline`, so the focus state restates the ring.
+            cascaded &&
+              "outline outline-[1.5px] outline-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
             dragClasses,
           )}
           style={{ top: `${top}px`, height: `${height}px`, ...positionStyle, ...colorStyle.style }}
@@ -1906,7 +1993,10 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
                 tightLines ? "leading-[1.15]" : "leading-[1.3]",
               )}
             >
+              {doctorChip && <>{doctorChip} </>}
               {format(aptStart, "HH:mm")}
+              {plannedStart && ` (prévu ${format(plannedStart, "HH:mm")})`}
+              {presence && ` · ${presence}`}
               {planSeance && " · devis"}
               {actsSummary ? ` · ${bookedActPrefix}${actsSummary.split(" + ")[0]}` : ""}
             </span>
@@ -1915,7 +2005,10 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
       )
     }
 
-    return (
+    // A mouse gets the hover card (D9); a finger never does — Radix ignores touch, and a coarse pointer is a tablet
+    // whose « hover » is the tap that opens the RDV window anyway.
+    const hoverCardOn = !coarsePointer
+    const block = (
       <div
         key={appointment.id}
         className={cn(
@@ -1931,12 +2024,20 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
           // Clearance for the 3px statut strip — after the padding shorthand so tailwind-merge lets it win on
           // the inline-end side alone. The quick-status chevron sits at that end and must not straddle it.
           "pe-2",
+          // D11: the block measures ITS OWN width — a cascaded or laned block is narrower than its day column.
+          "@container",
+          // D10: painted over a visit still running, so it needs an edge; `box-shadow` is taken (hover, « En cours »).
+          cascaded && "outline outline-[1.5px] outline-card",
           dragClasses,
         )}
         style={{ top: `${top}px`, height: `${height}px`, ...positionStyle, ...colorStyle.style }}
         onPointerDown={onBlockPointerDown}
-        onClick={onBlockClick}
-        title={blockLabel}
+        onClick={(event) => {
+          setHoverCardId(null)
+          onBlockClick(event)
+        }}
+        // One tooltip, never two: where the hover card is mounted it says all this and more.
+        title={hoverCardOn ? undefined : blockLabel}
         aria-label={blockLabel}
       >
         {/* The statut strip — see `renderStatusEdge`. `aria-hidden`: `blockLabel` already states the status in
@@ -1968,10 +2069,14 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
           >
             {appointment.patientName}
           </span>
+          {/* A block under 30 px has no second line — a 30-minute visit, the default, is 24 px here — so the
+              dentist's initials ride on the name row instead, at a 12 px line to fit (cabinet-de-groupe QA F1). */}
+          {isVerySmall && renderDoctorChip(appointment, "leading-3")}
           {!isVerySmall && lateArrival > 0 && (
             <span
               aria-hidden="true"
-              className="inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full bg-white/60 px-1 text-2xs font-semibold leading-none tabular-nums text-warning-ink dark:bg-background/50"
+              // Below 6rem of block (D11) the name needs the row; the hover card and `aria-label` still say it.
+              className="inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full bg-white/60 px-1 text-2xs font-semibold leading-none tabular-nums text-warning-ink dark:bg-background/50 @max-[6rem]:hidden"
             >
               <Clock className="size-2.5" />+{lateArrival}
             </span>
@@ -1981,7 +2086,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
           {!isVerySmall && actsCount > 1 && (
             <Badge
               variant="secondary"
-              className="h-4 shrink-0 border-0 bg-white/50 px-1.5 text-2xs leading-none dark:bg-background/50"
+              className="h-4 shrink-0 border-0 bg-white/50 px-1.5 text-2xs leading-none dark:bg-background/50 @max-[6rem]:hidden"
               title={actsSummary ?? undefined}
             >
               {actsCount} actes
@@ -2022,6 +2127,15 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
             )}
           >
             <span className="shrink-0 font-medium tabular-nums">{format(aptStart, "HH:mm")}</span>
+            {doctorChip}
+            {plannedStart && (
+              <span className="shrink-0 tabular-nums opacity-80">prévu {format(plannedStart, "HH:mm")}</span>
+            )}
+            {presence && (
+              <span className="shrink-0 rounded-sm bg-white/60 px-1 text-2xs font-semibold leading-none dark:bg-background/50">
+                {presence}
+              </span>
+            )}
             {/*
               ⚠️ **The « devis » mark, which the agenda did not have at any width.** A séance that is one étape
               of a six-visit treatment rendered exactly like a loose visit, so at 8 a.m. the screen a dentist
@@ -2063,6 +2177,146 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
         {hasRoomForSync && renderSyncControls(appointment)}
       </div>
     )
+    if (!hoverCardOn) return block
+    return (
+      <HoverCard
+        key={appointment.id}
+        openDelay={400}
+        closeDelay={100}
+        open={hoverCardId === appointment.id && !gridDrag.dragActive}
+        onOpenChange={(open) =>
+          setHoverCardId((current) => (open ? appointment.id : current === appointment.id ? null : current))
+        }
+      >
+        <HoverCardTrigger asChild>{block}</HoverCardTrigger>
+        <HoverCardContent side="right" align="start" className="w-64">
+          <AgendaAppointmentPreview appointment={appointment} doctorName={doctorName} />
+        </HoverCardContent>
+      </HoverCard>
+    )
+  }
+
+  /** « 09:30 » from minutes after midnight — the layout speaks minutes, the screen speaks clock times. */
+  const clockOf = (minutes: number) =>
+    `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`
+
+  /**
+   * ── Phone Semaine: overlapping visits as ONE « N RDV » block (D8) ──────────────────────────────────────────
+   *
+   * A ~46 px column cannot hold two cards: two lanes are two 22 px coloured lines, five are five hairlines. So a
+   * chain of overlapping visits is drawn as one neutral block — the count, and one bar per visit in that visit's
+   * colour — and a tap opens that day in Jour, where the band is the whole screen. A lone visit is unchanged.
+   *
+   * ⚠️ A real `<button>` with every name in its `aria-label`: the bars are paint, the label is the content.
+   * ⚠️ Its height follows the block rule exactly: the chain's span, floored at 28 px but never past the next start.
+   */
+  const renderPhoneWeekCluster = (
+    day: Date,
+    dayIndex: number,
+    cluster: { startMin: number; endMin: number },
+    visits: AppointmentDto[],
+    minutesToNextStart: number,
+  ) => {
+    const top = hourGridOffsetTop + ((cluster.startMin - gridWindow.fromHour * 60) / 60) * hourHeight
+    const naturalHeight = ((cluster.endMin - cluster.startMin) / 60) * hourHeight
+    const roomBelow = Number.isFinite(minutesToNextStart)
+      ? (minutesToNextStart / 60) * hourHeight
+      : Number.POSITIVE_INFINITY
+    const height = Math.max(naturalHeight, Math.min(MIN_APPT_HEIGHT_PHONE, roomBelow))
+    const names = visits.map((visit) => (isBusySlot(visit) ? "créneau occupé" : visit.patientName)).join(", ")
+    const label = `${visits.length} rendez-vous de ${clockOf(cluster.startMin)} à ${clockOf(cluster.endMin)} : ${names}`
+    return (
+      <button
+        key={`cluster-${visits[0].id}`}
+        type="button"
+        className={cn(
+          "pointer-events-auto absolute z-20 flex flex-col items-center gap-0.5 overflow-hidden rounded-md border border-border bg-card px-0.5 py-0.5 text-center text-foreground shadow-sm transition-[box-shadow,transform] duration-[160ms] ease-snap active:scale-[0.99]",
+          gridDrag.dragActive && "pointer-events-none",
+        )}
+        style={{ top: `${top}px`, height: `${height}px`, ...bandStyle(weekBandLeftExpr(dayIndex), weekBandWidthExpr) }}
+        onClick={(event) => {
+          event.stopPropagation()
+          if (gridDrag.didConsumeGesture()) return
+          if (onSelectDay) onSelectDay(day)
+          else {
+            onDateChange(day)
+            onViewChange?.("day")
+          }
+        }}
+        aria-label={label}
+      >
+        <span className="text-xs font-semibold leading-none tabular-nums">{visits.length}</span>
+        {height >= 40 && <span className="text-2xs leading-none text-muted-foreground">RDV</span>}
+        <span aria-hidden="true" className="mt-auto flex w-full gap-px">
+          {visits.slice(0, PHONE_WEEK_CLUSTER_BARS).map((visit) => (
+            <span
+              key={visit.id}
+              className="h-1 min-w-0 flex-1 rounded-full"
+              style={{ backgroundColor: hue.hueOf(visit) ?? "var(--muted-foreground)" }}
+            />
+          ))}
+        </span>
+      </button>
+    )
+  }
+
+  /**
+   * One day's visits on the time grid — **every caller goes through here**, and through
+   * `lib/agenda/overlap-layout.ts`, which is the one owner of where a visit sits (D1–D4).
+   */
+  const renderDayAppointments = (day: Date, dayIndex: number, leftExpr: string, widthExpr: string, bandPx: number) => {
+    const visits = getAppointmentsForDay(day)
+    if (visits.length === 0) return null
+    const byId = new Map(visits.map((visit) => [visit.id, visit]))
+    const inputs = visits.map(layoutInputOf)
+
+    if (isNarrow && view === "week") {
+      // Unmeasured lanes: only for `minutesToNextStart`, the height rule's other half.
+      const gapOf = new Map<string, number>()
+      for (const placement of layoutDayAppointments(inputs, { ...overlapLayout, bandPx: 0, hourHeightPx: hourHeight })) {
+        if (placement.kind === "block") gapOf.set(placement.id, placement.minutesToNextStart)
+      }
+      const startOf = new Map(inputs.map((input) => [input.id, input.startMin]))
+      return overlapClusters(inputs).map((cluster) => {
+        const members = cluster.ids
+          .map((id) => byId.get(id))
+          .filter((visit): visit is AppointmentDto => Boolean(visit))
+        if (members.length === 0) return null
+        const lastId = cluster.ids[cluster.ids.length - 1]
+        const gap = gapOf.get(lastId) ?? Number.POSITIVE_INFINITY
+        if (members.length === 1) return renderAppointmentBlock(members[0], bandStyle(leftExpr, widthExpr), gap, 1)
+        // The next start after the chain, measured from the chain's own start.
+        const nextStart = (startOf.get(lastId) ?? cluster.startMin) + gap
+        return renderPhoneWeekCluster(day, dayIndex, cluster, members, nextStart - cluster.startMin)
+      })
+    }
+
+    return layoutDayAppointments(inputs, { ...overlapLayout, bandPx, hourHeightPx: hourHeight }).map((placement) => {
+      const style = placementStyle(leftExpr, widthExpr, placement)
+      if (placement.kind === "block") {
+        const visit = byId.get(placement.id)
+        if (!visit) return null
+        return renderAppointmentBlock(visit, style, placement.minutesToNextStart, placement.slots / placement.span, {
+          cascaded: placement.depth > 0,
+        })
+      }
+      const hidden = placement.ids
+        .map((id) => byId.get(id))
+        .filter((visit): visit is AppointmentDto => Boolean(visit))
+      if (hidden.length === 0) return null
+      const top = hourGridOffsetTop + ((placement.startMin - gridWindow.fromHour * 60) / 60) * hourHeight
+      return (
+        <AgendaOverflowChip
+          key={`overflow-${placement.ids[0]}`}
+          appointments={hidden}
+          startLabel={clockOf(placement.startMin)}
+          dragActive={gridDrag.dragActive}
+          // One name line tall, the block floor: the chip sits beside names, never over the next start.
+          style={{ ...style, top: `${top}px`, height: `${overlapLayout.nameLinePx}px` }}
+          renderRow={(visit) => renderMonthChip(visit, false, "min-h-7 text-xs coarse:min-h-11")}
+        />
+      )
+    })
   }
 
   const getWeekDays = () => {
@@ -2153,12 +2407,16 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
   // firing too.
   // `compact` is the phone cell: a ~52 px column where « 10:00 » alone eats half the width, so the hour leaves
   // the chip (it stays in `chipLabel`) and the name gets all of it.
-  const renderMonthChip = (appointment: AppointmentDto, compact = false) => {
-    const colorStyle = appointmentAppearance(appointment)
+  // `className` is the « +N » list's row (D4), which reuses this chip so a hidden visit reads as it does in Mois.
+  const renderMonthChip = (appointment: AppointmentDto, compact = false, className?: string) => {
+    const colorStyle = appointmentAppearance(appointment, hue.hueOf(appointment))
     const tone = appointmentTone(appointment)
     const start = format(new Date(appointment.appointmentDateTime), "HH:mm")
     // The status belongs in the label for the same reason it belongs on the block: the chip now *paints* it.
-    const chipLabel = `${start} · ${appointment.patientName} · ${appointmentStatusLabel(appointment.status)}`
+    const chipDoctor = blockDoctorName(appointment)
+    const chipLabel = `${start} · ${appointment.patientName} · ${appointmentStatusLabel(appointment.status)}${
+      chipDoctor ? ` · avec ${chipDoctor}` : ""
+    }`
 
     return (
       <button
@@ -2176,6 +2434,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
           // its content would be the one thing that could clip.
           compact ? "h-4 flex-shrink-0 gap-0.5 px-1 pe-1.5" : "px-1 py-0.5 pe-2",
           colorStyle.className,
+          className,
         )}
         style={colorStyle.style}
         title={chipLabel}
@@ -2187,6 +2446,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
         {renderStatusEdge(appointment)}
         {tone === "negative" && <UserX className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />}
         {!compact && <span className="flex-shrink-0 font-semibold">{start}</span>}
+        {!compact && renderDoctorChip(appointment)}
         <span className={cn("min-w-0 truncate", compact && "font-medium")}>{appointment.patientName}</span>
       </button>
     )
@@ -2352,7 +2612,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
                         className="h-1.5 w-1.5 rounded-full"
                         style={{
                           backgroundColor:
-                            parseProcedureHex(appointment.procedureColorHex) ?? "var(--muted-foreground)",
+                            hue.hueOf(appointment) ?? "var(--muted-foreground)",
                         }}
                       />
                     ))}
@@ -2519,15 +2779,15 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
    * practice does not perform. Reading the window instead means the key names exactly the colours that are
    * currently on screen, in every deployment, for free.
    *
-   * Keyed on the **lead** act's name because `procedureColorHex` is the lead act's colour (`Appointment`'s
-   * derived snapshot) — pairing a grouped séance's full « A + B » summary with A's hue would state something
-   * false about B. Blocked slots are skipped: they carry no act and paint amber from the warning tokens.
+   * Keyed on the **lead** act's name because the hue is the lead act's colour (`leadActHex`) — pairing a
+   * grouped séance's full « A + B » summary with A's hue would state something false about B. Blocked slots are
+   * skipped: they carry no act and paint amber from the warning tokens. Unused at 2+ dentists (`dentistLegend`).
    */
   const actLegend = useMemo(() => {
     const byName = new Map<string, { name: string; hex: string }>()
     for (const appointment of appointments) {
       if (isBusySlot(appointment)) continue
-      const hex = parseProcedureHex(appointment.procedureColorHex)
+      const hex = leadActHex(appointment)
       const summary = appointmentActsSummary(appointment)
       if (!hex || !summary) continue
       const lead = summary.split(" + ")[0]
@@ -2535,6 +2795,10 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     }
     return Array.from(byName.values()).sort((a, b) => a.name.localeCompare(b.name, "fr"))
   }, [appointments])
+
+  /** At 2+ dentists the colour key is the dentists (round 1's separate « Praticien » chip key merged into it). */
+  const dentistLegend = useMemo(() => (hue.byDentist ? hue.keyFor(appointments) : []), [hue, appointments])
+  const hasBusySlotOnScreen = useMemo(() => appointments.some(isBusySlot), [appointments])
 
   /**
    * The legend, rendered once and mounted twice (the desktop « Filtres » popover and the phone disclosure).
@@ -2569,6 +2833,39 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
           </div>
         </div>
 
+        {hue.byDentist ? (
+          <div className="flex flex-col gap-1.5 border-t pt-3">
+            <p className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Praticiens — couleur du rendez-vous
+            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+              {dentistLegend.map((entry) => (
+                <span key={entry.doctorId ?? "none"} className="flex min-w-0 items-center gap-1.5">
+                  {entry.doctorId ? (
+                    <DoctorChip name={entry.name} hex={entry.hex} />
+                  ) : (
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full"
+                      style={{ backgroundColor: entry.hex }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="truncate text-muted-foreground">{entry.name}</span>
+                </span>
+              ))}
+              {hasBusySlotOnScreen && (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className="h-3 w-3 shrink-0 rounded-full"
+                    style={{ backgroundColor: "var(--warning-ink)" }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate text-muted-foreground">Créneau occupé</span>
+                </span>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="flex flex-col gap-1.5 border-t pt-3">
           <p className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
             Acte — couleur du rendez-vous
@@ -2593,6 +2890,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
             </div>
           )}
         </div>
+        )}
 
         {effectiveHours && effectiveHours.length > 0 && (
           <div className="flex flex-col gap-1.5 border-t pt-3">
@@ -2712,6 +3010,16 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
              single copies the desktop uses — see `panelExtra`. */
           panelExtra={
             <div className="space-y-3">
+              {/* Below `md:` the bar holding the praticien filter is hidden, so a phone could remove the filter's chip
+                  and never pick a dentist (cabinet-de-groupe US-2). */}
+              {doctorFilter && doctorFilter.doctors.length > 1 && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="agenda-doctor-phone" className="text-xs font-medium text-muted-foreground">
+                    Praticien
+                  </Label>
+                  {renderDoctorSelect("w-full", "agenda-doctor-phone")}
+                </div>
+              )}
               {canListAllLeaves && (
                 <button
                   type="button"
@@ -2932,7 +3240,37 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
                 status switches gone, the praticien is the popover's only other section and it is `xl:hidden` —
                 so an unconditional `border-t` would draw a rule across the top of the popover at `xl:`.
               */}
-              <div className={cn("flex flex-col gap-2", doctorFilter && "border-t pt-3 xl:border-t-0 xl:pt-0")}>
+              {/*
+                « Taille des créneaux » (D3/D6) — how tall an hour is on this computer, remembered for this account.
+                Only Jour and Semaine have hours; in Mois it would be a control with nothing to act on. The phone
+                never shows this popover (its hour is fixed, D7).
+              */}
+              {view !== "month" && (
+                <div
+                  className={cn("flex flex-col gap-2", doctorFilter && "border-t pt-3 xl:border-t-0 xl:pt-0")}
+                >
+                  <p className="text-sm font-semibold">
+                    Taille des créneaux
+                  </p>
+                  <ModeSegmented<SlotSize>
+                    value={slotSize}
+                    onChange={changeSlotSize}
+                    options={SLOT_SIZES.map((size) => ({ value: size, label: SLOT_SIZE_LABELS_FR[size] }))}
+                    ariaLabel="Taille des créneaux"
+                    size="sm"
+                    className="w-full"
+                  />
+                </div>
+              )}
+
+              <div
+                className={cn(
+                  "flex flex-col gap-2",
+                  view !== "month"
+                    ? "border-t pt-3"
+                    : doctorFilter && "border-t pt-3 xl:border-t-0 xl:pt-0",
+                )}
+              >
                 <p className="text-sm font-semibold">Légende</p>
                 {renderLegend()}
               </div>
@@ -3267,6 +3605,8 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
               leave both the padding box's width (the `100%` the bands resolve against) and the `top: 0` origin
               the absolutely-positioned blocks measure from untouched. */}
           <div
+            // Measured for the overlap layout's band width (`overlayWidth`) — the box the bands' `100%` resolves in.
+            ref={overlayRef}
             className={cn(
               "relative",
               /* ⚠️ Below `md:` Semaine is **`w-full`**, not the scrolling canvas: seven fluid tracks
@@ -3621,25 +3961,9 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
                   than the viewport (see the AC-30 note above); the empty cells keep gridlines + clicks. */}
               {view === "week"
                 ? weekDays.map((day, dayIndex) =>
-                    computeOverlapLanes(getAppointmentsForDay(day)).map(
-                      ({ appointment, colIndex, colCount, minutesToNextStart }) =>
-                        renderAppointmentBlock(
-                          appointment,
-                          laneStyle(weekBandLeftExpr(dayIndex), weekBandWidthExpr, colIndex, colCount),
-                          minutesToNextStart,
-                          colCount,
-                        ),
-                    ),
+                    renderDayAppointments(day, dayIndex, weekBandLeftExpr(dayIndex), weekBandWidthExpr, weekBandPx),
                   )
-                : computeOverlapLanes(getAppointmentsForDay(selectedDate)).map(
-                    ({ appointment, colIndex, colCount, minutesToNextStart }) =>
-                      renderAppointmentBlock(
-                        appointment,
-                        laneStyle(dayBandLeftExpr, dayBandWidthExpr, colIndex, colCount),
-                        minutesToNextStart,
-                        colCount,
-                      ),
-                  )}
+                : renderDayAppointments(selectedDate, 0, dayBandLeftExpr, dayBandWidthExpr, dayBandPx)}
 
               {/*
                 The span being painted, and the block being carried.

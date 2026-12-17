@@ -117,7 +117,7 @@ There is no recovery of the ciphertext. What is recoverable, per family:
 
 | Family | Recovery |
 |---|---|
-| Clinic administrators' second factor | `reset-user-totp --email <address>`, then the user enrols afresh |
+| Clinic users' second factor (optional since 2026-11-28) | `reset-user-totp --email <address>`, then the user may enrol afresh from « Sécurité » |
 | Console accounts' second factor | `platform-account --reset-totp --email <address>` |
 | A cabinet's SMS / WhatsApp / SMTP credentials | the cabinet re-enters them in « Paramètres → Rappels » |
 | A cabinet's Google Agenda token | the cabinet reconnects in « Paramètres → Google Agenda » |

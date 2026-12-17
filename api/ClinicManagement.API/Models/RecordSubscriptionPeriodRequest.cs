@@ -11,6 +11,9 @@ namespace ClinicManagement.API.Models;
 /// </param>
 /// <param name="Complimentary">« Offert » (AC-4.8) — recorded as such, never as a payment of 0,000 DT.</param>
 /// <param name="EndsOn">An inclusive last day named outright, for what a duration cannot express.</param>
+/// <param name="IncludesReminders">
+/// « Inclure les rappels SMS »: they switch on with their forfait on the first day the period covers. Absent = no.
+/// </param>
 public record RecordSubscriptionPeriodRequest(
     string? IdempotencyKey,
     bool Complimentary,
@@ -22,6 +25,7 @@ public record RecordSubscriptionPeriodRequest(
     string? Method,
     string? Reference,
     string? Note,
+    bool IncludesReminders = false,
     // clinic-referral: spend every available parrainage remise on this payment. The count the sheet showed is sent
     // back so a remise earned meanwhile cannot silently change the price (409 referral_rewards_changed).
     bool ApplyReferralRewards = false,

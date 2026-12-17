@@ -32,9 +32,10 @@ public class ReminderChannelSenderTests
     [Fact]
     public async Task Sms_Is_NotConfigured_When_Gateway_Is_Missing()
     {
-        var sender = new HttpSmsSender(
+        var sender = new TunisieSmsSender(
             Factory(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK))),
-            NullLogger<HttpSmsSender>.Instance);
+            new SmsProviderBreaker(),
+            NullLogger<TunisieSmsSender>.Instance);
 
         var result = await sender.SendAsync(
             "+21620123456", "Rappel", new ResolvedReminderSettings { EnabledChannels = NoChannels });
@@ -46,14 +47,12 @@ public class ReminderChannelSenderTests
     public async Task Sms_Sends_With_Configured_Sender_Id_And_Api_Key()
     {
         HttpRequestMessage? captured = null;
-        string? body = null;
         var handler = new StubHandler(req =>
         {
             captured = req;
-            body = ReadBody(req);
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
-        var sender = new HttpSmsSender(Factory(handler), NullLogger<HttpSmsSender>.Instance);
+        var sender = new TunisieSmsSender(Factory(handler), new SmsProviderBreaker(), NullLogger<TunisieSmsSender>.Instance);
 
         var result = await sender.SendAsync("+21620123456", "Rappel RDV", new ResolvedReminderSettings
         {
@@ -64,19 +63,22 @@ public class ReminderChannelSenderTests
         });
 
         Assert.Equal(ReminderSendOutcome.Sent, result.Outcome);
-        using var doc = JsonDocument.Parse(body!);
-        Assert.Equal("MaClinique", doc.RootElement.GetProperty("sender").GetString());
-        Assert.Equal("+21620123456", doc.RootElement.GetProperty("to").GetString());
-        Assert.Equal("Rappel RDV", doc.RootElement.GetProperty("message").GetString());
-        Assert.Contains("Bearer secret-key", captured!.Headers.GetValues("Authorization"));
+        // Tunisie SMS « Url 2 Sms »: every field in the query string, the number without its « + »
+        // (TunisieSmsSenderTests holds the full shape).
+        var query = System.Web.HttpUtility.ParseQueryString(captured!.RequestUri!.Query);
+        Assert.Equal("MaClinique", query["sender"]);
+        Assert.Equal("21620123456", query["mobile"]);
+        Assert.Equal("Rappel RDV", query["sms"]);
+        Assert.Equal("secret-key", query["key"]);
     }
 
     [Fact]
     public async Task Sms_Returns_Transient_On_Non_Success_Status()
     {
-        var sender = new HttpSmsSender(
+        var sender = new TunisieSmsSender(
             Factory(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError))),
-            NullLogger<HttpSmsSender>.Instance);
+            new SmsProviderBreaker(),
+            NullLogger<TunisieSmsSender>.Instance);
 
         var result = await sender.SendAsync("+21620123456", "Rappel", new ResolvedReminderSettings
         {

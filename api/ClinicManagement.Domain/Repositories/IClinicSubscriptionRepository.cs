@@ -1,4 +1,4 @@
-using ClinicManagement.Domain.Entities;
+﻿using ClinicManagement.Domain.Entities;
 
 namespace ClinicManagement.Domain.Repositories;
 
@@ -56,6 +56,13 @@ public interface IClinicSubscriptionRepository
     /// </summary>
     Task<ClinicSubscriptionReportRow?> GetReportRowAsync(
         Guid clinicId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The cabinets holding a live period sold with the SMS reminders whose reminders have not been started yet.
+    /// A superset: whether its cover has begun is the fold's question, asked per cabinet afterwards. Only
+    /// meaningful under <c>UseSystemWide</c>, like the report.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> GetClinicIdsWithPendingRemindersAsync(CancellationToken cancellationToken = default);
 
     Task AddAsync(ClinicSubscription subscription, CancellationToken cancellationToken = default);
 

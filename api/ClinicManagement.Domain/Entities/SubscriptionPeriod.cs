@@ -82,6 +82,15 @@ public class SubscriptionPeriod : AggregateRoot<Guid>
 
     public string? CancelReason { get; private set; }
 
+    /// <summary>
+    /// The vendor sold this period WITH the SMS reminders option: it is switched on the day the period's cover
+    /// starts (so a year recorded during a trial starts its reminders when the trial ends). Set once, at recording.
+    /// </summary>
+    public bool IncludesReminders { get; private set; }
+
+    /// <summary>When the reminders this period includes were started — null until then. Never cleared.</summary>
+    public DateTime? RemindersStartedAtUtc { get; private set; }
+
     public DateTime CreatedAt { get; private set; }
 
     private SubscriptionPeriod() { } // For EF Core
@@ -103,7 +112,8 @@ public class SubscriptionPeriod : AggregateRoot<Guid>
         string? reference = null,
         string? note = null,
         string? recordedBy = null,
-        decimal? listAmount = null)
+        decimal? listAmount = null,
+        bool includesReminders = false)
     {
         if (clinicId == Guid.Empty)
         {
@@ -148,6 +158,13 @@ public class SubscriptionPeriod : AggregateRoot<Guid>
                 nameof(listAmount));
         }
 
+        if (includesReminders && kind == SubscriptionPeriodKind.Trial)
+        {
+            // A trial is what provisioning gives every cabinet; the reminders option is sold with a real period.
+            throw new ArgumentException(
+                "Un essai gratuit n'inclut pas les rappels SMS.", nameof(includesReminders));
+        }
+
         if (explicitEndsOn is { } explicitDay)
         {
             // A typed date is the one duration form with no natural floor or ceiling, so both are stated here: a
@@ -183,8 +200,23 @@ public class SubscriptionPeriod : AggregateRoot<Guid>
             RecordedAtUtc = recordedAtUtc,
             RecordedOnClinicDay = recordedOnClinicDay.Date,
             RecordedBy = Trimmed(recordedBy, MaxActorLength, nameof(recordedBy)),
+            IncludesReminders = includesReminders,
             CreatedAt = recordedAtUtc
         };
+    }
+
+    /// <summary>
+    /// Records that the reminders this period includes were switched on. Idempotent: a second call keeps the first
+    /// date, so a retried pass cannot move it.
+    /// </summary>
+    public void MarkRemindersStarted(DateTime whenUtc)
+    {
+        if (!IncludesReminders)
+        {
+            throw new InvalidOperationException("Cette période n'inclut pas les rappels SMS.");
+        }
+
+        RemindersStartedAtUtc ??= whenUtc;
     }
 
     /// <summary>

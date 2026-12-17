@@ -223,7 +223,7 @@ if (args.Length > 0 && string.Equals(args[0], SubscriptionReportCommand.CommandN
 // the five above are: a practice able to raise its own forfait would not have one, so no controller anywhere references
 // the two commands behind these (AC-9.3). Gated on the connection string like their siblings — they run no PostgreSQL
 // binary, and the hosted deployment they exist for has no local DB tooling. Usage:
-//   ClinicManagement.API.exe messaging-grant  --clinic <id|email> (--per-month N | --top-up N --month AAAA-MM)
+//   ClinicManagement.API.exe messaging-grant  --clinic <id|email> (--add N | --per-month N | --top-up N --month AAAA-MM)
 //                                             [--amount …] [--method …] [--reference …] [--note …]
 //   ClinicManagement.API.exe messaging-cancel --clinic <id|email> --entry <id> --reason "<motif>"
 //   ClinicManagement.API.exe messaging-report [--clinic <id|email>] [--month AAAA-MM]
@@ -567,6 +567,7 @@ try
     // to broadcast "appointments changed" to a clinic's connected clients. Runs in both auth modes.
     builder.Services.AddSignalR();
     builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
+    builder.Services.AddScoped<IDocumentPdfQueue, ClinicManagement.API.Services.HangfireDocumentPdfQueue>();
     builder.Services.AddSingleton<StaffPresence>();
     builder.Services.AddSingleton<IStaffPresence>(sp => sp.GetRequiredService<StaffPresence>());
 
@@ -1051,6 +1052,10 @@ try
 
     app.UseMiddleware<ExceptionMiddleware>();
 
+    // Directly inside it: a request Kestrel could not read (too slow, too large) keeps its own 408/413 instead of
+    // reaching ExceptionMiddleware as a 500 « erreur » for a fact about the client's connection.
+    app.UseMiddleware<ClinicManagement.API.Middleware.ClientRequestFaultMiddleware>();
+
     // A shell below the operator's floor is refused here, BEFORE authentication, so its login 426s rather than
     // 401ing — the client reads 401 as « signed out », and AC-33 requires « mettez à jour » instead. Emits the
     // canonical { error } body so ExceptionMiddleware's contract is not shadowed. Every profile: a client too
@@ -1523,6 +1528,20 @@ try
         // Defensively drop it, as the two jobs above do: an install reprofiled away from the hosted kind would
         // otherwise keep a registration pointing at work it must no longer do.
         RecurringJob.RemoveIfExists("review-messaging-allowances");
+    }
+
+    // A paid period sold « avec rappels SMS » switches them on the day its cover begins (owner, 2026-12-15). Every
+    // 15 minutes, only where the vendor sells reminders AND subscriptions are dated; a mirror leaves it to the cloud.
+    if (profile.SellsVendorMessaging && profile.RequiresSubscription && profile.RunsClinicJobs)
+    {
+        RecurringJob.AddOrUpdate<ClinicManagement.API.BackgroundJobs.IncludedRemindersJob>(
+            "start-included-reminders",
+            job => job.StartDueReminders(),
+            "*/15 * * * *");
+    }
+    else
+    {
+        RecurringJob.RemoveIfExists("start-included-reminders");
     }
 
     // The PC de secours watch (clinic-pc-copy AC-2.2, EC-9, EC-10) — minutely, on the cloud only: it reads the

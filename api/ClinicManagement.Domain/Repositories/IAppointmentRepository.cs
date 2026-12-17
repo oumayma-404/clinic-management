@@ -77,6 +77,17 @@ public interface IAppointmentRepository
     /// <summary>Each patient's next booked (Scheduled/Confirmed) start from <paramref name="fromUtc"/>; a patient with none is absent.</summary>
     Task<IReadOnlyDictionary<Guid, DateTime>> GetNextBookingByPatientAsync(
         Guid clinicId, IReadOnlyCollection<Guid> patientIds, DateTime fromUtc, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Each patient's next booked (Scheduled/Confirmed) visit from <paramref name="fromUtc"/>, with its id and
+    /// practitioner — <see cref="GetNextBookingByPatientAsync"/>'s predicate, for a caller that must point at the
+    /// visit (« Rattacher au RDV du … », <c>lab-order-fitting-booking</c>). A patient with none is absent.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, NextBooking>> GetNextBookingDetailsByPatientAsync(
+        Guid clinicId, IReadOnlyCollection<Guid> patientIds, DateTime fromUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>The clinic's appointments among <paramref name="ids"/> (no navigations). Empty set ⇒ empty result.</summary>
+    Task<IReadOnlyList<Appointment>> GetByIdsAsync(
+        Guid clinicId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
     Task<IEnumerable<Appointment>> GetAppointmentsForDateAsync(DateTime date, CancellationToken cancellationToken = default);
     Task<IEnumerable<Appointment>> GetByProcedureTypeIdAsync(Guid procedureTypeId, CancellationToken cancellationToken = default);
 
@@ -204,5 +215,5 @@ public interface IAppointmentRepository
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 }
 
-
-
+/// <summary>A patient's next booked visit: <see cref="IAppointmentRepository.GetNextBookingDetailsByPatientAsync"/>.</summary>
+public sealed record NextBooking(Guid AppointmentId, DateTime StartUtc, Guid? DoctorId);

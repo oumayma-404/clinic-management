@@ -52,6 +52,7 @@ public class AppointmentPlanLinkUpdateTests
         new Mock<IAppointmentGoogleSyncDispatcher>().Object,
         new Mock<INotificationGenerator>().Object,
         new Mock<IReminderScheduler>().Object,
+        NoLabOrders.Repository(),
         NullLogger<UpdateAppointmentCommandHandler>.Instance);
 
     private Appointment AppointmentLinkedTo(Guid? itemId)

@@ -148,6 +148,8 @@ export const medicalDocumentsApi = {
     patientId: string;
     /** The practitioner the séance attributes the work to. The sheet is issued in their name, not the caller's. */
     doctorId?: string | null;
+    /** The visit the fiche documents — resolved like the save: the picker's dentist › the visit's › the caller. */
+    appointmentId?: string | null;
     interventionDate: string;
     /** `medicament` | `examen` — which of the two sheets to render. */
     kind: string;

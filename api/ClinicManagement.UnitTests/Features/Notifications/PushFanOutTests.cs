@@ -51,20 +51,26 @@ public class PushFanOutTests
             IEnumerable<User>? staff = null,
             IEnumerable<DeviceRegistration>? devices = null,
             bool pushAvailable = true,
-            Doctor? doctor = null)
+            Doctor? doctor = null,
+            IEnumerable<Doctor>? roster = null)
         {
+            var rosterList = (roster ?? (doctor is null ? Array.Empty<Doctor>() : new[] { doctor })).ToList();
             var feed = new Mock<IStaffNotificationRepository>();
             feed.Setup(f => f.AddAsync(It.IsAny<StaffNotification>(), It.IsAny<CancellationToken>()))
                 .Callback<StaffNotification, CancellationToken>((n, _) => FeedRows.Add(n))
                 .Returns(Task.CompletedTask);
+            // The reminder this harness's generator wrote — the decorator re-reads it to queue its push.
             feed.Setup(f => f.GetReminderByAppointmentAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((StaffNotification?)null);
+                .ReturnsAsync(() => FeedRows.LastOrDefault(r => r.Category == NotificationCategory.Reminder));
+            // The row this harness's own generator wrote, which is what the decorator reads its audience off.
             feed.Setup(f => f.GetPostVisitReviewByAppointmentAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((StaffNotification?)null);
+                .ReturnsAsync(() => FeedRows.LastOrDefault(r => r.Category == NotificationCategory.PostVisitReview));
 
             var doctors = new Mock<IDoctorRepository>();
             doctors.Setup(d => d.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(doctor);
+                .ReturnsAsync((Guid id, CancellationToken _) => rosterList.FirstOrDefault(d => d.Id == id));
+            doctors.Setup(d => d.GetByClinicIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => rosterList);
 
             var users = new Mock<IUserRepository>();
             var staffList = (staff ?? new[] { Actor(), Colleague() }).ToList();
@@ -82,6 +88,12 @@ public class PushFanOutTests
             deliveries.Setup(d => d.AddRangeAsync(It.IsAny<IEnumerable<PushDelivery>>(), It.IsAny<CancellationToken>()))
                 .Callback<IEnumerable<PushDelivery>, CancellationToken>((rows, _) => PushRows.AddRange(rows))
                 .Returns(Task.CompletedTask);
+            // The outbox's own withdrawal, over the rows this harness queued.
+            deliveries.Setup(d => d.WithdrawPendingForAppointmentAsync(
+                    It.IsAny<Guid>(), It.IsAny<NotificationCategory>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Guid appointmentId, NotificationCategory category, string reason, DateTime now, CancellationToken _) =>
+                    PushRows.Where(p => p.AppointmentId == appointmentId && p.Category == category)
+                        .Count(p => p.Withdraw(reason, now)));
 
             Availability.Setup(a => a.IsAvailableAtAll).Returns(pushAvailable);
             Availability.Setup(a => a.SupportsPush(It.IsAny<DevicePlatform>())).Returns(pushAvailable);
@@ -94,6 +106,7 @@ public class PushFanOutTests
                     Mock.Of<IRealtimeNotifier>(), NullLogger<NotificationGenerator>.Instance),
                 users.Object,
                 doctors.Object,
+                feed.Object,
                 Devices.Object,
                 deliveries.Object,
                 UnitOfWork.Object,
@@ -137,7 +150,7 @@ public class PushFanOutTests
         var harness = new Harness();
 
         await harness.Generator.AppointmentCreatedAsync(
-            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3));
+            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3), null);
 
         var feedRow = Assert.Single(harness.FeedRows);
         var pushRow = Assert.Single(harness.PushRows);
@@ -159,7 +172,7 @@ public class PushFanOutTests
             devices: new[] { Device(ActorId), Device(ColleagueId) });
 
         await harness.Generator.AppointmentCreatedAsync(
-            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3));
+            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3), null);
 
         Assert.All(harness.PushRows, row => Assert.NotEqual(ActorId, row.RecipientUserId));
         Assert.Equal(ColleagueId, Assert.Single(harness.PushRows).RecipientUserId);
@@ -179,7 +192,7 @@ public class PushFanOutTests
             });
 
         await harness.Generator.AppointmentCreatedAsync(
-            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3));
+            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3), null);
 
         Assert.Equal(2, harness.PushRows.Count);
         Assert.All(harness.PushRows, row => Assert.Equal(ColleagueId, row.RecipientUserId));
@@ -199,7 +212,7 @@ public class PushFanOutTests
             devices: new[] { Device(ColleagueId) });
 
         await harness.Generator.AppointmentCreatedAsync(
-            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3));
+            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3), null);
 
         Assert.Empty(harness.PushRows);
     }
@@ -237,7 +250,7 @@ public class PushFanOutTests
         var harness = new Harness();
         var appointment = DateTime.UtcNow.Date.AddDays(5).AddHours(13);
 
-        await harness.Generator.ScheduleAppointmentReminderAsync(ClinicId, AppointmentId, "Ben Salah", appointment);
+        await harness.Generator.ScheduleAppointmentReminderAsync(ClinicId, AppointmentId, "Ben Salah", appointment, null);
 
         var feedRow = Assert.Single(harness.FeedRows);
         var pushRow = Assert.Single(harness.PushRows);
@@ -257,7 +270,7 @@ public class PushFanOutTests
         // 01:00 UTC = 02:00 clinic-local, inside the 21:00→08:00 window.
         var appointment = DateTime.UtcNow.Date.AddDays(5).AddHours(1);
 
-        await harness.Generator.ScheduleAppointmentReminderAsync(ClinicId, AppointmentId, "Ben Salah", appointment);
+        await harness.Generator.ScheduleAppointmentReminderAsync(ClinicId, AppointmentId, "Ben Salah", appointment, null);
 
         var feedRow = Assert.Single(harness.FeedRows);
         var pushRow = Assert.Single(harness.PushRows);
@@ -277,7 +290,7 @@ public class PushFanOutTests
         var harness = new Harness();
 
         await harness.Generator.ScheduleAppointmentReminderAsync(
-            ClinicId, AppointmentId, "Ben Salah", DateTime.UtcNow.AddHours(3));
+            ClinicId, AppointmentId, "Ben Salah", DateTime.UtcNow.AddHours(3), null);
 
         Assert.Empty(harness.FeedRows);
         Assert.Empty(harness.PushRows);
@@ -304,6 +317,50 @@ public class PushFanOutTests
 
         Assert.Equal(DentistId, feedRow.TargetUserId);
         Assert.Equal(DentistId, pushRow.RecipientUserId);
+    }
+
+    // [cabinet-de-groupe D6] The secretary who booked keeps the prompt once the RDV names the dentist — on the bell
+    // and on her phone, read off the same row.
+    [Fact]
+    public async Task A_Post_Visit_Review_Also_Reaches_Whoever_Booked_It()
+    {
+        var doctor = new Doctor(DoctorId, ClinicId, "Amine", "Trabelsi", "Dentiste");
+        doctor.LinkToUser(DentistId);
+
+        var harness = new Harness(
+            staff: new[] { Actor(), Colleague(), Dentist() },
+            devices: new[] { Device(ColleagueId), Device(DentistId), Device(ActorId) },
+            doctor: doctor);
+
+        await harness.Generator.EnsurePostVisitReviewAsync(
+            ClinicId, AppointmentId, DoctorId, "Ben Salah", DateTime.UtcNow.AddHours(1), bookedByUserId: ColleagueId);
+
+        var feedRow = Assert.Single(harness.FeedRows);
+        Assert.Equal(DentistId, feedRow.TargetUserId);
+        Assert.Equal(ColleagueId, feedRow.AlsoTargetUserId);
+        Assert.Equal(
+            new[] { ColleagueId, DentistId },
+            harness.PushRows.Select(p => p.RecipientUserId).OrderBy(id => id, StringComparer.Ordinal));
+    }
+
+    // …and a dentist booking their own patient is one recipient, not two copies of the same prompt.
+    [Fact]
+    public async Task A_Dentist_Who_Booked_Their_Own_Visit_Gets_One_Prompt()
+    {
+        var doctor = new Doctor(DoctorId, ClinicId, "Amine", "Trabelsi", "Dentiste");
+        doctor.LinkToUser(DentistId);
+
+        var harness = new Harness(
+            staff: new[] { Actor(), Colleague(), Dentist() },
+            devices: new[] { Device(ColleagueId), Device(DentistId) },
+            doctor: doctor);
+
+        await harness.Generator.EnsurePostVisitReviewAsync(
+            ClinicId, AppointmentId, DoctorId, "Ben Salah", DateTime.UtcNow.AddHours(1), bookedByUserId: DentistId);
+
+        var feedRow = Assert.Single(harness.FeedRows);
+        Assert.Null(feedRow.AlsoTargetUserId);
+        Assert.Equal(DentistId, Assert.Single(harness.PushRows).RecipientUserId);
     }
 
     // pointage-obligatoire AC-6: « Départ non pointé » reaches her phone alone, with the bell's own title and no hour.
@@ -381,7 +438,7 @@ public class PushFanOutTests
             .ThrowsAsync(new InvalidOperationException("device store is down"));
 
         await harness.Generator.AppointmentCreatedAsync(
-            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3));
+            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3), null);
 
         Assert.Single(harness.FeedRows);
         Assert.Empty(harness.PushRows);
@@ -395,7 +452,7 @@ public class PushFanOutTests
         var harness = new Harness(pushAvailable: false);
 
         await harness.Generator.AppointmentCreatedAsync(
-            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3));
+            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3), null);
 
         Assert.Single(harness.FeedRows);
         Assert.Empty(harness.PushRows);
@@ -428,5 +485,162 @@ public class PushFanOutTests
                 NotificationCategory.AttendanceSchemaToCreate
             },
             pushing);
+    }
+
+    // ---- cabinet-de-groupe round 2 (C2, C3) -------------------------------------------------------
+
+    private const string DeskId = "local|desk";
+    private static readonly Guid DoctorB = Guid.Parse("dddddddd-0000-0000-0000-00000000000b");
+
+    private static User Desk() => Named(User.CreateLocalUser(
+        ClinicId, User.RoleSecretary, "desk@cabinet.tn", "hash", "Desk"), DeskId);
+
+    /// <summary>Dr Trabelsi (Dentist's account) and Dr Ben Ali (Colleague's account): a cabinet de groupe.</summary>
+    private static Doctor[] GroupRoster()
+    {
+        var a = new Doctor(DoctorId, ClinicId, "Amine", "Trabelsi", "Dentiste");
+        a.LinkToUser(DentistId);
+        var b = new Doctor(DoctorB, ClinicId, "Nour", "Ben Ali", "Dentiste");
+        b.LinkToUser(ColleagueId);
+        return new[] { a, b };
+    }
+
+    private static Harness Group(Doctor[]? roster = null) => new(
+        staff: new[] { Actor(), Dentist(), Colleague(), Desk() },
+        devices: new[] { Device(ActorId), Device(DentistId), Device(ColleagueId), Device(DeskId) },
+        roster: roster ?? GroupRoster());
+
+    private static string[] Recipients(Harness h, NotificationCategory category, PushDeliveryStatus status = PushDeliveryStatus.Pending) =>
+        h.PushRows.Where(p => p.Category == category && p.Status == status)
+            .Select(p => p.RecipientUserId).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+
+    // [C3] At 2+ dentists an RDV notice names its dentist, reaches that dentist and the desk, and not the colleague.
+    [Fact]
+    public async Task In_A_Group_Cabinet_A_New_Rdv_Reaches_Its_Dentist_And_The_Desk_Only()
+    {
+        var harness = Group();
+
+        await harness.Generator.AppointmentCreatedAsync(
+            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3), DoctorId);
+
+        Assert.Contains("avec Dr Amine Trabelsi", Assert.Single(harness.FeedRows).Message);
+        Assert.Equal(new[] { DentistId, DeskId }, Recipients(harness, NotificationCategory.AppointmentCreated));
+    }
+
+    // [C3] An RDV naming no dentist is everybody's, as before.
+    [Fact]
+    public async Task In_A_Group_Cabinet_An_Unassigned_Rdv_Reaches_Every_Dentist()
+    {
+        var harness = Group();
+
+        await harness.Generator.AppointmentCancelledAsync(
+            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3), null);
+
+        Assert.DoesNotContain("avec", Assert.Single(harness.FeedRows).Message);
+        Assert.Equal(new[] { ColleagueId, DentistId, DeskId }, Recipients(harness, NotificationCategory.AppointmentCancelled));
+    }
+
+    // [C3] A one-dentist cabinet reads and receives exactly what it did before — a retired colleague does not count.
+    [Fact]
+    public async Task A_One_Dentist_Cabinet_Is_Unchanged()
+    {
+        var roster = GroupRoster();
+        roster[1].Retire();
+        var harness = Group(roster);
+
+        await harness.Generator.AppointmentRescheduledAsync(
+            ClinicId, AppointmentId, ActorId, "Ben Salah", DateTime.UtcNow.AddDays(3), DateTime.UtcNow.AddDays(4), DoctorId);
+
+        Assert.DoesNotContain("avec", harness.FeedRows.First(r => r.Category == NotificationCategory.AppointmentRescheduled).Message);
+        Assert.Equal(new[] { ColleagueId, DentistId, DeskId }, Recipients(harness, NotificationCategory.AppointmentRescheduled));
+    }
+
+    // [C2] Every save of a live RDV re-ensures the prompt: the banner queued before is withdrawn, so the visit rings
+    // once — and after « Dr A → Dr B » it rings Dr B, not Dr A.
+    [Fact]
+    public async Task Requeuing_The_End_Of_Visit_Banner_Supersedes_The_Pending_One()
+    {
+        var harness = Group();
+        var end = DateTime.UtcNow.AddHours(2);
+
+        await harness.Generator.EnsurePostVisitReviewAsync(ClinicId, AppointmentId, DoctorId, "Ben Salah", end);
+        await harness.Generator.EnsurePostVisitReviewAsync(ClinicId, AppointmentId, DoctorId, "Ben Salah", end);
+        await harness.Generator.EnsurePostVisitReviewAsync(ClinicId, AppointmentId, DoctorB, "Ben Salah", end);
+
+        Assert.Equal(new[] { ColleagueId }, Recipients(harness, NotificationCategory.PostVisitReview));
+        Assert.Equal(2, harness.PushRows.Count(p => p.Category == NotificationCategory.PostVisitReview
+                                                   && p.Status == PushDeliveryStatus.Failed));
+    }
+
+    // [C2] Cancelling the prompt (cancel / absent / fiche written) takes its queued banner with it.
+    [Fact]
+    public async Task Cancelling_The_Prompt_Withdraws_Its_Banner()
+    {
+        var harness = Group();
+
+        await harness.Generator.EnsurePostVisitReviewAsync(ClinicId, AppointmentId, DoctorId, "Ben Salah", DateTime.UtcNow.AddHours(2));
+        await harness.Generator.CancelPostVisitReviewAsync(ClinicId, AppointmentId);
+
+        Assert.Empty(Recipients(harness, NotificationCategory.PostVisitReview));
+        Assert.Single(harness.PushRows, p => p.Category == NotificationCategory.PostVisitReview
+                                            && p.Status == PushDeliveryStatus.Failed);
+    }
+
+    // A reschedule moves the reminder row — and now its banner too, which stayed at the old due time.
+    [Fact]
+    public async Task A_Reschedule_Moves_The_Reminder_Banner()
+    {
+        var harness = new Harness();
+        var first = DateTime.UtcNow.Date.AddDays(5).AddHours(13);
+        var moved = DateTime.UtcNow.Date.AddDays(8).AddHours(13);
+
+        await harness.Generator.ScheduleAppointmentReminderAsync(ClinicId, AppointmentId, "Ben Salah", first, null);
+        await harness.Generator.AppointmentRescheduledAsync(ClinicId, AppointmentId, ActorId, "Ben Salah", first, moved, null);
+
+        var live = Assert.Single(harness.PushRows, p => p.Category == NotificationCategory.Reminder
+                                                       && p.Status == PushDeliveryStatus.Pending);
+        Assert.Equal(StaffNotificationRules.ReminderDueTimeUtc(moved), live.SendNotBefore);
+    }
+
+    // [C3] Same date, another dentist: the reminder is restated and its banner re-addressed.
+    [Fact]
+    public async Task A_Dentist_Change_Restates_The_Reminder_And_Moves_Its_Banner()
+    {
+        var harness = Group();
+        var at = DateTime.UtcNow.Date.AddDays(5).AddHours(13);
+
+        await harness.Generator.ScheduleAppointmentReminderAsync(ClinicId, AppointmentId, "Ben Salah", at, DoctorId);
+        Assert.Equal(new[] { DentistId, DeskId, ActorId }.OrderBy(i => i, StringComparer.Ordinal),
+            Recipients(harness, NotificationCategory.Reminder));
+
+        await harness.Generator.AppointmentDentistChangedAsync(ClinicId, AppointmentId, "Ben Salah", at, DoctorB);
+
+        var reminder = Assert.Single(harness.FeedRows, r => r.Category == NotificationCategory.Reminder);
+        Assert.Contains("avec Dr Nour Ben Ali", reminder.Message);
+        Assert.Equal(new[] { DeskId, ActorId, ColleagueId }.OrderBy(i => i, StringComparer.Ordinal),
+            Recipients(harness, NotificationCategory.Reminder));
+    }
+
+    // [C3] The rule itself: who is narrowed, and to what.
+    [Fact]
+    public void Only_A_User_Linked_To_An_Active_Practitioner_In_A_Group_Cabinet_Is_Narrowed()
+    {
+        var roster = GroupRoster();
+        var retired = new Doctor(Guid.NewGuid(), ClinicId, "Ancien", "Associé", "Dentiste");
+        retired.Retire();
+        var all = roster.Append(retired).ToList();
+
+        var forDentist = StaffNotificationRules.ColleaguesOf(all, DentistId);
+        Assert.Equal(new[] { DoctorB, retired.Id }.OrderBy(i => i), forDentist.OrderBy(i => i));
+        Assert.Empty(StaffNotificationRules.ColleaguesOf(all, DeskId));
+        Assert.Empty(StaffNotificationRules.ColleaguesOf(new[] { roster[0] }, DentistId));
+
+        Assert.True(StaffNotificationRules.ReachesForVisit(forDentist, NotificationCategory.Reminder, DoctorId));
+        Assert.True(StaffNotificationRules.ReachesForVisit(forDentist, NotificationCategory.Reminder, null));
+        Assert.False(StaffNotificationRules.ReachesForVisit(forDentist, NotificationCategory.Reminder, DoctorB));
+        Assert.False(StaffNotificationRules.ReachesForVisit(forDentist, NotificationCategory.AppointmentCreated, retired.Id));
+        // The prompt has its own addressee; the other categories are never narrowed by this rule.
+        Assert.True(StaffNotificationRules.ReachesForVisit(forDentist, NotificationCategory.PostVisitReview, DoctorB));
+        Assert.True(StaffNotificationRules.ReachesForVisit(forDentist, NotificationCategory.LowStock, DoctorB));
     }
 }

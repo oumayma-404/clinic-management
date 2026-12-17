@@ -25,14 +25,16 @@ import { whatsAppUrl } from "@/lib/whatsapp"
  * (a clinic's own PC, which has no subscription) there is nothing to call, so the header shows no « Aide » unless
  * « Donner mon avis » is served, and Paramètres keeps its « contactez la personne qui a installé votre logiciel ».</p>
  */
-export function useHelpContact() {
+/** `request` is added after the greeting (« Bonjour, ici {cabinet}. ») — what the message is about, pre-typed. */
+export function useHelpContact(request?: string) {
   const { subscription } = useSubscription()
   const { data: status } = useUserStatus()
   const phone = subscription?.contactPhone?.trim() || null
   const clinicName = status?.clinic?.name ?? status?.clinicName ?? null
   // WhatsApp may be a different number from the one to call.
   const whatsappNumber = subscription?.whatsAppPhone?.trim() || phone
-  const whatsapp = whatsAppUrl(whatsappNumber, clinicName ? `Bonjour, ici ${clinicName}. ` : "Bonjour. ")
+  const greeting = clinicName ? `Bonjour, ici ${clinicName}. ` : "Bonjour. "
+  const whatsapp = whatsAppUrl(whatsappNumber, greeting + (request ?? ""))
   // The number as written, for a label (« Nouveautés »' closing line) — only when it makes a link.
   return { phone, whatsapp, whatsappNumber: whatsapp ? whatsappNumber : null }
 }

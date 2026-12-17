@@ -1,4 +1,5 @@
 "use client"
+import { runsTheClinic } from "@/lib/auth/can"
 
 import type React from "react"
 
@@ -54,6 +55,7 @@ import Link from "next/link"
 import { HelpRows, useHelpContact } from "@/components/help-menu"
 import { DoctorDocumentIdentityDialog } from "@/components/doctor-document-identity-dialog"
 import { DoctorWorkingHoursCard } from "@/components/doctor-working-hours-card"
+import { AgendaColorField } from "@/components/agenda/agenda-color-field"
 import { DoctorLeavesDisclosure } from "@/components/doctor-leaves/doctor-leaves-card"
 import {
   DEFAULT_WORKING_HOURS,
@@ -183,7 +185,7 @@ export default function ClinicSettings() {
    * that `PUT /api/doctors/{id}` could not resolve.
    */
   const [documentIdentityTarget, setDocumentIdentityTarget] = useState<Doctor | null>(null)
-  const isClinicAdmin = user?.role === "admin"
+  const isClinicAdmin = runsTheClinic(user?.role)
 
   // Edit Modes and Notifications State
   const [isEditingClinicInfo, setIsEditingClinicInfo] = useState(false)
@@ -394,10 +396,21 @@ export default function ClinicSettings() {
   const [clinicVersion, setClinicVersion] = useState<number | undefined>(undefined)
   const [clinicNameError, setClinicNameError] = useState<string | null>(null)
 
-  // The « Équipe » switch writes this row too; its own broadcast is not a colleague's change.
-  const ownSwitchSavedAt = useRef(0)
+  /*
+   * A save made on THIS screen broadcasts `clinics` like anyone's, and that echo can land before the save's own
+   * response — while the card is still in edit mode — so it read as « modifiés par quelqu'un d'autre » (owner,
+   * 2026-11-30, saving the cabinet's name; the save had succeeded). Ignored while one of this screen's saves is in
+   * flight and for 5 s after it ends; the « Équipe » switch, which has its own save, stamps the same clock.
+   */
+  const ownSaveAt = useRef(0)
+  useEffect(() => {
+    if (!isSaving) return
+    return () => {
+      ownSaveAt.current = Date.now()
+    }
+  }, [isSaving])
   useClinicRealtime(RealtimeResource.Clinics, () => {
-    if (Date.now() - ownSwitchSavedAt.current < 5000) return
+    if (isSaving || Date.now() - ownSaveAt.current < 5000) return
     if (!isEditingClinicInfo && !isEditingDoctors && !isEditingHours && !isEditingBilling) {
       loadClinicData()
       return
@@ -491,12 +504,13 @@ export default function ClinicSettings() {
     setIsEditingDoctors(false)
   }
 
-  const handleSaveDoctors = () => saveRoster(doctors)
+  const handleSaveDoctors = () => saveRoster(doctors, originalDoctors)
 
   /** Put a retired practitioner back on the roster, with their history — they are sent back with their id. */
-  const reinstateDoctor = (retired: Doctor) => saveRoster([...doctors, retired], `${retired.name} est de nouveau dans l'équipe.`)
+  const reinstateDoctor = (retired: Doctor) => saveRoster([...doctors, retired], doctors, `${retired.name} est de nouveau dans l'équipe.`)
 
-  const saveRoster = async (roster: Doctor[], successMessage = "Informations des médecins enregistrées.") => {
+  /** `loaded` = the roster as the screen read it: only the ids missing from `roster` are retired (C1). */
+  const saveRoster = async (roster: Doctor[], loaded: Doctor[], successMessage = "Informations des médecins enregistrées.") => {
     setIsSaving(true)
     try {
       // Filter out empty doctors and convert IDs properly
@@ -538,8 +552,11 @@ export default function ClinicSettings() {
         return
       }
 
-      // Save doctors to backend
-      const savedDoctors = await clinicsApi.updateDoctors(validDoctors)
+      const kept = new Set<string>(validDoctors.map((d: { id?: string }) => d.id).filter((id): id is string => !!id))
+      const retiredDoctorIds = loaded
+        .map((d) => d.id)
+        .filter((id) => !id.startsWith("doctor-") && !kept.has(id))
+      const savedDoctors = await clinicsApi.updateDoctors(validDoctors, retiredDoctorIds)
 
       // Update local state with saved doctors (including IDs from backend). The server answers with every
       // practitioner, retired included, so the roster and the retired list are split again here.
@@ -1008,6 +1025,8 @@ export default function ClinicSettings() {
 
         <LetterheadCard chipClassName={CONFIG_CHIP} canEdit={isClinicAdmin} />
 
+        {/* The reminder message moved to « Rappels » (owner, 2026-11-30): one home, beside the log it produces. */}
+
         {/* Doctors Card Collapsible */}
         <Card>
           <CardHeader className="pb-3">
@@ -1184,6 +1203,11 @@ export default function ClinicSettings() {
                             )}
                           </div>
                         </div>
+                        {/* Cabinet de groupe (2+ active dentists): the colour the agenda paints this dentist's RDV in.
+                            Saved at once through its own endpoint, never with the roster's Modifier/Enregistrer. */}
+                        {!isEditingDoctors && doctor.id && !doctor.id.startsWith("doctor-") && (
+                          <AgendaColorField doctorId={doctor.id} fieldId={fieldId} />
+                        )}
                       </div>
                       {isEditingDoctors && doctors.length > 1 && (
                         <Button
@@ -1442,7 +1466,7 @@ export default function ClinicSettings() {
         {isClinicAdmin && (
           <TeamModulesCard
             onSaved={(version) => {
-              ownSwitchSavedAt.current = Date.now()
+              ownSaveAt.current = Date.now()
               setClinicVersion(version)
             }}
           />
@@ -1535,13 +1559,13 @@ export default function ClinicSettings() {
           put the thing staff read daily underneath the thing an admin sets once. This link is left behind
           deliberately: someone who knows the setting as "in Paramètres" has to find where it went.
         */}
-        {user?.role === "admin" && (
+        {isClinicAdmin && (
           <Card>
             <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="space-y-0.5">
-                <p className="text-sm font-medium">Rappels SMS / WhatsApp</p>
+                <p className="text-sm font-medium">Rappels aux patients</p>
                 <p className="text-xs text-muted-foreground">
-                  Les canaux, les délais et le journal des envois ont leur propre page.
+                  Le message envoyé aux patients, son heure d&apos;envoi et le journal des envois.
                 </p>
               </div>
               <Button variant="outline" size="sm" asChild>
@@ -1555,7 +1579,7 @@ export default function ClinicSettings() {
         <CamerasCard />
 
         {/* Admin-only backup card — Local mode only (US-8 / FR-G). */}
-        {mode === "local" && user?.role === "admin" && <BackupSettings />}
+        {mode === "local" && isClinicAdmin && <BackupSettings />}
 
         {/* clinic-pc-copy: « PC de secours ». The card renders nothing where the deployment has none (its read 404s). */}
         {isClinicAdmin && <RelayCard />}
@@ -1591,7 +1615,8 @@ export default function ClinicSettings() {
         </Card>
 
         {/* « Mode discret » — last on the page, on the owner's call. */}
-        {isClinicAdmin && <MoneyDiscreetCard />}
+        {/* Admin only: a gestionnaire never switches the money screens on or off (owner's call, 2026-11-27). */}
+        {user?.role === "admin" && <MoneyDiscreetCard />}
       </div>
 
       {/* AC-P2.30 — set another practitioner's CNOMDT number and cachet (PUT /api/doctors/{id}). */}

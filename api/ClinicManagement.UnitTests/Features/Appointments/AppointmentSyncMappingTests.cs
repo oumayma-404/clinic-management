@@ -81,7 +81,7 @@ public class AppointmentSyncMappingTests
         users.Setup(r => r.GetByAuth0SubAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
 
         var handler = new GetAppointmentQueryHandler(
-            repo.Object, NoInvoices(), users.Object, NoDoctors(), context.Object);
+            repo.Object, NoInvoices(), users.Object, NoDoctors(), context.Object, NoLabOrders.Repository());
         var result = await handler.Handle(new GetAppointmentQuery { Id = appointment.Id }, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
@@ -106,7 +106,7 @@ public class AppointmentSyncMappingTests
             .ReturnsAsync(new[] { synced, unsynced });
 
         var handler = new GetAppointmentsQueryHandler(
-            repo.Object, NoInvoices(), users.Object, NoDoctors(), context.Object);
+            repo.Object, NoInvoices(), users.Object, NoDoctors(), context.Object, NoLabOrders.Repository());
         var result = await handler.Handle(new GetAppointmentsQuery(), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
@@ -138,7 +138,7 @@ public class AppointmentSyncMappingTests
             new Mock<IUnitOfWork>().Object,
             new Mock<INotificationGenerator>().Object,
             new Mock<IReminderScheduler>().Object,
-            new Mock<IAppointmentGoogleSyncDispatcher>().Object, NullLogger<CreateAppointmentCommandHandler>.Instance);
+            new Mock<IAppointmentGoogleSyncDispatcher>().Object, NoLabOrders.Repository(), NullLogger<CreateAppointmentCommandHandler>.Instance);
 
         var result = await handler.Handle(
             new CreateAppointmentCommand { AppointmentDateTime = DateTime.UtcNow.AddDays(1), DurationMinutes = 30 },
@@ -177,7 +177,7 @@ public class AppointmentSyncMappingTests
             new Mock<IAppointmentGoogleSyncDispatcher>().Object,
             new Mock<INotificationGenerator>().Object,
             new Mock<IReminderScheduler>().Object,
-            NullLogger<UpdateAppointmentCommandHandler>.Instance);
+            NoLabOrders.Repository(), NullLogger<UpdateAppointmentCommandHandler>.Instance);
 
         var result = await handler.Handle(new UpdateAppointmentCommand { Id = appointment.Id }, CancellationToken.None);
 

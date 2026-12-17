@@ -5,7 +5,7 @@ using ClinicManagement.Domain.Repositories;
 
 namespace ClinicManagement.Application.Features.News;
 
-/// <summary>The « Nouveautés » page in the app: every news the console sent and did not hide, newest first.</summary>
+/// <summary>The « Nouveautés » page: every news the console sent to all and did not hide, plus this cabinet's own announcements.</summary>
 public sealed record NewsFeedDto(int Unread, IReadOnlyList<NewsEntryDto> Entries);
 
 /// <param name="SentOn">The Tunisian day it was sent (<c>yyyy-MM-dd</c>) — what the page prints and groups by month.</param>

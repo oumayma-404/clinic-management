@@ -1,3 +1,4 @@
+using System.Data.Common;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Domain.Common;
 using ClinicManagement.Domain.Entities;
@@ -43,8 +44,14 @@ namespace ClinicManagement.Infrastructure.Persistence;
 /// its audit row survives. That is the deliberate direction of the error: over-recording an attempt is a reading
 /// problem, while under-recording a real change is the failure the ledger exists to prevent — and the alternative
 /// (enlisting in the caller's transaction) is exactly the coupling the contract above forbids.</para>
+///
+/// <para>⚠️ <b>Except while the save holds an audit chain lock</b> (<see cref="ApplicationDbContext.HoldsAuditChainLock"/>
+/// — it staged explicit ledger rows in this transaction). Then the rows wait for that transaction to end, commit or
+/// rollback alike, and are written from <see cref="IDbTransactionInterceptor"/>'s hooks. Written at once, they would
+/// queue on the other connection behind the very lock their own save holds: two 30 s timeouts, the row lost, the
+/// chain left with an undeclared hole — what every archive download did until 2026-12-01.</para>
 /// </summary>
-public class AuditSaveChangesInterceptor : SaveChangesInterceptor
+public class AuditSaveChangesInterceptor : SaveChangesInterceptor, IDbTransactionInterceptor
 {
     /// <summary>
     /// Types excluded from the ledger, by name.
@@ -115,6 +122,12 @@ public class AuditSaveChangesInterceptor : SaveChangesInterceptor
     /// </summary>
     private readonly Dictionary<DbContext, List<AuditEntry>> _pending = new();
 
+    /// <summary>
+    /// Rows of saves made while the context held an audit chain lock, waiting for that transaction to end.
+    /// Appended, never replaced: several saves can ride one transaction.
+    /// </summary>
+    private readonly Dictionary<DbContext, List<AuditEntry>> _deferred = new();
+
     public AuditSaveChangesInterceptor(
         IAuditActorProvider actorProvider,
         ICurrentClinicProvider clinicProvider,
@@ -149,7 +162,11 @@ public class AuditSaveChangesInterceptor : SaveChangesInterceptor
         int result,
         CancellationToken cancellationToken = default)
     {
-        await FlushAsync(eventData.Context, cancellationToken);
+        if (!Defer(eventData.Context))
+        {
+            await FlushAsync(eventData.Context, cancellationToken);
+        }
+
         return await base.SavedChangesAsync(eventData, result, cancellationToken);
     }
 
@@ -157,9 +174,64 @@ public class AuditSaveChangesInterceptor : SaveChangesInterceptor
     {
         // The synchronous path exists only for completeness — the whole application saves asynchronously. Blocking
         // here is acceptable precisely because the work is a fire-and-forget insert nobody is waiting on.
-        FlushAsync(eventData.Context, CancellationToken.None).GetAwaiter().GetResult();
+        if (!Defer(eventData.Context))
+        {
+            FlushAsync(eventData.Context, CancellationToken.None).GetAwaiter().GetResult();
+        }
+
         return base.SavedChanges(eventData, result);
     }
+
+    /// <summary>Moves this save's rows to wait for the transaction when the context holds an audit chain lock.</summary>
+    private bool Defer(DbContext? context)
+    {
+        if (context is not ApplicationDbContext { HoldsAuditChainLock: true })
+        {
+            return false;
+        }
+
+        if (_pending.Remove(context, out var rows) && rows.Count > 0)
+        {
+            if (_deferred.TryGetValue(context, out var waiting))
+            {
+                waiting.AddRange(rows);
+            }
+            else
+            {
+                _deferred[context] = rows;
+            }
+        }
+
+        return true;
+    }
+
+    // The transaction is over, so is its lock: write what waited for it. A rollback writes too — over-recording an
+    // attempt is the direction this class chose (remarks above).
+    async Task IDbTransactionInterceptor.TransactionCommittedAsync(
+        DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken) =>
+        await FlushDeferredAsync(eventData.Context, cancellationToken);
+
+    async Task IDbTransactionInterceptor.TransactionRolledBackAsync(
+        DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken) =>
+        await FlushDeferredAsync(eventData.Context, cancellationToken);
+
+    async Task IDbTransactionInterceptor.TransactionFailedAsync(
+        DbTransaction transaction, TransactionErrorEventData eventData, CancellationToken cancellationToken) =>
+        await FlushDeferredAsync(eventData.Context, cancellationToken);
+
+    void IDbTransactionInterceptor.TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData) =>
+        FlushDeferredAsync(eventData.Context, CancellationToken.None).GetAwaiter().GetResult();
+
+    void IDbTransactionInterceptor.TransactionRolledBack(DbTransaction transaction, TransactionEndEventData eventData) =>
+        FlushDeferredAsync(eventData.Context, CancellationToken.None).GetAwaiter().GetResult();
+
+    void IDbTransactionInterceptor.TransactionFailed(DbTransaction transaction, TransactionErrorEventData eventData) =>
+        FlushDeferredAsync(eventData.Context, CancellationToken.None).GetAwaiter().GetResult();
+
+    private Task FlushDeferredAsync(DbContext? context, CancellationToken cancellationToken) =>
+        context is not null && _deferred.Remove(context, out var rows) && rows.Count > 0
+            ? WriteAsync(rows, cancellationToken)
+            : Task.CompletedTask;
 
     /// <summary>
     /// A failed save leaves rows collected for a save that never happened; drop them so a later save in the same
@@ -459,17 +531,36 @@ public class AuditSaveChangesInterceptor : SaveChangesInterceptor
     };
 
     /// <summary>
-    /// Writes the collected rows on their own context and their own transaction, then forgets them. Every failure
-    /// path logs at Error and returns: the operation being audited has already committed, and nothing here may
-    /// disturb it.
+    /// Writes this save's rows — with any a transaction left waiting when it ended with no hook (disposed
+    /// uncommitted), which are written late rather than dropped.
     /// </summary>
-    private async Task FlushAsync(DbContext? context, CancellationToken cancellationToken)
+    private Task FlushAsync(DbContext? context, CancellationToken cancellationToken)
     {
-        if (context is null || !_pending.Remove(context, out var rows) || rows.Count == 0)
+        if (context is null)
         {
-            return;
+            return Task.CompletedTask;
         }
 
+        var rows = new List<AuditEntry>();
+        if (_deferred.Remove(context, out var waiting))
+        {
+            rows.AddRange(waiting);
+        }
+
+        if (_pending.Remove(context, out var collected))
+        {
+            rows.AddRange(collected);
+        }
+
+        return rows.Count == 0 ? Task.CompletedTask : WriteAsync(rows, cancellationToken);
+    }
+
+    /// <summary>
+    /// Writes the rows on their own context and their own transaction. Every failure path logs at Error and
+    /// returns: the operation being audited has already committed, and nothing here may disturb it.
+    /// </summary>
+    private async Task WriteAsync(List<AuditEntry> rows, CancellationToken cancellationToken)
+    {
         try
         {
             // A scope of its own, and therefore a context of its own: reusing the caller's would put the inserts

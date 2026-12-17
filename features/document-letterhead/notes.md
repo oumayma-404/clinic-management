@@ -49,6 +49,9 @@ of scope. QA: `qa/run-1.md` → `qa/run-3.md` (GREEN).
 - **True scale.** A band's pixel width IS the page's 210 mm, so the entête lands exactly where it sits on the real
   paper. Hence the rules: ≥ 1 240 px wide (150 dpi — below it printed text blurs), header ≤ ⅓ of the page, footer ≤ ⅙.
   `LetterheadRules` holds them; the browser applies the same numbers before uploading and the server repeats them.
+- **0.6 cm between the document's footer and the footer band** (`GapAboveFooterCm`, 2026-12-05), matching the gap
+  below the header. Without it the signature sat flush on the band — and on a « Page entière » paper whose rule lands
+  just above the cut (the suggested line often does), « Médecin dentiste » printed through the rule.
 - **PNG only on the wire** (door `letterhead-band`). The browser tool always encodes PNG; JPEG's ringing around
   printed text is exactly the amateur look this exists to avoid. QuestPDF draws it at 300 dpi with no lossy re-encode.
 - **The browser does the image work** (`web/lib/letterhead/`): pdf.js renders the printer's PDF to a 2 480 px canvas,

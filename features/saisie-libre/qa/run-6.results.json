@@ -1,0 +1,445 @@
+{
+  "arranged": {
+    "patient": {
+      "id": "903e9ec3-3194-4b32-a43a-043b6542971e",
+      "name": "QA Libre-mxpcb9ss"
+    },
+    "empty": {
+      "id": "85d10dff-2526-4237-809a-008f849e554c",
+      "name": "QA Vide-mxpcb9ss"
+    },
+    "V1": "8b9d5f21-f866-49ab-b2ec-a9d1cc36ea28",
+    "V2": "ca8dfeef-0a34-4670-aa74-70cfed9c2921",
+    "fiche": "40132e15-3fd4-43c0-ac20-0ce87a8d9a9a",
+    "L1": "bb333a3d-3d5f-4543-9fce-974fc1e81fc4",
+    "L2": "4daf99aa-efbc-403b-bf1f-361e5e5a3102"
+  },
+  "results": [
+    {
+      "id": "B7",
+      "outcome": "pass",
+      "m": "a failed read says so, with no « Aucune séance »"
+    },
+    {
+      "id": "B7",
+      "outcome": "pass",
+      "m": "« Réessayer » loads the séances"
+    },
+    {
+      "id": "A1",
+      "outcome": "pass",
+      "m": "the header, and each visit marked « sans fiche »"
+    },
+    {
+      "id": "A1",
+      "outcome": "pass",
+      "m": "each visit without a fiche has one « Compléter » menu"
+    },
+    {
+      "id": "A1",
+      "outcome": "pass",
+      "m": "the fiche row: « reste 40,000 » and a visible « Modifier » (✎)"
+    },
+    {
+      "id": "D6",
+      "outcome": "pass",
+      "m": "Historique « Modifier » → « Fiche de soins » modal"
+    },
+    {
+      "id": "D6",
+      "outcome": "pass",
+      "m": "Fiches tab pencil → « Fiche de soins » modal"
+    },
+    {
+      "id": "D6",
+      "outcome": "pass",
+      "m": "« Compléter » → « Remplir la fiche de soins » → « Fiche de soins » modal"
+    },
+    {
+      "id": "D6",
+      "outcome": "pass",
+      "m": "?editRecord=<fiche> → « Fiche de soins » modal"
+    },
+    {
+      "id": "D6",
+      "outcome": "pass",
+      "m": "?addRecord=1 → an empty fiche modal"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "the window is « Saisie libre » and names the patient"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "no visit today: « Rendez-vous » starts on « Aucun »"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "the date defaults to today"
+    },
+    {
+      "id": "B1",
+      "outcome": "pass",
+      "m": "empty save refused: « Écrivez une note ou un montant. »"
+    },
+    {
+      "id": "B2",
+      "outcome": "pass",
+      "m": "« abc » refused: « Montant invalide. »"
+    },
+    {
+      "id": "B3",
+      "outcome": "pass",
+      "m": "Annuler after typing asks « Abandonner les modifications ? »"
+    },
+    {
+      "id": "B3",
+      "outcome": "pass",
+      "m": "« Continuer la saisie » keeps the typed note"
+    },
+    {
+      "id": "B1-B3",
+      "outcome": "pass",
+      "m": "discarded: closed, nothing written"
+    },
+    {
+      "id": "H1",
+      "outcome": "pass",
+      "m": "the window lists « 2 séances sans fiche » and the fiche's « reste 40,000 »"
+    },
+    {
+      "id": "H1",
+      "outcome": "pass",
+      "m": "each visit without a fiche has its « Compléter » in the window"
+    },
+    {
+      "id": "H1",
+      "outcome": "pass",
+      "m": "« Modifier » closes the window and opens the fiche"
+    },
+    {
+      "id": "H1",
+      "outcome": "pass",
+      "m": "the window fits 1536×730 with no sideways scroll"
+    },
+    {
+      "id": "H1",
+      "outcome": "pass",
+      "m": "the window fits 320×640 with no sideways scroll"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "the mode chips start on « Espèces »"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "a tap on « Carte » selects it"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "saved: sheet closed with a toast"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "the row: « Acompte couronne · payé 50,000 DT » with its ✎"
+    },
+    {
+      "id": "A3",
+      "outcome": "pass",
+      "m": "Kind Libre · cost 50 · paid 50 · no visit · paid by card"
+    },
+    {
+      "id": "A3",
+      "outcome": "pass",
+      "m": "one note of 50, collected 50"
+    },
+    {
+      "id": "D1",
+      "outcome": "pass",
+      "m": "the patient still owes 40 (the fiche's)"
+    },
+    {
+      "id": "D2",
+      "outcome": "pass",
+      "m": "la caisse today: one 50 DT movement"
+    },
+    {
+      "id": "C4",
+      "outcome": "pass",
+      "m": "title « Saisie libre du … » and « Note payée »"
+    },
+    {
+      "id": "C4",
+      "outcome": "pass",
+      "m": "the billed amount is read-only with « Corriger le montant »"
+    },
+    {
+      "id": "C4",
+      "outcome": "pass",
+      "m": "saved with « Aucun »: the visit can still be chosen"
+    },
+    {
+      "id": "C4",
+      "outcome": "pass",
+      "m": "unchanged: the button carries no amount"
+    },
+    {
+      "id": "C4",
+      "outcome": "pass",
+      "m": "every footer button sits inside the window"
+    },
+    {
+      "id": "C4",
+      "outcome": "pass",
+      "m": "unchanged save: no correction, same note"
+    },
+    {
+      "id": "A7",
+      "outcome": "pass",
+      "m": "table row titled « Saisie libre »"
+    },
+    {
+      "id": "A7",
+      "outcome": "pass",
+      "m": "its pencil opens the sheet"
+    },
+    {
+      "id": "D10",
+      "outcome": "pass",
+      "m": "the libre's note is not repeated in « Notes »"
+    },
+    {
+      "id": "D7",
+      "outcome": "pass",
+      "m": "?editRecord=<libre> → the sheet"
+    },
+    {
+      "id": "A6",
+      "outcome": "pass",
+      "m": "the visit is a card under the title, not a field"
+    },
+    {
+      "id": "A6",
+      "outcome": "pass",
+      "m": "no date field: the date is the visit's"
+    },
+    {
+      "id": "A6",
+      "outcome": "pass",
+      "m": "an untouched sheet closes without a question"
+    },
+    {
+      "id": "A6",
+      "outcome": "pass",
+      "m": "nothing written for V2"
+    },
+    {
+      "id": "A4",
+      "outcome": "pass",
+      "m": "the sheet opens on « À clôturer » (the list keeps its place)"
+    },
+    {
+      "id": "A4",
+      "outcome": "pass",
+      "m": "the sheet names the visit (V1)"
+    },
+    {
+      "id": "A4",
+      "outcome": "pass",
+      "m": "saved and closed"
+    },
+    {
+      "id": "A4",
+      "outcome": "pass",
+      "m": "V1 left « À clôturer »"
+    },
+    {
+      "id": "A5",
+      "outcome": "pass",
+      "m": "V1's record is a Libre with nothing paid"
+    },
+    {
+      "id": "A5",
+      "outcome": "pass",
+      "m": "no note for a 0 DT saisie"
+    },
+    {
+      "id": "D3",
+      "outcome": "pass",
+      "m": "« À encaisser » lists no séance of this patient"
+    },
+    {
+      "id": "D9",
+      "outcome": "pass",
+      "m": "lands on the fiche modal for V2"
+    },
+    {
+      "id": "D9",
+      "outcome": "pass",
+      "m": "closing it wrote nothing"
+    },
+    {
+      "id": "D11",
+      "outcome": "pass",
+      "m": "the summary titles the libres « Saisie libre »"
+    },
+    {
+      "id": "C5",
+      "outcome": "pass",
+      "m": "a stale save is refused with « Recharger »"
+    },
+    {
+      "id": "C5",
+      "outcome": "pass",
+      "m": "both changed the note: the colleague's wins and the part is named"
+    },
+    {
+      "id": "C5",
+      "outcome": "pass",
+      "m": "the save after « Recharger » goes through"
+    },
+    {
+      "id": "B6",
+      "outcome": "pass",
+      "m": "« Corriger la note … » is offered"
+    },
+    {
+      "id": "B6",
+      "outcome": "pass",
+      "m": "corrected: old note Cancelled, one live note collected 45"
+    },
+    {
+      "id": "B4",
+      "outcome": "pass",
+      "m": "the fiche says where it comes from and what is already paid"
+    },
+    {
+      "id": "B4",
+      "outcome": "pass",
+      "m": "no red « dépasse » before the first act"
+    },
+    {
+      "id": "B4",
+      "outcome": "pass",
+      "m": "the same record is now a Fiche with the act"
+    },
+    {
+      "id": "B5",
+      "outcome": "pass",
+      "m": "the confirm names the saisie and quotes its note"
+    },
+    {
+      "id": "B5",
+      "outcome": "pass",
+      "m": "« Retour » goes back to the saisie libre"
+    },
+    {
+      "id": "B5",
+      "outcome": "pass",
+      "m": "the entry leaves Historique and V1 is « sans fiche » again"
+    },
+    {
+      "id": "D4",
+      "outcome": "pass",
+      "m": "lowering « Payé » turns the save into « Corriger la note »"
+    },
+    {
+      "id": "D4",
+      "outcome": "pass",
+      "m": "cancelled: the fiche's note still 100 / 60"
+    },
+    {
+      "id": "C1",
+      "outcome": "pass",
+      "m": "no sideways overflow at 320"
+    },
+    {
+      "id": "C1",
+      "outcome": "pass",
+      "m": "Enregistrer inside the 320×640 viewport"
+    },
+    {
+      "id": "C1",
+      "outcome": "pass",
+      "m": "the sheet does not scroll sideways"
+    },
+    {
+      "id": "C2",
+      "outcome": "pass",
+      "m": "footer visible at 1536×730"
+    },
+    {
+      "id": "D8",
+      "outcome": "pass",
+      "m": "Historique at 320: no overflow, no clipped control"
+    },
+    {
+      "id": "D8",
+      "outcome": "pass",
+      "m": "Historique at 390: no overflow, no clipped control"
+    },
+    {
+      "id": "D8",
+      "outcome": "pass",
+      "m": "Historique at 768: no overflow, no clipped control"
+    },
+    {
+      "id": "D8",
+      "outcome": "pass",
+      "m": "Historique at 820: no overflow, no clipped control"
+    },
+    {
+      "id": "D8",
+      "outcome": "pass",
+      "m": "Historique at 1180: no overflow, no clipped control"
+    },
+    {
+      "id": "D8",
+      "outcome": "pass",
+      "m": "Historique at 1440: no overflow, no clipped control"
+    },
+    {
+      "id": "C3",
+      "outcome": "pass",
+      "m": "« Fiche de soins » is 44 px tall on a finger"
+    },
+    {
+      "id": "C3",
+      "outcome": "pass",
+      "m": "« Saisie libre » is 44 px tall on a finger"
+    },
+    {
+      "id": "C3",
+      "outcome": "pass",
+      "m": "« Compléter la séance du 15/12/2026 10:00 » is 44 px tall on a finger"
+    },
+    {
+      "id": "C3",
+      "outcome": "pass",
+      "m": "« Modifier la fiche de soins du 16/12/2026 » is 44 px tall on a finger"
+    },
+    {
+      "id": "C6",
+      "outcome": "pass",
+      "m": "an empty band says « Aucune séance enregistrée. » and still offers both buttons"
+    },
+    {
+      "id": "C6",
+      "outcome": "pass",
+      "m": "« Alertes » and « Notes » stay open when empty"
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+  ]
+}

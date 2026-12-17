@@ -5,6 +5,7 @@ using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -407,6 +408,152 @@ public class AuditInterceptorTests
                 default!, default!, db, new InvalidOperationException("save failed")));
 
         Assert.Empty(Pending(harness.Interceptor, db));
+    }
+
+    // ---------------------------------------------------------------- a save that holds the chain lock
+
+    /// <summary>
+    /// A context whose open transaction holds an audit chain lock — what a save staging explicit ledger rows leaves
+    /// behind (<see cref="ApplicationDbContext.HoldsAuditChainLock"/>). Overridden because no transaction opens here.
+    /// </summary>
+    private sealed class LockHoldingContext : ApplicationDbContext
+    {
+        public LockHoldingContext()
+            : base(new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseNpgsql("Host=localhost;Database=audit_tracker_only;Username=none;Password=none")
+                .Options)
+        {
+        }
+
+        public bool Holds { get; set; } = true;
+
+        public override bool HoldsAuditChainLock => Holds;
+    }
+
+    private static Task Saved(AuditSaveChangesInterceptor interceptor, DbContext context) =>
+        interceptor.SavedChangesAsync(new SaveChangesCompletedEventData(default!, default!, context, 1), 1).AsTask();
+
+    private static Task TransactionEnded(AuditSaveChangesInterceptor interceptor, DbContext context, bool committed)
+    {
+        var data = new TransactionEndEventData(
+            default!, default!, default!, context, Guid.NewGuid(), Guid.NewGuid(), true, DateTimeOffset.UtcNow, TimeSpan.Zero);
+        var hooks = (IDbTransactionInterceptor)interceptor;
+        return committed
+            ? hooks.TransactionCommittedAsync(default!, data)
+            : hooks.TransactionRolledBackAsync(default!, data);
+    }
+
+    private static List<AuditEntry> Deferred(AuditSaveChangesInterceptor interceptor, DbContext context)
+    {
+        var field = (Dictionary<DbContext, List<AuditEntry>>)typeof(AuditSaveChangesInterceptor)
+            .GetField("_deferred", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(interceptor)!;
+
+        return field.TryGetValue(context, out var rows) ? rows : new List<AuditEntry>();
+    }
+
+    /// <summary>
+    /// The archive deadlock (2026-12-01): its « livrée » ledger row took the chain's lock in the save's transaction,
+    /// and the cabinet's stamp row was then written on another connection that waited for that lock — 30 s, 30 s
+    /// more for the gap row, the row lost. Now nothing opens another connection until the transaction ends.
+    ///
+    /// <para>The harness's scope factory throws, so « written » reads as the write being attempted with the row:
+    /// « Failed to write 1 audit entry ». Its absence before the commit is what the fix is.</para>
+    /// </summary>
+    [Fact]
+    public async Task A_Save_Holding_The_Chain_Lock_Writes_Its_Rows_Only_Once_The_Transaction_Commits()
+    {
+        var harness = new Harness();
+        using var db = new LockHoldingContext();
+        db.Patients.Add(NewPatient());
+        Collect(harness.Interceptor, db);
+
+        await Saved(harness.Interceptor, db);
+
+        harness.Scopes.Verify(f => f.CreateScope(), Times.Never);
+        Assert.Empty(harness.Errors);
+        Assert.Single(Deferred(harness.Interceptor, db));
+
+        db.Holds = false;
+        await TransactionEnded(harness.Interceptor, db, committed: true);
+
+        harness.Scopes.Verify(f => f.CreateScope(), Times.AtLeastOnce());
+        Assert.Contains(harness.Errors, e => e.StartsWith("Failed to write 1 audit entry.", StringComparison.Ordinal));
+        Assert.Empty(Deferred(harness.Interceptor, db));
+    }
+
+    // Several saves can ride one transaction: every row waits, none replaces another.
+    [Fact]
+    public async Task Every_Save_Inside_The_Locked_Transaction_Is_Written_At_Its_End()
+    {
+        var harness = new Harness();
+        using var db = new LockHoldingContext();
+
+        db.Patients.Add(NewPatient());
+        Collect(harness.Interceptor, db);
+        await Saved(harness.Interceptor, db);
+        db.ChangeTracker.Clear();
+        db.Patients.Add(NewPatient());
+        Collect(harness.Interceptor, db);
+        await Saved(harness.Interceptor, db);
+
+        Assert.Equal(2, Deferred(harness.Interceptor, db).Count);
+        await TransactionEnded(harness.Interceptor, db, committed: true);
+
+        Assert.Contains(harness.Errors, e => e.StartsWith("Failed to write 2 audit entries.", StringComparison.Ordinal));
+    }
+
+    // A rollback writes them too — over-recording an attempt is the direction the class chose.
+    [Fact]
+    public async Task A_Rolled_Back_Transaction_Still_Writes_What_Waited()
+    {
+        var harness = new Harness();
+        using var db = new LockHoldingContext();
+        db.Patients.Add(NewPatient());
+        Collect(harness.Interceptor, db);
+        await Saved(harness.Interceptor, db);
+        harness.Scopes.Verify(f => f.CreateScope(), Times.Never);
+
+        await TransactionEnded(harness.Interceptor, db, committed: false);
+
+        Assert.Contains(harness.Errors, e => e.StartsWith("Failed to write 1 audit entry.", StringComparison.Ordinal));
+        Assert.Empty(Deferred(harness.Interceptor, db));
+    }
+
+    // Without the lock nothing changes: the rows go out as the save returns, as they always did.
+    [Fact]
+    public async Task A_Save_Without_The_Chain_Lock_Writes_At_Once()
+    {
+        var harness = new Harness();
+        using var db = new LockHoldingContext { Holds = false };
+        db.Patients.Add(NewPatient());
+        Collect(harness.Interceptor, db);
+
+        await Saved(harness.Interceptor, db);
+
+        harness.Scopes.Verify(f => f.CreateScope(), Times.AtLeastOnce());
+        Assert.Contains(harness.Errors, e => e.StartsWith("Failed to write 1 audit entry.", StringComparison.Ordinal));
+        Assert.Empty(Deferred(harness.Interceptor, db));
+    }
+
+    // A transaction disposed uncommitted fires no hook: what waited goes out with the next save, never dropped.
+    [Fact]
+    public async Task Rows_Left_Waiting_By_A_Transaction_With_No_End_Hook_Go_Out_With_The_Next_Save()
+    {
+        var harness = new Harness();
+        using var db = new LockHoldingContext();
+        db.Patients.Add(NewPatient());
+        Collect(harness.Interceptor, db);
+        await Saved(harness.Interceptor, db);
+
+        db.Holds = false;
+        db.ChangeTracker.Clear();
+        db.Patients.Add(NewPatient());
+        Collect(harness.Interceptor, db);
+        await Saved(harness.Interceptor, db);
+
+        Assert.Contains(harness.Errors, e => e.StartsWith("Failed to write 2 audit entries.", StringComparison.Ordinal));
+        Assert.Empty(Deferred(harness.Interceptor, db));
     }
 
     // ---------------------------------------------------------------- the derived rule

@@ -36,11 +36,77 @@ public class PlatformNewsBroadcast : AggregateRoot<Guid>
     /// <summary>Set by the console's « Masquer dans l'app »: the e-mail is gone, the page in the app stops showing it.</summary>
     public DateTime? HiddenFromAppAtUtc { get; private set; }
 
+    /// <summary>Null: every cabinet's « Nouveautés ». Set: that one cabinet's announcement — not a tenant column.</summary>
+    public Guid? AudienceClinicId { get; private set; }
+
+    public PlatformNewsTopic Topic { get; private set; }
+
     public bool IsVisibleInApp => HiddenFromAppAtUtc is null;
 
     private PlatformNewsBroadcast() { } // For EF Core
 
     public static PlatformNewsBroadcast Create(
+        Guid requestId,
+        string subject,
+        IEnumerable<PlatformNewsItemInput> items,
+        IEnumerable<PlatformNewsRecipientInput> recipients,
+        Guid sentByAccountId,
+        string sentByName,
+        DateTime nowUtc)
+    {
+        var broadcast = Build(requestId, subject, items, recipients, sentByAccountId, sentByName, nowUtc);
+        if (broadcast._recipients.Count == 0)
+        {
+            throw new ArgumentException("Aucun destinataire.", nameof(recipients));
+        }
+
+        return broadcast;
+    }
+
+    /// <summary>
+    /// An announcement to one cabinet only. It may have no address (no admin e-mail, no SMTP): it then stands on the
+    /// cabinet's « Nouveautés » page alone and is settled at once.
+    /// </summary>
+    public static PlatformNewsBroadcast CreateForClinic(
+        Guid requestId,
+        Guid clinicId,
+        PlatformNewsTopic topic,
+        string subject,
+        IEnumerable<PlatformNewsItemInput> items,
+        IEnumerable<PlatformNewsRecipientInput> recipients,
+        Guid sentByAccountId,
+        string sentByName,
+        DateTime nowUtc)
+    {
+        if (clinicId == Guid.Empty)
+        {
+            throw new ArgumentException("Le cabinet est obligatoire.", nameof(clinicId));
+        }
+
+        if (topic == PlatformNewsTopic.General)
+        {
+            throw new ArgumentException("Une annonce à un cabinet dit de quoi elle parle.", nameof(topic));
+        }
+
+        var recipientList = recipients.ToList();
+        if (recipientList.Any(r => r.ClinicId != clinicId))
+        {
+            throw new ArgumentException("Une annonce à un cabinet n'écrit qu'à ce cabinet.", nameof(recipients));
+        }
+
+        var broadcast = Build(requestId, subject, items, recipientList, sentByAccountId, sentByName, nowUtc);
+        broadcast.AudienceClinicId = clinicId;
+        broadcast.Topic = topic;
+
+        if (broadcast._recipients.Count == 0)
+        {
+            broadcast.CompletedAtUtc = nowUtc;
+        }
+
+        return broadcast;
+    }
+
+    private static PlatformNewsBroadcast Build(
         Guid requestId,
         string subject,
         IEnumerable<PlatformNewsItemInput> items,
@@ -85,11 +151,6 @@ public class PlatformNewsBroadcast : AggregateRoot<Guid>
         foreach (var recipient in recipients)
         {
             broadcast._recipients.Add(new PlatformNewsRecipient(broadcast.Id, recipient));
-        }
-
-        if (broadcast._recipients.Count == 0)
-        {
-            throw new ArgumentException("Aucun destinataire.", nameof(recipients));
         }
 
         return broadcast;

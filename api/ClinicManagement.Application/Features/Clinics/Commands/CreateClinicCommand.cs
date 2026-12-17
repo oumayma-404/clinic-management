@@ -48,7 +48,6 @@ public class CreateClinicCommandHandler : IRequestHandler<CreateClinicCommand, R
     private readonly IClinicSubscriptionRepository _subscriptionRepository;
     private readonly ISubscriptionPolicy _subscriptionPolicy;
     private readonly IMessagingAllowanceRepository _messagingAllowanceRepository;
-    private readonly IMessagingAllowancePolicy _messagingAllowancePolicy;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<CreateClinicCommandHandler> _logger;
 
@@ -64,7 +63,6 @@ public class CreateClinicCommandHandler : IRequestHandler<CreateClinicCommand, R
         IClinicSubscriptionRepository subscriptionRepository,
         ISubscriptionPolicy subscriptionPolicy,
         IMessagingAllowanceRepository messagingAllowanceRepository,
-        IMessagingAllowancePolicy messagingAllowancePolicy,
         IUnitOfWork unitOfWork,
         ILogger<CreateClinicCommandHandler> logger)
     {
@@ -79,7 +77,6 @@ public class CreateClinicCommandHandler : IRequestHandler<CreateClinicCommand, R
         _subscriptionRepository = subscriptionRepository;
         _subscriptionPolicy = subscriptionPolicy;
         _messagingAllowanceRepository = messagingAllowanceRepository;
-        _messagingAllowancePolicy = messagingAllowancePolicy;
         _unitOfWork = unitOfWork;
         _logger = logger;
     }
@@ -106,7 +103,7 @@ public class CreateClinicCommandHandler : IRequestHandler<CreateClinicCommand, R
             var role = request.Role.ToLowerInvariant();
             if (role != "doctor" && role != "secretary")
             {
-                return Result<ClinicDto>.Failure("Rôle invalide. Choisissez « médecin » ou « secrétaire ».");
+                return Result<ClinicDto>.Failure("Rôle invalide. Choisissez « médecin » ou « assistant(e) / secrétaire ».");
             }
 
             // Validate doctor info if role is doctor
@@ -290,7 +287,7 @@ public class CreateClinicCommandHandler : IRequestHandler<CreateClinicCommand, R
             // « does not sell vendor messaging », so what lands is an allowance nothing meters against — which is
             // what keeps « no cabinet without one » true in both topologies while EC-16 still holds.
             await LocalClinicProvisioning.StageMessagingAllowanceAsync(
-                clinic.Id, _messagingAllowanceRepository, _messagingAllowancePolicy, cancellationToken);
+                clinic.Id, _messagingAllowanceRepository, cancellationToken);
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -366,7 +363,6 @@ public class CreateClinicCommandHandler : IRequestHandler<CreateClinicCommand, R
             _subscriptionRepository,
             _subscriptionPolicy,
             _messagingAllowanceRepository,
-            _messagingAllowancePolicy,
             _unitOfWork,
             _clinicCatalogSeeder,
             _logger,

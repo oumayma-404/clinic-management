@@ -107,6 +107,9 @@ public static class Extensions
         services.AddScoped(provider => new AutomaticWriteInterceptor(
             provider.GetRequiredService<IAuditActorProvider>()));
 
+        // salle-attente S6: money taken for a visit « Au fauteuil » ends it, whichever writer took the money.
+        services.AddScoped<WaitingRoomPaymentInterceptor>();
+
         // Per-request SQL count and time, read by the API's RequestTimingMiddleware (features/performance-caching).
         services.AddScoped<RequestQueryMetrics>();
         services.AddScoped<QueryCountingInterceptor>();
@@ -141,6 +144,8 @@ public static class Extensions
             options
                 .UseNpgsql(connectionString)
                 .AddInterceptors(
+                    // First: it changes an appointment, and the audit + automatic-write interceptors must see that.
+                    provider.GetRequiredService<WaitingRoomPaymentInterceptor>(),
                     provider.GetRequiredService<AuditSaveChangesInterceptor>(),
                     provider.GetRequiredService<AutomaticWriteInterceptor>(),
                     provider.GetRequiredService<QueryCountingInterceptor>(),
@@ -151,6 +156,7 @@ public static class Extensions
 
         // Repositories
         services.AddScoped<IPatientRepository, PatientRepository>();
+        services.AddScoped<IPatientLegacyHistoryRepository, PatientLegacyHistoryRepository>();
         services.AddScoped<IAppointmentRepository, AppointmentRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IStockItemRepository, StockItemRepository>();
@@ -270,6 +276,7 @@ public static class Extensions
                     ConnectCallback = PublicEgressGuard.ConnectCallback(
                         provider.GetRequiredService<IOutboundEndpointPolicy>().AllowsPrivateNetworkEndpoints),
                 }));
+        services.AddTunisieSmsClient();
 
         // Connectivity probe (offline UX on a clinic's own box). Registered unconditionally — harmless where
         // the capability is off (the ConnectivityController 404s there and the frontend reads that as
@@ -488,7 +495,9 @@ public static class Extensions
         services.AddSingleton<IVendorMessagingAvailability, VendorMessagingAvailability>();
         services.AddSingleton<IMessagingAllowancePolicy, MessagingAllowancePolicy>();
         services.AddScoped<IReminderScheduler, ReminderScheduler>();
-        services.AddScoped<IReminderChannelSender, HttpSmsSender>();
+        // One sender per channel: NotificationJob keys them by channel, so a second SMS sender throws at construction.
+        services.AddSingleton<SmsProviderBreaker>();
+        services.AddScoped<IReminderChannelSender, TunisieSmsSender>();
         services.AddScoped<IReminderChannelSender, WhatsAppSender>();
 
         // OS push (mobile-native-shells Part 6).
@@ -513,6 +522,7 @@ public static class Extensions
                 provider.GetRequiredService<ILogger<NotificationGenerator>>()),
             provider.GetRequiredService<IUserRepository>(),
             provider.GetRequiredService<IDoctorRepository>(),
+            provider.GetRequiredService<IStaffNotificationRepository>(),
             provider.GetRequiredService<IDeviceRegistrationRepository>(),
             provider.GetRequiredService<IPushDeliveryRepository>(),
             provider.GetRequiredService<IUnitOfWork>(),

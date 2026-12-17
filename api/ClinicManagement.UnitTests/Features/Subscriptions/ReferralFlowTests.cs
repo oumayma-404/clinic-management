@@ -3,6 +3,7 @@ using ClinicManagement.Application.Common.Email;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Services;
 using ClinicManagement.Application.Features.Auth.Commands;
+using ClinicManagement.Application.Features.Auth.Sessions;
 using ClinicManagement.Application.Features.Platform;
 using ClinicManagement.Application.Features.Platform.Commands;
 using ClinicManagement.Application.Features.Subscriptions.Referrals;
@@ -414,8 +415,8 @@ public class ReferralFlowTests
             new Mock<IDoctorRepository>().Object, new Mock<IProcedureTypeRepository>().Object,
             new Mock<IClinicCatalogSeeder>().Object, new Mock<IClinicSubscriptionRepository>().Object,
             new Mock<ISubscriptionPolicy>().Object, new Mock<IMessagingAllowanceRepository>().Object,
-            new Mock<IMessagingAllowancePolicy>().Object, new Mock<IUnitOfWork>().Object, Sender().Object,
-            new Mock<IPublicAppUrlProvider>().Object, accounts.Object, _referrals,
+            new Mock<IUnitOfWork>().Object, Sender().Object,
+            new Mock<IPublicAppUrlProvider>().Object, accounts.Object, _referrals, Mock.Of<ISessionOpener>(),
             new Mock<ILogger<VerifyClinicSignUpCommandHandler>>().Object);
 
         var result = await handler.Handle(new VerifyClinicSignUpCommand { Token = rawToken }, CancellationToken.None);

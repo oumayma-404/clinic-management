@@ -80,7 +80,8 @@ public record PlatformClinicRowDto(
     string RelayLabel = "Aucun",
     long StorageUsedBytes = 0,
     long StorageQuotaBytes = 0,
-    bool StorageQuotaIsCustom = false);
+    bool StorageQuotaIsCustom = false,
+    bool RemindersIncluded = false);
 
 /// <summary>
 /// One page of the portfolio.

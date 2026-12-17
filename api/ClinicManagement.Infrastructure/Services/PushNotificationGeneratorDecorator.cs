@@ -32,6 +32,7 @@ public sealed class PushNotificationGeneratorDecorator : INotificationGenerator
     private readonly INotificationGenerator _inner;
     private readonly IUserRepository _users;
     private readonly IDoctorRepository _doctors;
+    private readonly IStaffNotificationRepository _staffNotifications;
     private readonly IDeviceRegistrationRepository _devices;
     private readonly IPushDeliveryRepository _deliveries;
     private readonly IUnitOfWork _unitOfWork;
@@ -43,6 +44,7 @@ public sealed class PushNotificationGeneratorDecorator : INotificationGenerator
         INotificationGenerator inner,
         IUserRepository users,
         IDoctorRepository doctors,
+        IStaffNotificationRepository staffNotifications,
         IDeviceRegistrationRepository devices,
         IPushDeliveryRepository deliveries,
         IUnitOfWork unitOfWork,
@@ -53,6 +55,7 @@ public sealed class PushNotificationGeneratorDecorator : INotificationGenerator
         _inner = inner;
         _users = users;
         _doctors = doctors;
+        _staffNotifications = staffNotifications;
         _devices = devices;
         _deliveries = deliveries;
         _unitOfWork = unitOfWork;
@@ -65,79 +68,102 @@ public sealed class PushNotificationGeneratorDecorator : INotificationGenerator
 
     public async Task AppointmentCreatedAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default)
+        Guid? doctorId, CancellationToken cancellationToken = default)
     {
         await _inner.AppointmentCreatedAsync(
-            clinicId, appointmentId, actorUserId, patientName, appointmentDateTimeUtc, cancellationToken);
+            clinicId, appointmentId, actorUserId, patientName, appointmentDateTimeUtc, doctorId, cancellationToken);
 
         await FanOutAsync(
             clinicId, NotificationCategory.AppointmentCreated, actorUserId, targetUserId: null,
-            appointmentId, DateTime.UtcNow, cancellationToken);
+            appointmentId, DateTime.UtcNow, cancellationToken, visitDoctorId: doctorId);
     }
 
     public async Task ScheduleAppointmentReminderAsync(
         Guid clinicId, Guid appointmentId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default)
+        Guid? doctorId, CancellationToken cancellationToken = default)
     {
         await _inner.ScheduleAppointmentReminderAsync(
-            clinicId, appointmentId, patientName, appointmentDateTimeUtc, cancellationToken);
+            clinicId, appointmentId, patientName, appointmentDateTimeUtc, doctorId, cancellationToken);
 
-        // The generator schedules nothing inside the lead window — the « created » notification already covers
-        // that case — so mirroring the condition is what keeps a push from announcing a feed row that does not
-        // exist. Both sides read the due time from one rule.
-        var dueTime = StaffNotificationRules.ReminderDueTimeUtc(appointmentDateTimeUtc);
-        if (dueTime <= DateTime.UtcNow)
-        {
-            return;
-        }
-
-        await FanOutAsync(
-            clinicId, NotificationCategory.Reminder, actorUserId: null, targetUserId: null,
-            appointmentId, dueTime, cancellationToken);
+        await RequeueReminderPushAsync(clinicId, appointmentId, doctorId, cancellationToken);
     }
 
     public async Task AppointmentCancelledAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName, DateTime appointmentDateTimeUtc,
-        CancellationToken cancellationToken = default)
+        Guid? doctorId, CancellationToken cancellationToken = default)
     {
         await _inner.AppointmentCancelledAsync(
-            clinicId, appointmentId, actorUserId, patientName, appointmentDateTimeUtc, cancellationToken);
+            clinicId, appointmentId, actorUserId, patientName, appointmentDateTimeUtc, doctorId, cancellationToken);
 
         // The queued reminder push for this appointment is deliberately left in place rather than deleted:
         // PushDispatchJob re-checks the appointment at send time and fails it there, which also covers the
         // reschedule race a delete here could not.
         await FanOutAsync(
             clinicId, NotificationCategory.AppointmentCancelled, actorUserId, targetUserId: null,
-            appointmentId, DateTime.UtcNow, cancellationToken);
+            appointmentId, DateTime.UtcNow, cancellationToken, visitDoctorId: doctorId);
     }
 
     public async Task AppointmentRescheduledAsync(
         Guid clinicId, Guid appointmentId, string? actorUserId, string patientName,
-        DateTime oldDateTimeUtc, DateTime newDateTimeUtc, CancellationToken cancellationToken = default)
+        DateTime oldDateTimeUtc, DateTime newDateTimeUtc, Guid? doctorId, CancellationToken cancellationToken = default)
     {
         await _inner.AppointmentRescheduledAsync(
-            clinicId, appointmentId, actorUserId, patientName, oldDateTimeUtc, newDateTimeUtc, cancellationToken);
+            clinicId, appointmentId, actorUserId, patientName, oldDateTimeUtc, newDateTimeUtc, doctorId, cancellationToken);
 
         await FanOutAsync(
             clinicId, NotificationCategory.AppointmentRescheduled, actorUserId, targetUserId: null,
-            appointmentId, DateTime.UtcNow, cancellationToken);
+            appointmentId, DateTime.UtcNow, cancellationToken, visitDoctorId: doctorId);
+
+        // The feed moved (or dropped) the reminder; its push used to stay at the OLD due time.
+        await RequeueReminderPushAsync(clinicId, appointmentId, doctorId, cancellationToken);
+    }
+
+    public async Task AppointmentDentistChangedAsync(
+        Guid clinicId, Guid appointmentId, string patientName, DateTime appointmentDateTimeUtc,
+        Guid? doctorId, CancellationToken cancellationToken = default)
+    {
+        await _inner.AppointmentDentistChangedAsync(
+            clinicId, appointmentId, patientName, appointmentDateTimeUtc, doctorId, cancellationToken);
+
+        await RequeueReminderPushAsync(clinicId, appointmentId, doctorId, cancellationToken);
     }
 
     public async Task EnsurePostVisitReviewAsync(
         Guid clinicId, Guid appointmentId, Guid? doctorId, string patientName, DateTime appointmentEndUtc,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? bookedByUserId = null)
     {
         await _inner.EnsurePostVisitReviewAsync(
-            clinicId, appointmentId, doctorId, patientName, appointmentEndUtc, cancellationToken);
+            clinicId, appointmentId, doctorId, patientName, appointmentEndUtc, cancellationToken, bookedByUserId);
 
-        // Resolved through the same rule the generator targets its feed row with, so the banner and the row it
-        // announces cannot reach different people.
-        var targetUserId = await StaffNotificationRules.ResolveDoctorUserIdAsync(
-            _doctors, clinicId, doctorId, cancellationToken);
+        // Every save of a live RDV lands here: the banner queued by the previous one is superseded, so a visit rings
+        // once, and rings whoever the row names NOW — not the dentist it had before a reassignment (C2).
+        if (!await WithdrawPendingAsync(appointmentId, NotificationCategory.PostVisitReview, SupersededReason, cancellationToken))
+        {
+            return;
+        }
+
+        // Read off the row the feed just wrote, so the banner and the row it announces cannot reach different
+        // people — the dentist and the person who booked (cabinet-de-groupe D6). The doctor rule is only the
+        // fallback for a row the generator failed to write (it swallows).
+        string? targetUserId;
+        string? alsoTargetUserId = null;
+        try
+        {
+            var row = await _staffNotifications.GetPostVisitReviewByAppointmentAsync(appointmentId, cancellationToken);
+            targetUserId = row is not null
+                ? row.TargetUserId
+                : await StaffNotificationRules.ResolveDoctorUserIdAsync(_doctors, clinicId, doctorId, cancellationToken);
+            alsoTargetUserId = row?.AlsoTargetUserId;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to read the post-visit review audience for appointment {AppointmentId}", appointmentId);
+            return;
+        }
 
         await FanOutAsync(
             clinicId, NotificationCategory.PostVisitReview, actorUserId: null, targetUserId,
-            appointmentId, appointmentEndUtc, cancellationToken);
+            appointmentId, appointmentEndUtc, cancellationToken, alsoTargetUserId);
     }
 
     // ---- The seven that stay in the app (AC-44) ----------------------------------------------------
@@ -187,9 +213,15 @@ public sealed class PushNotificationGeneratorDecorator : INotificationGenerator
         CancellationToken cancellationToken = default) =>
         _inner.ClearMessagingAllowanceWarningsAsync(clinicId, keepMonthKey, keepThresholds, cancellationToken);
 
-    public Task CancelPostVisitReviewAsync(
-        Guid clinicId, Guid appointmentId, CancellationToken cancellationToken = default) =>
-        _inner.CancelPostVisitReviewAsync(clinicId, appointmentId, cancellationToken);
+    // The bell row goes, and so does its queued banner (C2): a cancelled, absent or documented visit rings nobody.
+    public async Task CancelPostVisitReviewAsync(
+        Guid clinicId, Guid appointmentId, CancellationToken cancellationToken = default)
+    {
+        await _inner.CancelPostVisitReviewAsync(clinicId, appointmentId, cancellationToken);
+        await WithdrawPendingAsync(
+            appointmentId, NotificationCategory.PostVisitReview, "Visite close ou annulée — notification retirée",
+            cancellationToken);
+    }
 
     public Task ReminderDeliveryFailedAsync(
         Guid clinicId, Guid? appointmentId, string patientName, string channel, string? reason,
@@ -328,7 +360,9 @@ public sealed class PushNotificationGeneratorDecorator : INotificationGenerator
         string? targetUserId,
         Guid? appointmentId,
         DateTime effectiveFeedTimeUtc,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? alsoTargetUserId = null,
+        Guid? visitDoctorId = null)
     {
         try
         {
@@ -337,7 +371,8 @@ public sealed class PushNotificationGeneratorDecorator : INotificationGenerator
                 return;
             }
 
-            var audience = await AudienceAsync(clinicId, actorUserId, targetUserId, cancellationToken);
+            var audience = await AudienceAsync(
+                clinicId, actorUserId, targetUserId, cancellationToken, alsoTargetUserId, category, visitDoctorId);
             if (audience.Count == 0)
             {
                 return;
@@ -365,21 +400,95 @@ public sealed class PushNotificationGeneratorDecorator : INotificationGenerator
     /// until they sign out — which someone who was deactivated will not do.</para>
     /// </summary>
     private async Task<IReadOnlyList<string>> AudienceAsync(
-        Guid clinicId, string? actorUserId, string? targetUserId, CancellationToken cancellationToken)
+        Guid clinicId, string? actorUserId, string? targetUserId, CancellationToken cancellationToken,
+        string? alsoTargetUserId = null, NotificationCategory? category = null, Guid? visitDoctorId = null)
     {
         if (targetUserId != null)
         {
-            return string.Equals(targetUserId, actorUserId, StringComparison.Ordinal)
-                ? Array.Empty<string>()
-                : new[] { targetUserId };
+            // The feed's AddressedTo: the target, or the second recipient a targeted row may carry (D6).
+            return new[] { targetUserId, alsoTargetUserId }
+                .OfType<string>()
+                .Where(id => !string.Equals(id, actorUserId, StringComparison.Ordinal))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
         }
 
         // paging: null = every member, the first-class case the paging primitive models — an audience is not a page.
         var staff = await _users.GetByClinicIdAsync(clinicId, null, null, cancellationToken);
 
-        return staff.Items
+        var audience = staff.Items
             .Where(u => u.IsActive && !string.Equals(u.Id, actorUserId, StringComparison.Ordinal))
             .Select(u => u.Id)
             .ToList();
+
+        // Cabinet de groupe (C3): the bell's own rule — a dentist is not told about a colleague's RDV.
+        if (category is { } c && visitDoctorId is not null && StaffNotificationRules.VisitDentistCategories.Contains(c))
+        {
+            var roster = (await _doctors.GetByClinicIdAsync(clinicId, cancellationToken)).ToList();
+            audience = audience
+                .Where(id => StaffNotificationRules.ReachesForVisit(
+                    StaffNotificationRules.ColleaguesOf(roster, id), c, visitDoctorId))
+                .ToList();
+        }
+
+        return audience;
+    }
+
+    private const string SupersededReason = "Remplacée par une notification plus récente pour ce rendez-vous";
+
+    /// <summary>
+    /// The ~24 h reminder's push, re-derived from the row the feed holds NOW: the previous one is withdrawn and, while
+    /// the reminder is still to come, one is queued for its time and its audience. Shared by a booking, a reschedule
+    /// and a change of dentist, so the banner always matches the bell row.
+    /// </summary>
+    private async Task RequeueReminderPushAsync(
+        Guid clinicId, Guid appointmentId, Guid? doctorId, CancellationToken cancellationToken)
+    {
+        if (!await WithdrawPendingAsync(appointmentId, NotificationCategory.Reminder, SupersededReason, cancellationToken))
+        {
+            return;
+        }
+
+        StaffNotification? reminder;
+        try
+        {
+            reminder = await _staffNotifications.GetReminderByAppointmentAsync(appointmentId, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to read the reminder of appointment {AppointmentId}", appointmentId);
+            return;
+        }
+
+        // The generator schedules nothing inside the lead window, so a row that is due already has been announced.
+        if (reminder is null || reminder.EffectiveFeedTime <= DateTime.UtcNow)
+        {
+            return;
+        }
+
+        await FanOutAsync(
+            clinicId, NotificationCategory.Reminder, actorUserId: null, targetUserId: null,
+            appointmentId, reminder.EffectiveFeedTime, cancellationToken, visitDoctorId: doctorId);
+    }
+
+    /// <summary>Withdraws a visit's not-yet-sent pushes of one category. False when it could not — never throws.</summary>
+    private async Task<bool> WithdrawPendingAsync(
+        Guid appointmentId, NotificationCategory category, string reason, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await _deliveries.WithdrawPendingForAppointmentAsync(
+                    appointmentId, category, reason, DateTime.UtcNow, cancellationToken) > 0)
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to withdraw queued {Category} pushes of appointment {AppointmentId}", category, appointmentId);
+            return false;
+        }
     }
 }

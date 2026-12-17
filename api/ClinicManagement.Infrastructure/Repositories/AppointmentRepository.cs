@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using ClinicManagement.Application.Common;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
 using ClinicManagement.Domain.Enums;
@@ -243,6 +244,48 @@ public class AppointmentRepository : IAppointmentRepository
         return rows.ToDictionary(r => r.PatientId, r => r.Next);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, NextBooking>> GetNextBookingDetailsByPatientAsync(
+        Guid clinicId, IReadOnlyCollection<Guid> patientIds, DateTime fromUtc, CancellationToken cancellationToken = default)
+    {
+        if (patientIds.Count == 0)
+        {
+            return new Dictionary<Guid, NextBooking>();
+        }
+
+        // GetNextBookingByPatientAsync's predicate, row-shaped: the caller needs the visit's id, which a GROUP BY
+        // MIN cannot carry. Bounded by the patients of one page and their upcoming bookings only.
+        var rows = await _context.Appointments
+            .AsNoTracking()
+            .Where(a => a.ClinicId == clinicId
+                        && a.PatientId != null
+                        && patientIds.Contains(a.PatientId.Value)
+                        && a.AppointmentDateTime >= fromUtc
+                        && (a.Status == AppointmentStatus.Scheduled || a.Status == AppointmentStatus.Confirmed))
+            .Select(a => new { PatientId = a.PatientId!.Value, a.Id, a.AppointmentDateTime, a.DoctorId })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(r => r.PatientId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(r => r.AppointmentDateTime).ThenBy(r => r.Id)
+                      .Select(r => new NextBooking(r.Id, r.AppointmentDateTime, r.DoctorId))
+                      .First());
+    }
+
+    public async Task<IReadOnlyList<Appointment>> GetByIdsAsync(
+        Guid clinicId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0)
+        {
+            return Array.Empty<Appointment>();
+        }
+
+        return await _context.Appointments
+            .Where(a => a.ClinicId == clinicId && ids.Contains(a.Id))
+            .ToListAsync(cancellationToken);
+    }
+
     /// <summary>
     /// The bounded candidate set behind <see cref="GetRunningNotStartedAsync"/>, exposed so
     /// <c>AppointmentProgressQueryTranslationTests</c> compiles the <b>production</b> expression tree rather than
@@ -256,7 +299,13 @@ public class AppointmentRepository : IAppointmentRepository
         return db.Appointments
             .Where(a => (a.Status == AppointmentStatus.Scheduled || a.Status == AppointmentStatus.Confirmed)
                         && a.AppointmentDateTime <= nowUtc
-                        && a.AppointmentDateTime > earliestStart)
+                        && a.AppointmentDateTime > earliestStart
+                        // Salle d'attente: a patient reception has marked arrived is waiting, not in the chair, and
+                        // the board — never the clock — says when he is called in. Null for every cabinet that does
+                        // not use the board, which is what keeps this pass unchanged for them. A patient called in
+                        // with no recorded arrival is on the board too (round 2, C8).
+                        && a.ArrivedAtUtc == null
+                        && a.CalledInAtUtc == null)
             // Unique column last: this read is not paged today, but an unstable order over a set the pass mutates
             // makes a partial failure report a different subset every tick.
             .OrderBy(a => a.AppointmentDateTime)
@@ -282,13 +331,23 @@ public class AppointmentRepository : IAppointmentRepository
         ApplicationDbContext db, DateTime nowUtc, TimeSpan lookback)
     {
         var earliestStart = nowUtc - lookback;
+        var startOfToday = ClinicClock.TodayRangeUtc(nowUtc).From;
 
         return db.Appointments
             .Where(a => (a.Status == AppointmentStatus.Scheduled
                          || a.Status == AppointmentStatus.Confirmed
                          || a.Status == AppointmentStatus.InProgress)
                         && a.AppointmentDateTime <= nowUtc
-                        && a.AppointmentDateTime > earliestStart)
+                        && a.AppointmentDateTime > earliestStart
+                        // Salle d'attente: a patient still in the chair is not closed by the clock — he came, so this
+                        // pass would mark him « Terminé » while he is still being seen (C1: a call with no arrival
+                        // counts). Only on his own day: tomorrow the leftovers are closed by the ordinary rule.
+                        // ⚠️ A patient merely WAITING is not exempt (owner, 2026-12-07): he becomes « Séance passée »
+                        // when his slot ends like everyone else, and stays in « En salle d'attente » on the board,
+                        // whose lanes are read from the times. He used to stay « Prévu » until midnight.
+                        && (a.CalledInAtUtc == null
+                            || a.LeftChairAtUtc != null
+                            || a.AppointmentDateTime < startOfToday))
             .OrderBy(a => a.AppointmentDateTime)
             .ThenBy(a => a.Id);
     }
@@ -338,7 +397,10 @@ public class AppointmentRepository : IAppointmentRepository
                                 // fiche and owes no money. Excluded so the in-memory rule never has to un-say them.
                                 && a.Status != AppointmentStatus.Cancelled
                                 && a.Status != AppointmentStatus.NoShow))
-                        && (doctorId == null || a.DoctorId == doctorId)
+                        // A dentist's view keeps the visits that name NO dentist (cabinet-de-groupe D10): booked
+                        // before every RDV had to name one, they are nobody's in particular, and a strict filter
+                        // would hide them from every dentist's « À clôturer » at once.
+                        && (doctorId == null || a.DoctorId == doctorId || a.DoctorId == null)
                         // Outside the disregarded branch, like `doctorId`: a retired séance of THIS patient must
                         // still be findable, and narrowing to one patient never widens the set.
                         && (patientId == null || a.PatientId == patientId))

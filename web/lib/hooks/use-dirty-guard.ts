@@ -178,3 +178,23 @@ export function useDirtyGuard(
 
   return { onOpenChange: guardedOpenChange, confirmOpen, confirmDiscard, cancelDiscard, markClean }
 }
+
+/**
+ * Runs `run` once a closing guarded dialog's history entry is gone. The guard steps back over its entry on close,
+ * and a dialog opened before that step lands is closed by it — so a hand-off from one dialog to another waits.
+ */
+export function afterDialogGuardReleased(run: () => void) {
+  if (!window.history.state?.dialogGuard) {
+    window.setTimeout(run, 0)
+    return
+  }
+  let done = false
+  const go = () => {
+    if (done) return
+    done = true
+    window.removeEventListener("popstate", go)
+    run()
+  }
+  window.addEventListener("popstate", go)
+  window.setTimeout(go, 500)
+}

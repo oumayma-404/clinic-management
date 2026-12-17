@@ -1,3 +1,4 @@
+using ClinicManagement.Application.Features.Auth.Sessions;
 using ClinicManagement.Application.Common.Email;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Features.Auth.Commands;
@@ -133,12 +134,12 @@ public class ConsoleTeamSignupNoticeTests
             new Mock<IClinicSubscriptionRepository>().Object,
             new Mock<ISubscriptionPolicy>().Object,
             new Mock<IMessagingAllowanceRepository>().Object,
-            new Mock<IMessagingAllowancePolicy>().Object,
             new Mock<IUnitOfWork>().Object,
             Sender(sent).Object,
             appUrl.Object,
             Accounts(Oumayma, Eya).Object,
             new Mock<IReferralRepository>().Object,
+            Mock.Of<ISessionOpener>(),
             new Mock<ILogger<VerifyClinicSignUpCommandHandler>>().Object);
 
         var result = await handler.Handle(new VerifyClinicSignUpCommand { Token = rawToken }, CancellationToken.None);

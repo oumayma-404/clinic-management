@@ -67,6 +67,20 @@ public class PatientRepository : IPatientRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlySet<Guid>> GetIdsMatchingSearchAsync(
+        Guid clinicId,
+        string searchTerm,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = await MatchingIds(_context.Patients.Where(p => p.ClinicId == clinicId), searchTerm)
+            .ToListAsync(cancellationToken);
+        return ids.ToHashSet();
+    }
+
+    /// <summary>The ids <see cref="ApplySearch"/> finds, as a subquery a record list ORs beside its own matches.</summary>
+    internal static IQueryable<Guid> MatchingIds(IQueryable<Patient> patients, string? searchTerm) =>
+        ApplySearch(patients, searchTerm).Select(p => p.Id);
+
     public async Task<Patient?> GetByIdWithAppointmentsAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.Patients
@@ -126,21 +140,34 @@ public class PatientRepository : IPatientRepository
         // shared with the « Fichiers » directory so « rechercher un patient » means one thing in both places.
         query = ApplySearch(query, searchTerm);
 
-        // Id is the tiebreaker, and it is not cosmetic: OFFSET paging over a non-unique sort can show a row
-        // twice or skip it entirely when two patients share a surname and PostgreSQL picks a different order
-        // for the two queries. Every paginated read here ends its ordering on a unique column for that reason.
-        return await (sort switch
+        return await OrderForList(query, sort, searchTerm).ToPagedResultAsync(paging, cancellationToken);
+    }
+
+    /// <summary>
+    /// The list's order: a patient whose « N° » the term names exactly comes first — « 12 » would otherwise put N° 12
+    /// behind every 0612… telephone — then the chosen sort.
+    /// </summary>
+    /// <remarks>Id is the tiebreaker, and it is not cosmetic: OFFSET paging over a non-unique sort can show a row twice or
+    /// skip it when two patients share a surname. Every paginated read here ends its ordering on a unique column.</remarks>
+    private static IOrderedQueryable<Patient> OrderForList(
+        IQueryable<Patient> query, PatientListSort sort, string? searchTerm)
+    {
+        var number = SearchTerm.ToPatientNumber(searchTerm);
+        var ranked = number is { } exact
+            ? query.OrderBy(p => p.Number == exact ? 0 : 1)
+            : null;
+
+        return sort switch
         {
             // ⚠️ `CreatedAt` and not the id: the ids are v4 GUIDs and carry no timestamp, so ordering by one
             // would be arbitrary under a name that promises otherwise.
-            PatientListSort.RecentlyAdded => query
-                .OrderByDescending(p => p.CreatedAt)
+            PatientListSort.RecentlyAdded => (ranked?.ThenByDescending(p => p.CreatedAt)
+                                              ?? query.OrderByDescending(p => p.CreatedAt))
                 .ThenBy(p => p.Id),
-            _ => query
-                .OrderBy(p => p.LastName)
+            _ => (ranked?.ThenBy(p => p.LastName) ?? query.OrderBy(p => p.LastName))
                 .ThenBy(p => p.FirstName)
                 .ThenBy(p => p.Id),
-        }).ToPagedResultAsync(paging, cancellationToken);
+        };
     }
 
     /// <summary>
@@ -157,13 +184,16 @@ public class PatientRepository : IPatientRepository
     /// only way two reads can share the rule instead of holding a copy each: a second copy is exactly how the
     /// files directory would come to disagree with the patients list about which « Béchir » exists.</para>
     /// </summary>
-    private static IQueryable<Patient> ApplySearch(IQueryable<Patient> query, string? searchTerm)
+    internal static IQueryable<Patient> ApplySearch(IQueryable<Patient> query, string? searchTerm)
     {
         var pattern = SearchTerm.ToLikePattern(searchTerm);
         if (pattern is null)
         {
             return query;
         }
+
+        // « 247 », « N° 247 » → that patient number, exactly (never « 24 » for N° 247).
+        var number = SearchTerm.ToPatientNumber(searchTerm);
 
         /*
          * ⚠️ BOTH orders, and that is the fix rather than an indulgence.
@@ -177,6 +207,7 @@ public class PatientRepository : IPatientRepository
          * cut — the same property every other search on this repository has.
          */
         return query.Where(p =>
+            (number != null && p.Number == number) ||
             EF.Functions.ILike(SqlSearch.Unaccent(p.FirstName)!, pattern, SqlSearch.EscapeString) ||
             EF.Functions.ILike(SqlSearch.Unaccent(p.LastName)!, pattern, SqlSearch.EscapeString) ||
             EF.Functions.ILike(SqlSearch.Unaccent(p.FirstName + " " + p.LastName)!, pattern, SqlSearch.EscapeString) ||
@@ -433,7 +464,8 @@ public class PatientRepository : IPatientRepository
             FamilyHistoryEntries: await _context.PatientFamilyHistories.CountAsync(h => h.PatientId == patientId, cancellationToken),
             LabOrders: await _context.LabWorkOrders.CountAsync(l => l.PatientId == patientId, cancellationToken),
             WaitingListEntries: await _context.WaitingListEntries.CountAsync(w => w.PatientId == patientId, cancellationToken),
-            Notifications: await _context.Notifications.CountAsync(n => n.PatientId == patientId, cancellationToken));
+            Notifications: await _context.Notifications.CountAsync(n => n.PatientId == patientId, cancellationToken),
+            LegacyHistoryEntries: await _context.PatientLegacyHistoryEntries.CountAsync(h => h.PatientId == patientId, cancellationToken));
     }
 
     public async Task<PatientArchiveBlockers> GetArchiveBlockersAsync(
@@ -470,6 +502,13 @@ public class PatientRepository : IPatientRepository
     {
         return await _context.Patients
             .CountAsync(p => p.ClinicId == clinicId, cancellationToken);
+    }
+
+    public async Task<bool> NumberTakenAsync(Guid clinicId, int number, CancellationToken cancellationToken = default)
+    {
+        // `IX_Patients_ClinicId_Number` serves this; the unique constraint behind it still decides a race.
+        return await _context.Patients
+            .AnyAsync(p => p.ClinicId == clinicId && p.Number == number, cancellationToken);
     }
 
     public async Task<Patient> AddAsync(Patient patient, CancellationToken cancellationToken = default)

@@ -67,6 +67,12 @@ byte-identical CSP copies.
 
 ## Part A — Sign-in (release 1)
 
+> ⚠️ **2026-11-28 (`sign-in-without-authenticator`):** the second factor is optional and off by default, so nobody
+> meets the QR at first sign-in any more (the « same QR for 24 h » rule still serves whoever turns 2FA on from
+> « Sécurité »), and Part B's « Code de sécurité » step is never shown (`GettingStartedRules` shows it only where the
+> deployment requires a factor, which none does). The verifier no longer announces the code — it opens the cabinet
+> directly.
+
 ### Summary
 Re-show the pending TOTP secret for 24 h instead of minting a new one on every « Se connecter », say so on the
 screen, tick « Rester connecté » by default inside the Windows and Android shells, and name the next step on the

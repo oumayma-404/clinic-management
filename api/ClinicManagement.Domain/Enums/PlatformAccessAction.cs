@@ -147,5 +147,14 @@ public enum PlatformAccessAction
     /// <para>⚠️ It is recorded in the <b>same transaction</b> as the deletion: a cabinet gone with no record of who
     /// removed it is the one outcome this ledger exists to make impossible.</para>
     /// </summary>
-    DeletedClinic = 10
+    DeletedClinic = 10,
+
+    /// <summary>
+    /// A console account switched a cabinet's <b>reminders option</b> on (<c>ClinicSubscription.RemindersIncluded</c>),
+    /// which also records its monthly forfait. Owner, 2026-11-30: not every subscription includes reminders.
+    /// </summary>
+    RemindersIncluded = 11,
+
+    /// <summary>A console account switched a cabinet's reminders option off: sending stops at once.</summary>
+    RemindersExcluded = 12
 }

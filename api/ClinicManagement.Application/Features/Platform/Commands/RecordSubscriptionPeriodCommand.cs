@@ -75,6 +75,12 @@ public class RecordSubscriptionPeriodCommand : IRequest<Result<PlatformSubscript
     public string? Note { get; set; }
 
     /// <summary>
+    /// « Inclure les rappels SMS » (owner, 2026-12-15): the reminders and their monthly forfait switch on by
+    /// themselves on the first day this period covers — the day after the trial, for a year recorded during it.
+    /// </summary>
+    public bool IncludesReminders { get; set; }
+
+    /// <summary>
     /// Spend every parrainage remise this cabinet has earned on this payment (<c>clinic-referral</c>). They stack, so
     /// three remises take 60 % off. Requires a paid entry with both <see cref="AmountDt"/> and
     /// <see cref="ListAmountDt"/>; the amounts are the vendor's — nothing here recomputes a price.
@@ -116,7 +122,11 @@ public class RecordSubscriptionPeriodCommandHandler
     private readonly IReferralRepository _referrals;
     private readonly IStaffNotificationRepository _staffNotifications;
     private readonly ILogger<RecordSubscriptionPeriodCommandHandler> _logger;
+    private readonly IVendorMessagingAvailability? _vendorMessaging;
+    private readonly IIncludedRemindersStarter? _remindersStarter;
 
+    /// <param name="vendorMessaging">Null = this deployment sells no reminders: the option is refused.</param>
+    /// <param name="remindersStarter">Starts at once the reminders of a period whose cover begins today.</param>
     public RecordSubscriptionPeriodCommandHandler(
         IClinicRepository clinics,
         IUserRepository users,
@@ -127,7 +137,9 @@ public class RecordSubscriptionPeriodCommandHandler
         ITenantScope tenantScope,
         IReferralRepository referrals,
         IStaffNotificationRepository staffNotifications,
-        ILogger<RecordSubscriptionPeriodCommandHandler> logger)
+        ILogger<RecordSubscriptionPeriodCommandHandler> logger,
+        IVendorMessagingAvailability? vendorMessaging = null,
+        IIncludedRemindersStarter? remindersStarter = null)
     {
         _clinics = clinics;
         _users = users;
@@ -139,6 +151,8 @@ public class RecordSubscriptionPeriodCommandHandler
         _referrals = referrals;
         _staffNotifications = staffNotifications;
         _logger = logger;
+        _vendorMessaging = vendorMessaging;
+        _remindersStarter = remindersStarter;
     }
 
     public async Task<Result<PlatformSubscriptionRecordedDto>> Handle(
@@ -164,6 +178,13 @@ public class RecordSubscriptionPeriodCommandHandler
             if (validated.IsFailure)
             {
                 return Result<PlatformSubscriptionRecordedDto>.FailureFrom(validated);
+            }
+
+            if (request.IncludesReminders && _vendorMessaging is not { SellsVendorMessaging: true })
+            {
+                return Result<PlatformSubscriptionRecordedDto>.Failure(
+                    SetClinicRemindersIncludedFromConsoleCommandHandler.NotSoldError,
+                    SetClinicRemindersIncludedFromConsoleCommandHandler.NotSoldCode);
             }
 
             // The companion's own « which cabinet » rule, so the console and the five verbs cannot disagree about
@@ -244,7 +265,8 @@ public class RecordSubscriptionPeriodCommandHandler
                 // the prefix the counter pass's AC-2.2 exclusion reads too. So the grant is answerable in that
                 // cabinet's « Journal d'activité » as a vendor action and does not make it read as busy.
                 AuditActor.Console(accountId).UserId,
-                listAmount: request.ApplyReferralRewards ? request.ListAmountDt : null);
+                listAmount: request.ApplyReferralRewards ? request.ListAmountDt : null,
+                includesReminders: request.IncludesReminders);
 
             await _subscriptions.AddEntryAsync(entry, cancellationToken);
 
@@ -284,9 +306,15 @@ public class RecordSubscriptionPeriodCommandHandler
                 + "entitlement now ends {EndsOn}",
                 _session.GetAccountId(), entry.Id, clinicId, saved.Value);
 
+            var announcementId = entry.IncludesReminders
+                ? await StartRemindersIfDueAsync(clinicId, cancellationToken)
+                : null;
+
+            var recorded = Recorded(clinicId, entry.Id, previousEndsOn, saved.Value, subscription.IsSuspended,
+                subscription.LatestCoverKind, alreadyRecorded: false);
+
             return Result<PlatformSubscriptionRecordedDto>.Success(
-                Recorded(clinicId, entry.Id, previousEndsOn, saved.Value, subscription.IsSuspended,
-                    subscription.LatestCoverKind, alreadyRecorded: false));
+                await WithRemindersAsync(recorded, entry.IncludesReminders, announcementId, cancellationToken));
         }
         catch (DbUpdateException ex) when (submissionKey is not null)
         {
@@ -333,9 +361,66 @@ public class RecordSubscriptionPeriodCommandHandler
         // ⚠️ `PreviousEndsOn` is null on a replay rather than a guess: what the date was before the first
         // submission is not recoverable afterwards, and inventing it would make EC-3's « paying early never costs
         // days » read as a period that moved by nothing.
+        var replayed = Recorded(recorded.ClinicId, recorded.SubscriptionPeriodId, previousEndsOn: null,
+            subscription.EndsOn, subscription.IsSuspended, subscription.LatestCoverKind, alreadyRecorded: true);
+
         return Result<PlatformSubscriptionRecordedDto>.Success(
-            Recorded(recorded.ClinicId, recorded.SubscriptionPeriodId, previousEndsOn: null, subscription.EndsOn,
-                subscription.IsSuspended, subscription.LatestCoverKind, alreadyRecorded: true));
+            await WithRemindersAsync(replayed, includesReminders: null, announcementId: null, cancellationToken));
+    }
+
+    /// <summary>
+    /// A period whose cover begins today (a lapsed cabinet, or one with no trial left) starts its reminders now rather
+    /// than at the job's next pass. Best-effort: the payment has committed, and the job picks up what this misses.
+    /// </summary>
+    private async Task<Guid?> StartRemindersIfDueAsync(Guid clinicId, CancellationToken cancellationToken)
+    {
+        if (_remindersStarter is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var start = await _remindersStarter.StartDueAsync(clinicId, cancellationToken);
+            return start.AnnouncementId;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex, "Could not start the reminders included for clinic {ClinicId}; the next pass will", clinicId);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The reminders half of the answer, read off the ledger: when they begin (or began). <paramref name="includesReminders"/>
+    /// null = read it off the entry too (a replay knows only the entry's id).
+    /// </summary>
+    private async Task<PlatformSubscriptionRecordedDto> WithRemindersAsync(
+        PlatformSubscriptionRecordedDto recorded,
+        bool? includesReminders,
+        Guid? announcementId,
+        CancellationToken cancellationToken)
+    {
+        if (includesReminders == false || recorded.EntryId is not { } entryId)
+        {
+            return recorded;
+        }
+
+        var entries = await _subscriptions.GetEntriesAsync(recorded.ClinicId, cancellationToken);
+        var entry = entries.FirstOrDefault(e => e.Id == entryId);
+        if (entry is not { IncludesReminders: true })
+        {
+            return recorded;
+        }
+
+        return recorded with
+        {
+            IncludesReminders = true,
+            RemindersStartOn = IncludedReminders.StartDayOf(entries, entryId),
+            RemindersStartedAt = entry.RemindersStartedAtUtc,
+            AnnouncementId = announcementId,
+        };
     }
 
     private static PlatformSubscriptionRecordedDto Recorded(

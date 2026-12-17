@@ -37,7 +37,6 @@ public class LocalClinicProvisioningTests
         public Mock<IClinicSubscriptionRepository> Subscriptions { get; } = new();
         public Mock<ISubscriptionPolicy> SubscriptionPolicy { get; } = new();
         public Mock<IMessagingAllowanceRepository> MessagingAllowances { get; } = new();
-        public Mock<IMessagingAllowancePolicy> MessagingPolicy { get; } = new();
         public Mock<IUnitOfWork> UnitOfWork { get; } = new();
         public Mock<IClinicCatalogSeeder> CatalogSeeder { get; } = new();
 
@@ -53,12 +52,11 @@ public class LocalClinicProvisioningTests
         /// <summary>Saves observed, so a test can pin that the entitlement rode the clinic's own save (FR-4).</summary>
         public int SaveCount { get; private set; }
 
-        public Harness(bool requiresSubscription = true, int trialDays = 30, int messagesPerMonth = 200)
+        public Harness(bool requiresSubscription = true, int trialDays = 30)
         {
             SubscriptionPolicy.SetupGet(p => p.RequiresSubscription).Returns(requiresSubscription);
             SubscriptionPolicy.SetupGet(p => p.TrialDays).Returns(trialDays);
 
-            MessagingPolicy.SetupGet(p => p.DefaultMessagesPerMonth).Returns(messagesPerMonth);
 
             MessagingAllowances
                 .Setup(r => r.AddEntryAsync(It.IsAny<MessagingAllowanceEntry>(), It.IsAny<CancellationToken>()))
@@ -111,7 +109,6 @@ public class LocalClinicProvisioningTests
                 Subscriptions.Object,
                 SubscriptionPolicy.Object,
                 MessagingAllowances.Object,
-                MessagingPolicy.Object,
                 UnitOfWork.Object,
                 CatalogSeeder.Object,
                 NullLogger.Instance);
@@ -158,6 +155,25 @@ public class LocalClinicProvisioningTests
         Assert.NotEmpty(harness.AddedProcedureTypes);
         harness.UnitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         harness.CatalogSeeder.Verify(s => s.SeedForClinicAsync(clinic.Id, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // [owner 2026-11-30] Reminders are an option the vendor switches on: a new cabinet opens at a standing 0 (« the
+    // vendor decided none », not « no record »), so it banks nothing while it has not bought the option.
+    [Fact]
+    public async Task A_New_Cabinet_Opens_With_Reminders_At_Zero()
+    {
+        var harness = new Harness();
+
+        var result = await harness.Run(Request());
+
+        Assert.True(result.IsSuccess);
+        var entry = Assert.Single(harness.AddedAllowanceEntries);
+        Assert.Equal(ClinicManagement.Domain.Enums.MessagingAllowanceKind.Standing, entry.Kind);
+        Assert.Equal(0, entry.Messages);
+        Assert.Equal("Rappels non inclus à l'ouverture du cabinet.", entry.Note);
+        var month = Assert.Single(harness.AddedMessagingMonths);
+        Assert.Equal(0, month.AllowanceMessages);
+        Assert.Equal(0, month.CarriedInMessages);
     }
 
     /// <summary>

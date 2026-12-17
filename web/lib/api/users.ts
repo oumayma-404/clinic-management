@@ -5,14 +5,15 @@ import { unwrapPaged, type PagedResponse, type PageParams } from './paging';
  * The closed set of clinic roles, mirroring the backend `User.AssignableRoles`. Storage keys stay English —
  * they are what the authorization policies match on; the French labels are display-only.
  */
-export const USER_ROLES = ['admin', 'doctor', 'secretary'] as const;
+export const USER_ROLES = ['admin', 'manager', 'doctor', 'secretary'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
-/** French labels for the three roles. Display-only — never sent to the API. */
+/** French labels for the four roles. Display-only — never sent to the API. */
 export const USER_ROLE_LABELS_FR: Record<UserRole, string> = {
   admin: 'Administrateur',
   doctor: 'Médecin',
-  secretary: 'Secrétaire',
+  secretary: 'Assistant(e) / Secrétaire',
+  manager: 'Gestionnaire',
 };
 
 // Mirrors the backend ClinicUserDto (admin user-management screen — AC-5.1).
@@ -34,6 +35,12 @@ export interface ClinicUserDto {
   invitationPending?: boolean;
   /** Holds a second factor — what offers « Réinitialiser le second facteur ». Optional, read `=== true` (rolling deploy). */
   hasSecondFactor?: boolean;
+  /**
+   * The practitioner record linked to this account, and its name (cabinet-de-groupe US-3). Absent on an admin or
+   * doctor account with none — which is what offers « Lier à un praticien ».
+   */
+  doctorId?: string | null;
+  practitionerName?: string | null;
   lastLoginAt?: string;
   /** Optimistic-concurrency token — see `PatientDto.version`. Round-trip it on the role / activation actions. */
   version: number;
@@ -113,8 +120,22 @@ export const usersApi = {
     fullName: string;
     role: UserRole;
     doctorInfo?: { firstName: string; lastName: string; specialty: string; phone?: string };
+    /** A practitioner already on the roster to LINK instead of creating a second record (cabinet-de-groupe US-3). */
+    existingDoctorId?: string;
   }): Promise<CreatedClinicUserDto> => {
     return apiPost<CreatedClinicUserDto>('/users', data);
+  },
+
+  /**
+   * « Lier à un praticien » (cabinet-de-groupe US-3): give an admin or doctor account its practitioner record — an
+   * existing one of the roster (`existingDoctorId`), or a new one (`doctorInfo`). Refused for an account that
+   * already has one, and for a record linked to somebody else.
+   */
+  linkPractitioner: async (
+    id: string,
+    body: { existingDoctorId?: string; doctorInfo?: { firstName: string; lastName: string; specialty: string } },
+  ): Promise<void> => {
+    await apiPut<void>(`/users/${id}/practitioner`, body);
   },
 
   /** guided-first-days C: a new invitation for a colleague who never signed in. 404 where nobody is invited by link. */

@@ -161,6 +161,78 @@ public class RelayReEnterTests
         Assert.Equal(RelayRefusals.NotOverruledCode, refused.Code);
     }
 
+    // A PC whose cut this cloud already took back, and which it does not fence for (Dr Hamdane, 2026-11-30): its lease was
+    // unreadable and claims « since 1970 ». Not reclaimed — yet never takeable either.
+    private static ClinicRelay ReturnedRelay(DateTime cutSince)
+    {
+        var relay = Relay(reclaimed: false);
+        relay.RecordHeartbeat(new RelayHeartbeat(40, 100, true, 0, 0, null, false, Build, null, null, null, null,
+            Holding: true, HoldingSinceUtc: cutSince), 40, cutSince.AddMinutes(1));
+        var id = Guid.NewGuid();
+        relay.RecordHandbackApplied(id, cutSince, cutSince.AddHours(1));
+        relay.ConfirmReturn(id, cutSince.AddHours(1));
+        return relay;
+    }
+
+    private static RelayHandbackRequest StaleCut(DateTime claimedSince, DateTime firstSave) =>
+        Cut(new RelayRow("Patient", "p1", Json("{\"Notes\":\"allergie\"}"))) with
+        {
+            CutSinceUtc = claimedSince,
+            Changes = new[]
+            {
+                new RelayHandbackChange(2, "Patient", "p1", false, null, firstSave.AddMinutes(3)),
+                new RelayHandbackChange(1, "Patient", "p1", false, null, firstSave),
+            },
+        };
+
+    // The saves of a stale cut are listed like an overruled cut's — under the day they began, not the 1970 the lease
+    // claims, so a second stale cut of the same PC is never mistaken for this one and silently skipped.
+    [Fact]
+    public async Task A_Stale_Cut_Is_Listed_Under_The_Day_Its_Saves_Began()
+    {
+        var returned = DateTime.UtcNow.AddDays(-50);
+        var firstSave = DateTime.UtcNow.AddDays(-14);
+        var relay = ReturnedRelay(returned);
+        Assert.Null(relay.ReclaimedAtUtc);
+
+        var (result, added) = await ListAsync(relay, StaleCut(DateTime.UnixEpoch, firstSave));
+
+        Assert.True(result.IsSuccess, result.Error);
+        var item = Assert.Single(added);
+        Assert.Equal(RelayReviewKind.ToReEnter, item.Kind);
+        Assert.Equal(firstSave, item.CutSinceUtc);
+        Assert.Contains("allergie", item.CabinetVersion);
+    }
+
+    // Only a cut the cloud already took back: a claim newer than the last returned cut is a real takeover, and nobody
+    // overruled it — its saves go back by the ordinary return, never « À reprendre ».
+    [Fact]
+    public async Task A_Newer_Claim_Nobody_Overruled_Is_Still_Refused()
+    {
+        var returned = DateTime.UtcNow.AddDays(-50);
+        var relay = ReturnedRelay(returned);
+
+        var (refused, added) = await ListAsync(relay, StaleCut(returned.AddDays(1), returned.AddDays(1)));
+
+        Assert.Equal(RelayRefusals.NotOverruledCode, refused.Code);
+        Assert.Empty(added);
+    }
+
+    // A cloud locked for this PC's current takeover is never told a cut is stale (IsStaleCut needs no fence).
+    [Fact]
+    public void A_Claim_Is_Not_Stale_While_The_Cloud_Fences_For_This_Pc()
+    {
+        var returned = DateTime.UtcNow.AddDays(-50);
+        var relay = ReturnedRelay(returned);
+        Assert.True(relay.IsStaleCut(DateTime.UnixEpoch));
+
+        relay.RecordHeartbeat(new RelayHeartbeat(40, 100, true, 0, 0, null, false, Build, null, null, null, null,
+            Holding: true, HoldingSinceUtc: DateTime.UtcNow.AddMinutes(-5)), 40, DateTime.UtcNow);
+
+        Assert.NotNull(relay.PcHoldingSinceUtc);
+        Assert.False(relay.IsStaleCut(DateTime.UnixEpoch));
+    }
+
     // [AC-7.4] What an overruled PC held stays on the bell until every record is « Repris ».
     [Fact]
     public void Records_To_Re_Enter_Stay_On_The_Admins_Bell()

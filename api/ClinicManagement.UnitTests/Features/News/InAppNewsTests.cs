@@ -41,11 +41,12 @@ public class InAppNewsTests
                 It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, string, DateTime, CancellationToken>((c, u, t, _) => _advanced.Add((c, u, t)))
             .Returns(Task.CompletedTask);
-        _news.Setup(r => r.ListVisibleInAppAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => _rows);
-        _news.Setup(r => r.GetNewestVisibleInAppAtAsync(It.IsAny<CancellationToken>()))
+        // Keyed on the reader's own cabinet: a handler asking for any other one reads nothing.
+        _news.Setup(r => r.ListVisibleInAppAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(() => _rows);
+        _news.Setup(r => r.GetNewestVisibleInAppAtAsync(ClinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _rows.Count == 0 ? null : _rows.Max(r => r.CreatedAtUtc));
-        _news.Setup(r => r.CountVisibleInAppAfterAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime after, CancellationToken _) => _rows.Count(r => r.CreatedAtUtc > after));
+        _news.Setup(r => r.CountVisibleInAppAfterAsync(ClinicId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, DateTime after, CancellationToken _) => _rows.Count(r => r.CreatedAtUtc > after));
     }
 
     private static PlatformNewsAppRow Row(string subject, DateTime sentAtUtc) =>

@@ -77,18 +77,17 @@ public class ClinicMoneyMaskTests
         _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    // [AC-7] A cabinet must never hide what it cannot bring back.
+    // [sign-in-without-authenticator] The code is optional, and showing the money again takes the password, which
+    // every administrator has — so hiding is never refused for want of a code.
     [Fact]
-    public async Task An_Admin_Without_An_Authenticator_Cannot_Hide()
+    public async Task An_Admin_Without_An_Authenticator_Can_Hide()
     {
         var clinic = SignedIn(Local("admin", withAuthenticator: false));
 
         var result = await Hide().Handle(new HideMoneyCommand(), CancellationToken.None);
 
-        Assert.True(result.IsFailure);
-        Assert.Equal(ClinicAuthRefusals.TotpNotEnrolled, result.Code);
-        Assert.False(clinic.IsMoneyHidden);
-        _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.True(clinic.IsMoneyHidden);
     }
 
     // [AC-6] Behind the AdminOnly policy, the handler refuses too.
@@ -176,18 +175,20 @@ public class ClinicMoneyMaskTests
             Confirmations.Object, Replay.Object);
     }
 
-    // [AC-5] A correct password does not confirm « Afficher l'argent ».
-    [Fact]
-    public async Task A_Password_Does_Not_Confirm_Show_Money()
+    // [sign-in-without-authenticator] The password confirms « Afficher l'argent », with or without a code.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_Password_Confirms_Show_Money(bool withAuthenticator)
     {
-        var harness = new StepUpHarness(Local("admin", withAuthenticator: true));
+        var harness = new StepUpHarness(Local("admin", withAuthenticator));
 
         var result = await harness.Handler().Handle(
             new StepUpCommand { Action = ClinicMoneyMask.ShowStepUpAction, Password = "right-password" },
             CancellationToken.None);
 
-        Assert.True(result.IsFailure);
-        harness.Confirmations.Verify(c => c.Issue(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        Assert.True(result.IsSuccess, result.Error);
+        harness.Confirmations.Verify(c => c.Issue(It.IsAny<string>(), ClinicMoneyMask.ShowStepUpAction), Times.Once);
     }
 
     [Fact]
@@ -203,19 +204,38 @@ public class ClinicMoneyMaskTests
         harness.Confirmations.Verify(c => c.Issue(It.IsAny<string>(), ClinicMoneyMask.ShowStepUpAction), Times.Once);
     }
 
-    // Edge case: the authenticator was removed while hidden — the refusal names it rather than « mauvais code ».
+    // A wrong password still refuses, and spends the step-up's own counter — never the login lockout.
     [Fact]
-    public async Task Show_Money_Without_An_Authenticator_Says_So()
+    public async Task A_Wrong_Password_Does_Not_Show_Money()
     {
         var harness = new StepUpHarness(Local("admin", withAuthenticator: false));
 
         var result = await harness.Handler().Handle(
-            new StepUpCommand { Action = ClinicMoneyMask.ShowStepUpAction, Password = "right-password" },
+            new StepUpCommand { Action = ClinicMoneyMask.ShowStepUpAction, Password = "wrong-password" },
             CancellationToken.None);
 
         Assert.True(result.IsFailure);
-        Assert.Equal(ClinicAuthRefusals.TotpNotEnrolled, result.Code);
-        harness.Confirmations.Verify(c => c.RecordFailureAndCheckExhausted(It.IsAny<string>()), Times.Never);
+        harness.Confirmations.Verify(c => c.Issue(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        harness.Confirmations.Verify(c => c.RecordFailureAndCheckExhausted(It.IsAny<string>()), Times.Once);
+    }
+
+    // [sign-in-without-authenticator] The PC de secours actions used to demand the code alone, which made them
+    // unreachable for an administrator without one; the password confirms each of them now.
+    [Theory]
+    [InlineData(ClinicManagement.Application.Features.Relay.RelayStepUpActions.Pairing)]
+    [InlineData(ClinicManagement.Application.Features.Relay.RelayStepUpActions.Lost)]
+    [InlineData(ClinicManagement.Application.Features.Relay.RelayStepUpActions.Reclaim)]
+    [InlineData(ClinicManagement.Application.Features.Relay.RelayStepUpActions.Retire)]
+    [InlineData(ClinicManagement.Application.Features.Relay.RelayStepUpActions.Erase)]
+    public async Task A_Password_Confirms_Every_Relay_Action(string action)
+    {
+        var harness = new StepUpHarness(Local("admin", withAuthenticator: false));
+
+        var result = await harness.Handler().Handle(
+            new StepUpCommand { Action = action, Password = "right-password" }, CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        harness.Confirmations.Verify(c => c.Issue(It.IsAny<string>(), action), Times.Once);
     }
 
     // Every other action is unchanged: a password still confirms an archive download.

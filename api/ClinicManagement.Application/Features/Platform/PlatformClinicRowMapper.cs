@@ -97,6 +97,7 @@ public static class PlatformClinicRowMapper
             // False where nothing was measured: an unknown is not an exhaustion, and the console's own « épuisé » chip
             // must not light up for a cabinet whose real problem is that nothing is counting.
             MessagingExhausted: row.HasMessagingMonth && row.MessagingConsumed >= row.MessagingAllowance,
+            RemindersIncluded: row.RemindersIncluded,
             RelayState: RelayLabels.Key(relayReading.State),
             RelayLabel: RelayLabels.Short(relayReading, nowUtc),
             StorageUsedBytes: row.HostedBytes,

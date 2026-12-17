@@ -45,8 +45,6 @@ import {
 } from "@/components/ui/alert-dialog"
 import {
   AlertTriangle,
-  Check,
-  ChevronsUpDown,
   ClipboardList,
   Loader2,
   MoreHorizontal,
@@ -59,15 +57,7 @@ import {
 import { CardList, CARDS_ONLY_LG, TABLE_ONLY_LG } from "@/components/ui/card-list"
 import { EmptyState } from "@/components/ui/empty-state"
 import { EmptyJoke } from "@/components/ui/empty-joke"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command"
+import { PatientPicker } from "@/components/patients/patient-picker"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -75,7 +65,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { CreateAppointmentDialog } from "@/components/create-appointment-dialog"
-import { cn } from "@/lib/utils"
 import { FormErrorBanner } from "@/components/ui/form-error-banner"
 import { useFreshVersion } from "@/lib/hooks/use-fresh-version"
 import { waitingListApi, type WaitingListPayload } from "@/lib/api/waiting-list"
@@ -83,11 +72,11 @@ import { waitingListApi, type WaitingListPayload } from "@/lib/api/waiting-list"
 // Mirrors `WaitingListLimits` on the server, which mirrors the columns. Three places, one pair of numbers.
 const DESIRED_TIMEFRAME_MAX = 200
 const NOTE_MAX = 1000
-import { patientsApi } from "@/lib/api/patients"
 import { ApiError } from "@/lib/api/client"
 import { showErrorToast } from "@/lib/errors"
-import type { WaitingListEntryDto, PatientDto } from "@/lib/api/types"
+import type { WaitingListEntryDto } from "@/lib/api/types"
 import { PatientNameLink } from "@/components/patient-name-link"
+import { listSearchPlaceholder } from "@/lib/patient-search"
 
 // ── Priority helpers (backend values Low|Normal|High ↔ French labels + Badge styling) ──────────────
 type Priority = "Low" | "Normal" | "High"
@@ -146,7 +135,6 @@ export default function WaitingListPage() {
   const [error, setError] = useState<string | null>(null)
 
   // Patients for the picker (loaded once on mount).
-  const [patients, setPatients] = useState<PatientDto[]>([])
 
   // Add/edit dialog state.
   const [modalOpen, setModalOpen] = useState(false)
@@ -170,19 +158,9 @@ export default function WaitingListPage() {
         .items.find((e) => e.id === editingEntry!.id) ?? null,
   )
   const [saving, setSaving] = useState(false)
-  // The patient picker is a searchable Popover+Command, not a `<select>` — see the note at its call site.
-  const [patientPickerOpen, setPatientPickerOpen] = useState(false)
-  /**
-   * The picked patient's name for the trigger. Falls back to the entry's own snapshot: on edit the picker is
-   * disabled and the patient list may not contain that patient (it is a `list()` of the clinic, and an archived
-   * patient is excluded), so resolving from `patients` alone would show « Sélectionner un patient » over a row
-   * that plainly has one.
-   */
-  const selectedPatientName = (() => {
-    const match = patients.find((p) => p.id === patientId)
-    if (match) return `${match.firstName} ${match.lastName}`.trim()
-    return editingEntry?.patientId === patientId ? (editingEntry?.patientName ?? "") : ""
-  })()
+  // On edit the picker is locked, and the entry names its own patient.
+  const editingPatientName =
+    editingEntry?.patientId === patientId ? editingEntry?.patientName ?? undefined : undefined
 
   /*
    * The free stretch the dashboard's day ribbon sent us here to fill, or null when somebody simply opened the
@@ -198,14 +176,16 @@ export default function WaitingListPage() {
    * unchecked `slotTime` would travel straight into the booking form's time field.
    */
   const seed = useUrlFilterSeed()
-  const [slot, setSlot] = useState<{ date: string; time: string; minutes: number } | null>(() => {
+  const [slot, setSlot] = useState<{ date: string; time: string; minutes: number; doctorId?: string } | null>(() => {
     const date = seed.get("slotDate")
     const time = seed.get("slotTime")
     const minutes = Number(seed.get("slotMinutes"))
     if (!date || !time) return null
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return null
     if (!Number.isFinite(minutes) || minutes <= 0) return null
-    return { date, time, minutes }
+    // A cabinet de groupe's gap is one dentist's free time (the dashboard's « Plages libres »).
+    const doctorId = seed.get("slotDoctorId") ?? undefined
+    return { date, time, minutes, doctorId: doctorId && /^[0-9a-fA-F-]{36}$/.test(doctorId) ? doctorId : undefined }
   })
 
   /*
@@ -270,21 +250,11 @@ export default function WaitingListPage() {
     setPage(1)
   }, [debouncedSearch])
 
-  const loadPatients = useCallback(async () => {
-    try {
-      const data = await patientsApi.list()
-      setPatients(data)
-    } catch (err) {
-      showErrorToast(err, "Échec du chargement des patients")
-    }
-  }, [])
-
   useEffect(() => {
     loadEntries()
-    loadPatients()
-  }, [loadEntries, loadPatients])
+  }, [loadEntries])
 
-  // AC-P4.21/4.26 — the salle d'attente is the canonical two-user screen: one person adds a walk-in at the
+  // AC-P4.21/4.26 — the liste d'attente is the canonical two-user screen: one person adds a walk-in at the
   // desk while another works from the same queue. It had no subscription, so both saw a stale list until
   // somebody reloaded. `waitinglist` covers the queue itself; `appointments` because promoting an entry
   // creates a rendez-vous and removes the row, which the other viewer must see too.
@@ -555,11 +525,11 @@ export default function WaitingListPage() {
                     id="waiting-list-search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Rechercher un patient, une note, un créneau…"
+                    placeholder={listSearchPlaceholder("Note", "créneau")}
                   />
                 </div>
                 {/* « Promouvoir » stays a visible button rather than sinking into the menu: it is the whole
-                    point of the salle d'attente and the one action taken dozens of times a day. */}
+                    point of the liste d'attente and the one action taken dozens of times a day. */}
                 <CardList
                   className={CARDS_ONLY_LG}
                   ariaLabel="Liste d'attente"
@@ -758,63 +728,14 @@ export default function WaitingListPage() {
               <Label htmlFor="patient">
                 Patient <span className="text-destructive">*</span>
               </Label>
-              {/*
-                A searchable Popover+Command, not a native `<select>` (the pattern
-                `create-appointment-dialog.tsx` already established). Two defects it closes: a clinic's whole
-                patient list in an unfilterable dropdown is unusable past a few dozen names, and the native
-                control rendered at `h-9` — 36px — which is under the 44px touch floor, because `globals.css`
-                only raises `input`, `textarea` and `[data-slot="select-trigger"]`, never a bare `<select>`.
-
-                `modal` is required: the parent Dialog disables pointer events outside its content, so a
-                non-modal Popover portalled to <body> inherits `pointer-events: none` and its options can only
-                be reached by keyboard.
-              */}
-              <Popover open={patientPickerOpen} onOpenChange={setPatientPickerOpen} modal>
-                <PopoverTrigger asChild>
-                  <Button
-                    id="patient"
-                    type="button"
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={patientPickerOpen}
-                    disabled={!!editingEntry}
-                    className="h-10 w-full justify-between font-normal"
-                  >
-                    <span className={cn("truncate", !patientId && "text-muted-foreground")}>
-                      {selectedPatientName || "Sélectionner un patient"}
-                    </span>
-                    <ChevronsUpDown className="ms-2 h-4 w-4 shrink-0 opacity-50" aria-hidden="true" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="p-0" align="start" style={{ width: "var(--radix-popover-trigger-width)" }}>
-                  <Command>
-                    <CommandInput placeholder="Rechercher un patient…" />
-                    <CommandList>
-                      <CommandEmpty>Aucun patient ne correspond.</CommandEmpty>
-                      <CommandGroup>
-                        {patients.map((p) => {
-                          const fullName = `${p.firstName} ${p.lastName}`.trim()
-                          return (
-                            <CommandItem
-                              key={p.id}
-                              value={fullName}
-                              onSelect={() => {
-                                setPatientId(p.id)
-                                setPatientPickerOpen(false)
-                              }}
-                            >
-                              <Check
-                                className={cn("me-2 h-4 w-4", patientId === p.id ? "opacity-100" : "opacity-0")}
-                              />
-                              {fullName}
-                            </CommandItem>
-                          )
-                        })}
-                      </CommandGroup>
-                    </CommandList>
-                  </Command>
-                </PopoverContent>
-              </Popover>
+              <PatientPicker
+                id="patient"
+                value={patientId}
+                valueLabel={editingPatientName}
+                onChange={(patient) => setPatientId(patient.id)}
+                disabled={!!editingEntry}
+                emptyLabel="Sélectionner un patient"
+              />
               <FormErrorBanner
                 message={formError}
                 action={isConflict ? { label: "Recharger", onClick: () => loadEntries(), disabled: saving } : undefined}
@@ -892,6 +813,8 @@ export default function WaitingListPage() {
           if (!open) setPromoteBookEntry(null)
         }}
         defaultPatientId={promoteBookEntry?.patientId}
+        /* The slot's dentist first: the free time being filled is theirs, whoever the entry would have preferred. */
+        defaultDoctorId={slot?.doctorId ?? promoteBookEntry?.preferredDoctorId ?? undefined}
         /* The slot, when we were sent here to fill one — one instant, see `slotDefaultDate`; passing
            `defaultTime` beside it would be ignored. Deliberately NOT `defaultDurationMinutes`: a 2 h hole is
            room, not an appointment length, and defaulting it would make every use start by shortening the

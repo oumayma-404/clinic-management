@@ -45,6 +45,13 @@ public interface IMessagingAllowanceRepository
         Guid clinicId, string fromMonthKey, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The cabinet's latest counting row strictly before <paramref name="monthKey"/>, or null — the row a month's
+    /// carried-in balance is computed from (<c>MessagingCarryOver</c>).
+    /// </summary>
+    Task<ClinicMessagingMonth?> GetMonthBeforeAsync(
+        Guid clinicId, string monthKey, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Every cabinet of the deployment beside its row for <paramref name="monthKey"/>, or beside <c>null</c> where it
     /// has none — the <c>messaging-report</c> verb's one read (AC-8.6, AC-9.4).
     ///

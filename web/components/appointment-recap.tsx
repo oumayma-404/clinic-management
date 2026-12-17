@@ -6,6 +6,7 @@ import { fr } from "date-fns/locale"
 import { cn } from "@/lib/utils"
 import { formatDT } from "@/lib/format"
 import { Consequences } from "@/components/treatment-plans/plan-consequences"
+import { safeHex, useAppointmentHue } from "@/lib/agenda/appointment-hue"
 
 /**
  * The advisory clash the booking dialogs compute, in the one shape this panel renders it.
@@ -39,8 +40,10 @@ export interface AppointmentRecapModel {
   kind: "patient" | "busy"
   /** Who the visit is for; `null` while nobody has been chosen, and always `null` for a « créneau occupé ». */
   patientName: string | null
-  /** The lead act's colour — the same hue the agenda will paint the block with. */
+  /** The lead act's colour — the hue the agenda paints the block with at one dentist. */
   colorHex?: string | null
+  /** The dentist the save will name — at 2+ dentists their colour is the block's (`appointment-hue.ts`). */
+  doctorId?: string | null
   date?: Date
   startHour: string
   startMinute: string
@@ -167,17 +170,25 @@ function RecapWarning({ warning }: { warning: AppointmentRecapWarning }) {
   )
 }
 
-/** The agenda block as it will be painted — the panel's anchor, and the only place the act colour appears. */
+/** The block's colour as the agenda will paint it: the dentist's at 2+ dentists, the lead act's otherwise. */
+function useRecapHue(model: AppointmentRecapModel): string {
+  const hue = useAppointmentHue()
+  if (!hue.byDentist) return safeHex(model.colorHex) ?? NEUTRAL_HEX
+  return (model.kind === "patient" && hue.dentistHex(model.doctorId)) || NEUTRAL_HEX
+}
+
+/** The agenda block as it will be painted — the panel's anchor, and the only place the block's colour appears. */
 function RecapBlock({ model, dayLabel, span, who }: {
   model: AppointmentRecapModel
   dayLabel: string | null
   span: string
   who: string | null
 }) {
+  const paint = useRecapHue(model)
   return (
     <div
       className="rounded-md border border-l-4 bg-background p-3"
-      style={{ borderLeftColor: model.colorHex || NEUTRAL_HEX }}
+      style={{ borderLeftColor: paint }}
     >
       <p className="text-sm font-semibold leading-tight">
         {who ?? <span className="font-normal text-muted-foreground">Patient à choisir</span>}
@@ -236,6 +247,7 @@ interface AppointmentRecapProps {
  */
 export function AppointmentRecap({ model, variant, className, children }: AppointmentRecapProps) {
   const { who, dayLabel, shortDayLabel, span } = useRecapText(model)
+  const paint = useRecapHue(model)
 
   if (variant === "bar") {
     return (
@@ -248,7 +260,7 @@ export function AppointmentRecap({ model, variant, className, children }: Appoin
         <div className="flex items-center gap-2.5">
           <span
             className="h-8 w-1 shrink-0 rounded-full"
-            style={{ backgroundColor: model.colorHex || NEUTRAL_HEX }}
+            style={{ backgroundColor: paint }}
             aria-hidden="true"
           />
           <div className="min-w-0 flex-1">

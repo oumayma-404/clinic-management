@@ -74,7 +74,7 @@ type Load =
 export function RelayCard() {
   const [load, setLoad] = useState<Load>({ kind: "loading" })
   const [confirmOpen, setConfirmOpen] = useState(false)
-  // « Retirer ce PC »: the named confirm first, then an authenticator code (review finding 10).
+  // « Retirer ce PC »: the named confirm first, then the password or a code (review finding 10).
   const [retireStepUpOpen, setRetireStepUpOpen] = useState(false)
   const [retiring, setRetiring] = useState(false)
 
@@ -135,7 +135,7 @@ export function RelayCard() {
     document.getElementById(RELAY_CARD_ID)?.scrollIntoView({ block: "start" })
   }, [load.kind])
 
-  // « Déclarer perdu ou volé » (AC-8.4): explained first, then confirmed with an authenticator code.
+  // « Déclarer perdu ou volé » (AC-8.4): explained first, then confirmed with the password or a code.
   const { logout } = useSession()
   const [lostConfirmOpen, setLostConfirmOpen] = useState(false)
   const [lostStepUpOpen, setLostStepUpOpen] = useState(false)
@@ -154,7 +154,7 @@ export function RelayCard() {
     }
   }
 
-  // « Reprendre la main » (US-7): AC-7.1's warning first, then an authenticator code.
+  // « Reprendre la main » (US-7): AC-7.1's warning first, then the password or a code.
   const [reclaimConfirmOpen, setReclaimConfirmOpen] = useState(false)
   const [reclaimStepUpOpen, setReclaimStepUpOpen] = useState(false)
   const [reclaiming, setReclaiming] = useState(false)
@@ -172,7 +172,7 @@ export function RelayCard() {
     }
   }
 
-  // « Effacer la copie » on a retired PC (AC-8.2): explained first, then confirmed with an authenticator code.
+  // « Effacer la copie » on a retired PC (AC-8.2): explained first, then confirmed with the password or a code.
   const [eraseConfirmOpen, setEraseConfirmOpen] = useState(false)
   const [eraseStepUpOpen, setEraseStepUpOpen] = useState(false)
   const [erasing, setErasing] = useState(false)
@@ -405,7 +405,6 @@ export function RelayCard() {
         onOpenChange={setReclaimStepUpOpen}
         action={RELAY_RECLAIM_STEP_UP}
         purpose="Vous allez reprendre la main sur le cloud : ce que le cabinet a enregistré sur le PC de secours n'y partira pas."
-        hasTotp
         onConfirmed={(token) => void reclaim(token)}
       />
 
@@ -414,7 +413,6 @@ export function RelayCard() {
         onOpenChange={setRetireStepUpOpen}
         action={RELAY_RETIRE_STEP_UP}
         purpose="Vous allez retirer le PC de secours : sa copie s'arrête."
-        hasTotp
         onConfirmed={(token) => void retire(token)}
       />
 
@@ -423,7 +421,6 @@ export function RelayCard() {
         onOpenChange={setEraseStepUpOpen}
         action={RELAY_ERASE_STEP_UP}
         purpose="Vous allez effacer de ce PC toute la copie du cabinet."
-        hasTotp
         onConfirmed={(token) => void eraseLocal(token)}
       />
 
@@ -432,7 +429,6 @@ export function RelayCard() {
         onOpenChange={setLostStepUpOpen}
         action={RELAY_LOST_STEP_UP}
         purpose="Vous allez déclarer ce PC perdu ou volé : chaque compte du cabinet devra choisir un nouveau mot de passe."
-        hasTotp
         onConfirmed={(token) => void declareLost(token)}
       />
     </Card>

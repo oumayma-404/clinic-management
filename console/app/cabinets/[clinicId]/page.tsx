@@ -19,6 +19,7 @@ import {
   type PlatformClinicReferral,
 } from "@/lib/api/platform";
 import { EM_DASH, formatBytes, formatCount, formatDate, formatDateTime, formatFreshness, formatMoney } from "@/lib/format";
+import { remindersLine } from "@/lib/reminders-line";
 import { readSessionToken } from "@/lib/session";
 
 /**
@@ -240,6 +241,7 @@ function Subscription({ detail }: { detail: PlatformClinicDetail }) {
           clinicName={clinic.name}
           endsOn={clinic.endsOn}
           referral={detail.referral ?? null}
+          remindersOffered={detail.messaging !== null && !detail.messaging.remindersIncluded}
         />
       </div>
 
@@ -288,6 +290,10 @@ function Subscription({ detail }: { detail: PlatformClinicDetail }) {
                   : "Ne couvre aucune période"}
                 {entry.reference ? ` · réf. ${entry.reference}` : ""}
               </p>
+
+              {entry.includesReminders && !entry.isCancelled ? (
+                <p className="mt-1 text-xs text-muted-foreground">{remindersLine(entry)}</p>
+              ) : null}
 
               {entry.isCancelled ? (
                 // In words, not only struck through: a strike-through is invisible to a screen reader and to a

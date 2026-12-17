@@ -232,6 +232,22 @@ public static class PlatformReadShape
         "MessagingMonth",
         "MessagingMonthLabel",
         "MessagingNearThresholdPercent",
+        // Owner, 2026-11-30: unused messages roll over (a count carried into the month) and reminders are an option the
+        // vendor switches on per cabinet (a boolean). Neither can reach a patient.
+        "RemindersIncluded",
+        "CarriedIn",
+        // Owner, 2026-11-30: WhatsApp is not offered for now — a deployment-wide boolean, nothing about a patient.
+        "WhatsAppOffered",
+        // Owner, 2026-12-02: the « rappels activés » announcement — the vendor's own message (when, how many addresses
+        // reached), never a patient. Its leaf names (SentAt, Recipients, Sent, Failed…) are the news history's.
+        "Announcement",
+        "AnnouncementId",
+        "AlreadySent",
+        // Owner, 2026-12-15: a paid period may include the reminders, which start on the day its cover begins — a
+        // boolean and two dates about the vendor's own period, nothing about a patient.
+        "IncludesReminders",
+        "RemindersStartOn",
+        "RemindersStartedAt",
         "Allowance",
         "Consumed",
         "Remaining",

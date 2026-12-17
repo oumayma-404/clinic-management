@@ -16,9 +16,9 @@ import { totp } from "./totp"
  * browser is holding, so the very next navigation lands on `/login`. The API token is obtained from
  * `POST /api/auth/login`, which mints an independent one.
  *
- * ⚠️ **A TOTP code is single-use**, so the sign-in retries in the *next* 30-second window rather than
- * immediately — an arithmetically correct code submitted twice in one window is refused, which reads as a bad
- * password.
+ * The second factor is optional (`sign-in-without-authenticator`): with no `CLINIC_TOTP_SECRET` both sign-ins are
+ * e-mail + password, back to back. ⚠️ With one, a code is single-use, so the second sign-in waits for the next
+ * 30-second window — a correct code submitted twice in one window is refused and reads as a bad password.
  *
  * ⚠️ **A 500 from the BFF is not a credential problem.** Next dev serves `/_error` HTML for every route while
  * any file has a build error, `/bff/auth/*` included, and the login page renders that as « Identifiants
@@ -31,23 +31,26 @@ export default async function globalSetup() {
   console.log(`\n  e2e → web ${ORIGIN} · api ${API} · clinic ${CLINIC_ID}`)
   console.log(`  account ${ACCOUNT.email}\n`)
 
+  // ── The browser's cookie, via the BFF ──────────────────────────────────────────────────────────────────
+  const secret = ACCOUNT.totpSecret
+  const credentials = () => ({
+    email: ACCOUNT.email,
+    password: ACCOUNT.password,
+    ...(secret ? { totpCode: totp(secret) } : {}),
+  })
   const nextWindow = () =>
     new Promise((r) => setTimeout(r, (30 - (Math.floor(Date.now() / 1000) % 30) + 2) * 1000))
 
-  // ── The browser's cookie, via the BFF ──────────────────────────────────────────────────────────────────
-  const bffLogin = async (code: string) => {
-    const res = await fetch(`${ORIGIN}/bff/auth/local-login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: ACCOUNT.email, password: ACCOUNT.password, totpCode: code }),
-    })
-    return { ok: res.ok, status: res.status, cookies: res.headers.getSetCookie?.() ?? [], body: await res.text() }
-  }
-
-  let bff = await bffLogin(totp(ACCOUNT.totpSecret))
-  if (!bff.ok) {
-    await nextWindow()
-    bff = await bffLogin(totp(ACCOUNT.totpSecret))
+  const bffRes = await fetch(`${ORIGIN}/bff/auth/local-login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(credentials()),
+  })
+  const bff = {
+    ok: bffRes.ok,
+    status: bffRes.status,
+    cookies: bffRes.headers.getSetCookie?.() ?? [],
+    body: await bffRes.text(),
   }
   if (!bff.ok) {
     throw new Error(
@@ -95,21 +98,13 @@ export default async function globalSetup() {
   writeFileSync(join(artifacts, "session.json"), JSON.stringify({ cookies, origins: [] }, null, 2))
 
   // ── The wire's bearer token, via the API ───────────────────────────────────────────────────────────────
-  const apiLogin = async (code: string) => {
-    const res = await fetch(`${API}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: ACCOUNT.email, password: ACCOUNT.password, totpCode: code }),
-    })
-    return { ok: res.ok, status: res.status, body: await res.text() }
-  }
-
-  await nextWindow() // the code above is spent
-  let api = await apiLogin(totp(ACCOUNT.totpSecret))
-  if (!api.ok) {
-    await nextWindow()
-    api = await apiLogin(totp(ACCOUNT.totpSecret))
-  }
+  if (secret) await nextWindow() // the code above is spent
+  const apiRes = await fetch(`${API}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(credentials()),
+  })
+  const api = { ok: apiRes.ok, status: apiRes.status, body: await apiRes.text() }
   if (!api.ok) throw new Error(`API sign-in failed: HTTP ${api.status} ${api.body}`)
 
   const token = JSON.parse(api.body)?.value?.accessToken

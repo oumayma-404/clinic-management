@@ -136,13 +136,13 @@ export function ClinicPortfolio({ page }: { page: PlatformClinicPage }) {
                   <TableCell className="whitespace-nowrap">{formatDateTime(clinic.lastWriteAt)}</TableCell>
                   <TableCell className="whitespace-nowrap">{formatDateTime(clinic.lastLoginAt)}</TableCell>
                   <TableCell className="whitespace-nowrap text-right tabular-nums">
-                    {messagingConsumption(clinic)}
+                    {clinic.remindersIncluded ? messagingConsumption(clinic) : "Non inclus"}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-right tabular-nums">
                     {/* « épuisé » in a WORD beside the zero, not a colour and not a bare 0: the practice's reminders
                         are being held right now, which is the one figure in this table that means something is
                         happening rather than something was measured. */}
-                    {!clinic.messagingMeasured
+                    {!clinic.messagingMeasured || !clinic.remindersIncluded
                       ? EM_DASH
                       : clinic.messagingExhausted
                         ? "épuisé"
@@ -206,7 +206,9 @@ export function ClinicPortfolio({ page }: { page: PlatformClinicPage }) {
             // AC-8.2's figures join the card rather than becoming table columns at phone width, per the feature's own
             // device table. « Non mesuré » is a field of its own here — `CardList` drops an empty value, so a cabinet
             // nothing is counting for would otherwise silently have no reminder line at all, which reads as « fine ».
-            clinic.messagingMeasured
+            !clinic.remindersIncluded
+              ? { label: "Rappels (mois)", value: "Non inclus" }
+              : clinic.messagingMeasured
               ? {
                   label: "Rappels (mois)",
                   value: clinic.messagingExhausted

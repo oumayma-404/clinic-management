@@ -44,10 +44,14 @@ public class CreditNoteRepository : ICreditNoteRepository
             .SumAsync(c => (decimal?)c.Amount, cancellationToken) ?? 0m;
     }
 
-    public async Task<decimal> GetRefundedBetweenAsync(Guid clinicId, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+    public async Task<decimal> GetRefundedBetweenAsync(
+        Guid clinicId, DateTime from, DateTime to, Guid? doctorId = null, CancellationToken cancellationToken = default)
     {
+        // The practitioner of an avoir is the one of the note it credits (cabinet-de-groupe C6) — an avoir has none of
+        // its own, exactly as a payment has none (`InvoiceRepository.GetCollectedBetweenAsync`).
         return await _context.CreditNotes
-            .Where(c => c.ClinicId == clinicId && c.RefundedOn >= from && c.RefundedOn <= to)
+            .Where(c => c.ClinicId == clinicId && c.RefundedOn >= from && c.RefundedOn <= to
+                        && (doctorId == null || _context.Invoices.Any(i => i.Id == c.InvoiceId && i.DoctorId == doctorId)))
             .SumAsync(c => (decimal?)c.Amount, cancellationToken) ?? 0m;
     }
 

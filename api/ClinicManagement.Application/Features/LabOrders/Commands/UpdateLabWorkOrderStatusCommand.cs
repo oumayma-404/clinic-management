@@ -20,6 +20,7 @@ public class UpdateLabWorkOrderStatusCommandHandler : IRequestHandler<UpdateLabW
     private readonly ILabWorkOrderRepository _labWorkOrderRepository;
     private readonly ISupplierRepository _supplierRepository;
     private readonly IExpenseRepository _expenseRepository;
+    private readonly IAppointmentRepository _appointmentRepository;
     private readonly ICurrentClinicResolver _clinicResolver;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<UpdateLabWorkOrderStatusCommandHandler> _logger;
@@ -28,6 +29,7 @@ public class UpdateLabWorkOrderStatusCommandHandler : IRequestHandler<UpdateLabW
         ILabWorkOrderRepository labWorkOrderRepository,
         ISupplierRepository supplierRepository,
         IExpenseRepository expenseRepository,
+        IAppointmentRepository appointmentRepository,
         ICurrentClinicResolver clinicResolver,
         IUnitOfWork unitOfWork,
         ILogger<UpdateLabWorkOrderStatusCommandHandler> logger)
@@ -35,6 +37,7 @@ public class UpdateLabWorkOrderStatusCommandHandler : IRequestHandler<UpdateLabW
         _labWorkOrderRepository = labWorkOrderRepository;
         _supplierRepository = supplierRepository;
         _expenseRepository = expenseRepository;
+        _appointmentRepository = appointmentRepository;
         _clinicResolver = clinicResolver;
         _unitOfWork = unitOfWork;
         _logger = logger;
@@ -71,7 +74,10 @@ public class UpdateLabWorkOrderStatusCommandHandler : IRequestHandler<UpdateLabW
                 ? await _supplierRepository.GetByIdAsync(supplierId, cancellationToken)
                 : null;
 
-            return Result<LabWorkOrderDto>.Success(order.ToDto(supplier: supplier, isOverdue: LabOrderOverdue.Evaluator(LabOrderOverdue.CutoffUtc())(order)));
+            return Result<LabWorkOrderDto>.Success(await LabOrderFittingProjection.ApplyAsync(
+                order,
+                order.ToDto(supplier: supplier, isOverdue: LabOrderOverdue.Evaluator(LabOrderOverdue.CutoffUtc())(order)),
+                clinic.Value, _appointmentRepository, DateTime.UtcNow, cancellationToken));
         }
         catch (ArgumentException ex)
         {

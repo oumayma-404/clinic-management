@@ -1,3 +1,5 @@
+using ClinicManagement.Application.Features.Messaging;
+
 namespace ClinicManagement.Application.DTOs;
 
 /// <summary>Per-channel effective-status values returned by the reminder-settings GET (reliability-and-polish
@@ -67,6 +69,53 @@ public sealed record ReminderSettingsDto
     public bool WhatsAppVendorManaged { get; init; }
 
     /// <summary>
+    /// The SMS twin of <see cref="WhatsAppVendorManaged"/>: the gateway is the vendor's own account here, so the
+    /// cabinet only switches SMS on and off — the gateway fields are absent from the screen and refused by the save.
+    /// </summary>
+    public bool SmsVendorManaged { get; init; }
+
+    /// <summary>
+    /// Whether WhatsApp is offered at all (<c>IVendorMessagingAvailability.OffersWhatsApp</c>; owner, 2026-11-30: not
+    /// for now). False, the screens show no WhatsApp — and still send the WhatsApp fields back as read, since the
+    /// save replaces every field.
+    /// </summary>
+    public bool WhatsAppOffered { get; init; }
+
+    /// <summary>
+    /// Where the vendor sends: whether it switched this cabinet's reminders option on (owner, 2026-11-30). Null where
+    /// the cabinet runs its own gateway and the question does not arise. When true, an unset <see cref="SmsEnabled"/>
+    /// means ON — the cabinet's switch is a pause.
+    /// </summary>
+    public bool? RemindersIncluded { get; init; }
+
+    /// <summary>One SMS — the limit the message editor counts against. Served so the screen restates no number.</summary>
+    public int SmsMaxLength { get; init; } = ReminderText.SmsMaxLength;
+
+    /// <summary>The send times a cabinet may pick between, in hours before the appointment.</summary>
+    public IReadOnlyList<int> AllowedLeadTimeHours { get; init; } = ReminderTemplateRules.AllowedLeadTimeHours;
+
+    /// <summary>How many of <see cref="AllowedLeadTimeHours"/> may be chosen at once.</summary>
+    public int MaxLeadTimes { get; init; } = ReminderTemplateRules.MaxLeadTimes;
+
+    /// <summary>The variables the message may use, in the order the editor offers them.</summary>
+    public IReadOnlyList<string> MessageVariables { get; init; } = ReminderText.Variables;
+
+    /// <summary>The wording sent when <see cref="MessageTemplateBody"/> is empty.</summary>
+    public string DefaultMessageTemplate { get; init; } = ReminderText.DefaultTemplate;
+
+    /// <summary>The cabinet's name as the reminder states it, or null when the cabinet's own name is used.</summary>
+    public string? SmsClinicName { get; init; }
+
+    /// <summary>
+    /// The cabinet's own name as the reminder states it when <see cref="SmsClinicName"/> is null — « votre cabinet »
+    /// for a cabinet with no name, so the editor shows exactly what is sent.
+    /// </summary>
+    public string? ClinicName { get; init; }
+
+    /// <summary>Longest <see cref="SmsClinicName"/> the save accepts.</summary>
+    public int SmsClinicNameMaxLength { get; init; } = Domain.Entities.ClinicReminderSettings.SmsClinicNameMaxLength;
+
+    /// <summary>
     /// Round-tripped by the settings sheet so two tabs cannot silently overwrite each other's channel configuration.
     /// <c>0</c> means « not supplied » and skips the check — which is what it was doing for every save.
     /// </summary>
@@ -96,6 +145,12 @@ public sealed record UpdateReminderSettingsRequest
     public IReadOnlyList<int>? LeadTimeHours { get; init; }
     public string? MessageTemplateBody { get; init; }
 
+    /// <summary>
+    /// The cabinet's name in the reminder. <b>Tri-state</b>, unlike the fields above: absent/null ⇒ unchanged (the
+    /// channels sheet never sends it), blank ⇒ cleared (the cabinet's own name is used), a value ⇒ set.
+    /// </summary>
+    public string? SmsClinicName { get; init; }
+
     // Outbound email (SMTP). Non-secret fields replace/clear as above; SmtpPassword is write-only like the two
     // other secrets — omitted/blank leaves the stored one untouched.
     public string? SmtpHost { get; init; }
@@ -123,4 +178,13 @@ public sealed record ConnectWhatsAppRequest
     public required string Code { get; init; }
     public required string WabaId { get; init; }
     public required string PhoneNumberId { get; init; }
+}
+
+/// <summary>A draft reminder wording sent by the editor for preview. Null or blank previews the default wording.</summary>
+public sealed record PreviewReminderTextRequest
+{
+    public string? Template { get; init; }
+
+    /// <summary>The cabinet's name as typed in the editor; null ⇒ what is saved, blank ⇒ the cabinet's own name.</summary>
+    public string? ClinicName { get; init; }
 }
