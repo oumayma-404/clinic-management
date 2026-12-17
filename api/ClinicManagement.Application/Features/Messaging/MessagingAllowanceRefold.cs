@@ -76,6 +76,7 @@ public static class MessagingAllowanceRefold
 
             var projected = ledger.Select(e => e.ToLedgerEntry()).ToList();
             var months = await allowances.GetMonthsAsync(clinicId, fromMonthKey, cancellationToken);
+            var previous = await allowances.GetMonthBeforeAsync(clinicId, fromMonthKey, cancellationToken);
             var now = DateTime.UtcNow;
 
             foreach (var month in months)
@@ -88,6 +89,13 @@ public static class MessagingAllowanceRefold
                     month.SetAllowance(allowance, now);
                     await allowances.UpdateMonthAsync(month, cancellationToken);
                 }
+            }
+
+            // Unused messages roll over, so a month whose forfait moved moves every later month's carried-in balance.
+            // After the allowances, because a month's leftover depends on its own forfait.
+            foreach (var month in MessagingCarryOver.Rechain(previous, months, projected, now))
+            {
+                await allowances.UpdateMonthAsync(month, cancellationToken);
             }
 
             try
@@ -115,6 +123,11 @@ public static class MessagingAllowanceRefold
                 foreach (var month in months)
                 {
                     unitOfWork.StopTracking(month);
+                }
+
+                if (previous is not null)
+                {
+                    unitOfWork.StopTracking(previous);
                 }
             }
             catch (ConflictException)

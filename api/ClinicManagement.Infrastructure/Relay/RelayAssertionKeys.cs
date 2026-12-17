@@ -76,7 +76,7 @@ public sealed class RelayAssertionKeyStore
 
         try
         {
-            return Convert.FromBase64String(_protector.Unprotect(File.ReadAllText(_path)));
+            return Convert.FromBase64String(_protector.Unprotect(AtomicFile.ReadAllText(_path)));
         }
         catch (Exception ex) when (ex is CryptographicException or FormatException)
         {

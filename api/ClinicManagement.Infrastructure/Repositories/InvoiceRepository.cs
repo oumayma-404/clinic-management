@@ -79,14 +79,11 @@ public class InvoiceRepository : IInvoiceRepository
         var pattern = SearchTerm.ToLikePattern(searchTerm);
         if (pattern is not null)
         {
+            // The patient half is the patients page's own rule (name either order, any phone, N°).
+            var patientIds = PatientRepository.MatchingIds(_context.Patients, searchTerm);
             query = query.Where(i =>
                 EF.Functions.ILike(SqlSearch.Unaccent(i.Number)!, pattern, SqlSearch.EscapeString)
-                // BOTH name orders: the app renders « Nom Prénom » — see `PatientRepository.ApplySearch`.
-                || _context.Patients.Any(p => p.Id == i.PatientId
-                    && (EF.Functions.ILike(
-                            SqlSearch.Unaccent(p.FirstName + " " + p.LastName)!, pattern, SqlSearch.EscapeString)
-                        || EF.Functions.ILike(
-                            SqlSearch.Unaccent(p.LastName + " " + p.FirstName)!, pattern, SqlSearch.EscapeString))));
+                || patientIds.Contains(i.PatientId));
         }
 
         return await query
@@ -311,7 +308,8 @@ public class InvoiceRepository : IInvoiceRepository
         InvoiceStatus Status,
         decimal TotalTtc,
         decimal AmountCollected,
-        decimal Outstanding)>>
+        decimal Outstanding,
+        int LineCount)>>
         GetMoneyByIdsAsync(
             Guid clinicId,
             IReadOnlyCollection<Guid> invoiceIds,
@@ -319,7 +317,7 @@ public class InvoiceRepository : IInvoiceRepository
     {
         if (invoiceIds.Count == 0)
         {
-            return Array.Empty<(Guid, string?, InvoiceStatus, decimal, decimal, decimal)>();
+            return Array.Empty<(Guid, string?, InvoiceStatus, decimal, decimal, decimal, int)>();
         }
 
         var ids = invoiceIds.Distinct().ToArray();
@@ -329,7 +327,7 @@ public class InvoiceRepository : IInvoiceRepository
         // already in the projected row.
         var rows = await _context.Invoices
             .Where(i => i.ClinicId == clinicId && ids.Contains(i.Id))
-            .Select(i => new { i.Id, i.Number, i.Status, i.TotalTtc, i.AmountCollected })
+            .Select(i => new { i.Id, i.Number, i.Status, i.TotalTtc, i.AmountCollected, LineCount = i.Lines.Count() })
             .ToListAsync(cancellationToken);
 
         return rows
@@ -339,7 +337,8 @@ public class InvoiceRepository : IInvoiceRepository
                 r.Status,
                 r.TotalTtc,
                 r.AmountCollected,
-                Math.Max(0m, r.TotalTtc - r.AmountCollected)))
+                Math.Max(0m, r.TotalTtc - r.AmountCollected),
+                r.LineCount))
             .ToList();
     }
 

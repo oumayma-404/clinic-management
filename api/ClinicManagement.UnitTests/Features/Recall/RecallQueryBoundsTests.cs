@@ -227,4 +227,31 @@ public class RecallQueryBoundsTests
         Assert.Equal("Jean TresEnRetard", rows[0].PatientName);
         Assert.Equal("Jean Recent", rows[1].PatientName);
     }
+
+    [Fact]
+    public async Task A_Patient_To_Recall_Is_Found_By_Their_Number_Through_The_Patients_Rule()
+    {
+        Authenticated(intervalMonths: 6);
+        var now = DateTime.UtcNow;
+        var found = Candidate(now.AddMonths(-8), last: "Trouve");
+        CandidatesAre(found, Candidate(now.AddMonths(-9), last: "Autre"));
+        _patients.Setup(r => r.GetIdsMatchingSearchAsync(ClinicId, "N° 247", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid> { found.PatientId });
+
+        var result = await Handler().Handle(new GetPatientsToRecallQuery { SearchTerm = "N° 247" }, CancellationToken.None);
+
+        Assert.Equal("Jean Trouve", Assert.Single(result.Value!.Items).PatientName);
+    }
+
+    [Fact]
+    public async Task Without_A_Term_The_Patients_Are_Not_Searched()
+    {
+        Authenticated(intervalMonths: 6);
+        CandidatesAre(Candidate(DateTime.UtcNow.AddMonths(-8)));
+
+        await Handler().Handle(new GetPatientsToRecallQuery(), CancellationToken.None);
+
+        _patients.Verify(r => r.GetIdsMatchingSearchAsync(
+            It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 }

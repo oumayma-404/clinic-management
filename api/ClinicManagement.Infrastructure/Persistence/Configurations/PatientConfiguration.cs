@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.ValueObjects;
@@ -10,12 +12,27 @@ public class PatientConfiguration : IEntityTypeConfiguration<Patient>
 {
     public void Configure(EntityTypeBuilder<Patient> builder)
     {
-        builder.ToTable("Patients");
+        builder.ToTable("Patients", t =>
+            t.HasCheckConstraint("CK_Patients_Number_Positive", "\"Number\" > 0"));
 
         builder.HasKey(p => p.Id);
 
         builder.Property(p => p.Id)
             .ValueGeneratedNever();
+
+        // Given by the trigger `trg_patients_assign_number` (migration AddPatientNumber): 0 is sent as « not set ».
+        // An explicit number (archive restore) is kept; an update never sends it.
+        var number = builder.Property(p => p.Number)
+            .IsRequired()
+            .ValueGeneratedOnAdd()
+            .Metadata;
+        // ⚠️ Not an identity column: that is one sequence for every cabinet, never 1, 2, 3 per cabinet.
+        number.SetValueGenerationStrategy(NpgsqlValueGenerationStrategy.None);
+        number.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
+
+        // ⚠️ In the database this is a DEFERRABLE unique constraint of the same name (the relay defers it) — never DropIndex it.
+        builder.HasIndex(p => new { p.ClinicId, p.Number })
+            .IsUnique();
 
         builder.Property(p => p.FirstName)
             .IsRequired()
@@ -186,6 +203,14 @@ public class PatientConfiguration : IEntityTypeConfiguration<Patient>
         // « Adressé par » — the referring practitioner, free text (usually outside this clinic).
         builder.Property(p => p.ReferredBy)
             .HasMaxLength(200);
+
+        // Profession, situation familiale, pays d'origine — free text, all optional.
+        builder.Property(p => p.Occupation)
+            .HasMaxLength(120);
+        builder.Property(p => p.MaritalStatus)
+            .HasMaxLength(40);
+        builder.Property(p => p.CountryOfOrigin)
+            .HasMaxLength(80);
 
         // Patient-level notes. `text`, not a bounded varchar, for the same reason as MedicalHistory/Allergies
         // above: these are paragraphs a dentist types over years, and a length cap here surfaces as a failed save

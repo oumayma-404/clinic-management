@@ -106,6 +106,10 @@ public class ClinicActivityRepository : IClinicActivityRepository
             PlatformPortfolioSort.EndsOn => query
                 .OrderBy(x => x.subscription != null ? x.subscription.EndsOn : null)
                 .ThenBy(x => x.clinic.Id),
+            PlatformPortfolioSort.Storage => query
+                .OrderByDescending(x => x.hostedBytes)
+                .ThenBy(x => x.clinic.Name)
+                .ThenBy(x => x.clinic.Id),
             _ => query
                 .OrderBy(x => x.clinic.Name)
                 .ThenBy(x => x.clinic.Id)
@@ -145,7 +149,12 @@ public class ClinicActivityRepository : IClinicActivityRepository
             clinic = clinic,
             snapshot = snapshot,
             subscription = subscription,
-            messagingMonth = messagingMonth
+            messagingMonth = messagingMonth,
+            // features/camera-photo-import phase 3: GetHostedBytesAsync's own predicate, as a correlated SUM so the
+            // list can show and sort « Stockage » before a page is cut. The console reads under UseSystemWide.
+            hostedBytes = _context.PatientFiles
+                .Where(f => f.ClinicId == clinic.Id && f.Residency == FileResidency.Hosted)
+                .Sum(f => (long?)f.FileSize) ?? 0L
         };
 
     /// <summary>
@@ -165,13 +174,17 @@ public class ClinicActivityRepository : IClinicActivityRepository
     private static Expression<Func<PortfolioJoin, bool>> MessagingPredicate(PlatformMessagingFilter messaging) =>
         messaging switch
         {
+            // Measured against what the cabinet can spend this month — its forfait plus what last month left over —
+            // which is `ClinicMessagingMonth.AvailableMessages` spelled in SQL (a computed property has no translation).
             PlatformMessagingFilter.Exhausted => x =>
                 x.messagingMonth != null
-                && x.messagingMonth.ConsumedMessages >= x.messagingMonth.AllowanceMessages,
+                && x.messagingMonth.ConsumedMessages
+                    >= x.messagingMonth.AllowanceMessages + (x.messagingMonth.CarriedInMessages ?? 0),
             _ => x =>
                 x.messagingMonth != null
                 && x.messagingMonth.ConsumedMessages * 100
-                    >= x.messagingMonth.AllowanceMessages * PlatformPortfolioFilter.MessagingNearExhaustedPercent
+                    >= (x.messagingMonth.AllowanceMessages + (x.messagingMonth.CarriedInMessages ?? 0))
+                        * PlatformPortfolioFilter.MessagingNearExhaustedPercent
         };
 
     /// <summary>
@@ -225,6 +238,60 @@ public class ClinicActivityRepository : IClinicActivityRepository
         return await query.Select(Projection).FirstOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<PlatformNewsAudienceClinic>> GetNewsAudienceAsync(
+        DateTime clinicToday, CancellationToken cancellationToken = default)
+    {
+        // The portfolio's own « Actif » predicate (trial included), so the console's filter and the audience agree.
+        var clinics = await PortfolioQuery(_context.Clinics.AsNoTracking(), messagingMonthKey: null)
+            .Where(SubscriptionPredicate(PlatformSubscriptionFilter.Active, clinicToday.Date, expiringWithinDays: 0))
+            .OrderBy(x => x.clinic.Name)
+            .ThenBy(x => x.clinic.Id)
+            .Select(x => new { x.clinic.Id, x.clinic.Name })
+            .ToListAsync(cancellationToken);
+
+        var byClinic = await NewsAdminsAsync(clinics.Select(c => c.Id).ToList(), cancellationToken);
+
+        return clinics
+            .Select(c => new PlatformNewsAudienceClinic(c.Id, c.Name, byClinic[c.Id].ToList()))
+            .ToList();
+    }
+
+    public async Task<PlatformNewsAudienceClinic?> GetNewsAudienceForClinicAsync(
+        Guid clinicId, CancellationToken cancellationToken = default)
+    {
+        var clinic = await _context.Clinics
+            .AsNoTracking()
+            .Where(c => c.Id == clinicId)
+            .Select(c => new { c.Id, c.Name })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (clinic is null)
+        {
+            return null;
+        }
+
+        var byClinic = await NewsAdminsAsync([clinic.Id], cancellationToken);
+        return new PlatformNewsAudienceClinic(clinic.Id, clinic.Name, byClinic[clinic.Id].ToList());
+    }
+
+    // Who a news reaches in a cabinet: its active admins with an address — one rule for both audiences.
+    private async Task<ILookup<Guid, PlatformNewsAudienceAdmin>> NewsAdminsAsync(
+        IReadOnlyCollection<Guid> clinicIds, CancellationToken cancellationToken)
+    {
+        var admins = await _context.Users
+            .AsNoTracking()
+            .Where(u => clinicIds.Contains(u.ClinicId)
+                && u.Role == User.RoleAdmin
+                && u.IsActive
+                && u.Email != null
+                && u.Email != "")
+            .OrderBy(u => u.Email)
+            .Select(u => new { u.ClinicId, Email = u.Email!, u.FullName })
+            .ToListAsync(cancellationToken);
+
+        return admins.ToLookup(a => a.ClinicId, a => new PlatformNewsAudienceAdmin(a.Email.Trim(), a.FullName));
+    }
+
     /// <summary>
     /// A cabinet beside its snapshot and its entitlement, or beside nothing. A named type rather than an anonymous
     /// one so the list and the detail can pass the <b>same</b> projection expression over it.
@@ -237,6 +304,9 @@ public class ClinicActivityRepository : IClinicActivityRepository
 
         /// <summary>The cabinet's WhatsApp-forfait counting row for the month asked about, or null for « non mesuré ».</summary>
         public ClinicMessagingMonth? messagingMonth { get; init; }
+
+        /// <summary>The hosted bytes the cabinet stores — what its ceiling is measured against.</summary>
+        public long hostedBytes { get; init; }
     }
 
     /// <summary>
@@ -270,8 +340,16 @@ public class ClinicActivityRepository : IClinicActivityRepository
             // for an absent row exactly as they would for a quiet month, which are opposite facts (AC-8.3). Nothing
             // downstream may look at them without looking at this first.
             x.messagingMonth != null,
-            x.messagingMonth != null ? x.messagingMonth.AllowanceMessages : 0,
-            x.messagingMonth != null ? x.messagingMonth.ConsumedMessages : 0);
+            // What can be spent this month — the forfait plus what last month left over (AvailableMessages, in SQL).
+            x.messagingMonth != null
+                ? x.messagingMonth.AllowanceMessages + (x.messagingMonth.CarriedInMessages ?? 0)
+                : 0,
+            x.messagingMonth != null ? x.messagingMonth.ConsumedMessages : 0,
+            x.clinic.Phone,
+            x.hostedBytes,
+            x.clinic.StorageQuotaBytes,
+            x.messagingMonth != null ? x.messagingMonth.CarriedInMessages ?? 0 : 0,
+            x.subscription != null && x.subscription.RemindersIncluded);
 
     public async Task<PlatformPortfolioTotals> GetPortfolioTotalsAsync(
         DateTime clinicToday, int expiringWithinDays, CancellationToken cancellationToken = default)
@@ -308,8 +386,14 @@ public class ClinicActivityRepository : IClinicActivityRepository
         // ⚠️ « En essai » is a subset of « Actif » in SQL — both branches require a covered, unsuspended cabinet —
         // so the strip subtracts it out here. Without that the five buckets would over-count every trialling cabinet
         // and stop summing to the portfolio, which is the one property that makes the strip readable.
+        // features/camera-photo-import phase 3: every hosted byte of the deployment, against the declared disk.
+        var hostedBytes = await _context.PatientFiles
+            .AsNoTracking()
+            .Where(f => f.Residency == FileResidency.Hosted)
+            .SumAsync(f => (long?)f.FileSize, cancellationToken) ?? 0L;
+
         return new PlatformPortfolioTotals(
             clinics, dormant, clinics - measured,
-            inTrial, active - inTrial, expiringSoon, expired, suspended, missing);
+            inTrial, active - inTrial, expiringSoon, expired, suspended, missing, hostedBytes);
     }
 }

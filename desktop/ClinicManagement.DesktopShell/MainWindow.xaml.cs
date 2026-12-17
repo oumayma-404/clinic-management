@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Input;
+using ClinicManagement.DesktopShell.Camera;
 using Microsoft.Web.WebView2.Core;
 
 namespace ClinicManagement.DesktopShell;
@@ -76,11 +77,17 @@ public partial class MainWindow : Window
     /// </summary>
     private string _noticeDismissedForVersion = string.Empty;
 
+    /// <summary>The camera import (camera-photo-import, since 1.8): its messages, its watcher, its notices.</summary>
+    private readonly CameraBridge _camera;
+
     public MainWindow()
     {
         InitializeComponent();
         FitToWorkArea();
-        ShellNotifications.Listen(OpenStaffChatFromNotification);
+        _camera = new CameraBridge(
+            this, () => _coreReady ? WebView.CoreWebView2 : null, IsClinicPage, DeliverRelayResultAsync);
+        Closed += (_, _) => _camera.Dispose();
+        ShellNotifications.Listen(OpenStaffChatFromNotification, _camera.OpenFromNotification);
     }
 
     /// <summary>
@@ -385,6 +392,12 @@ public partial class MainWindow : Window
             RunArchiveCopyIfDue();
             StartFileMirrorIfEnabled();
             StartUpdateChecks();
+
+            // Last, after the five above: the watcher, the originals the server has not written down, the copy.
+            if (IsClinicPage(WebView.CoreWebView2.Source))
+            {
+                _camera.OnClinicPageLoaded();
+            }
         }
         else if (IsClinicServerUnreachable(e))
         {
@@ -534,6 +547,11 @@ public partial class MainWindow : Window
                 else if (message.StartsWith(CarryTakePrefix, StringComparison.Ordinal))
                 {
                     AnswerCarryTakeAsync(e.Source, message[CarryTakePrefix.Length..]);
+                }
+                // `camera-*` — the camera import (camera-photo-import, since 1.8). CameraBridge checks the origin.
+                else if (message.StartsWith(CameraBridge.Prefix, StringComparison.Ordinal))
+                {
+                    _camera.TryHandle(message, e.Source);
                 }
                 // `notify:<json>` — staff-chat: a chat message while this window is not in front.
                 else if (message.StartsWith(NotifyPrefix, StringComparison.Ordinal))
@@ -1384,10 +1402,7 @@ public partial class MainWindow : Window
         ModeChoicePanel.Visibility = Visibility.Collapsed;
     }
 
-    /// <summary>
-    /// The first screen a new install shows, and where « Changer de serveur » returns to. It is a fork, not a
-    /// setting: nothing is written until one of the two branches completes.
-    /// </summary>
+    /// <summary>The first screen a new install shows: APEXA Cloud only. Nothing is written until it is pressed.</summary>
     private void ShowModeChoice()
     {
         ModeChoicePanel.Visibility = Visibility.Visible;
@@ -1456,9 +1471,6 @@ public partial class MainWindow : Window
 
     // ---- Event handlers -------------------------------------------------------------------------
 
-    // Back to the fork, not to the address box: a clinic that moves from its own PC to the hosted plan would
-    // otherwise have to be told a hostname to type -- the exact question the chooser exists to avoid.
-
     /// <summary>« APEXA Cloud » -- the address is ours to know, so it is not asked for.</summary>
     private void ChooseHosted_Click(object sender, RoutedEventArgs e)
     {
@@ -1466,9 +1478,6 @@ public partial class MainWindow : Window
         ServerConfigStore.Save(_config);
         NavigateToServer();
     }
-
-    /// <summary>« Serveur du cabinet » -- the clinic's own PC, whose address only the clinic knows.</summary>
-    private void ChooseLocal_Click(object sender, RoutedEventArgs e) => ShowServerConfig();
 
     /// <summary>« Travailler sur le PC de secours » (manual takeover): the PC takes over, then the window moves there.</summary>
     private async void TakeOver_Click(object sender, RoutedEventArgs e)

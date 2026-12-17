@@ -38,6 +38,17 @@ namespace ClinicManagement.Domain.Repositories;
 /// vendor fixing the connection; a practice told the first about the second waits for something that will never
 /// arrive.</para>
 /// </param>
+/// <summary>
+/// How many rows of the log fall in each status <b>for the period and channel on screen</b> — the status filter
+/// itself left out.
+///
+/// <para>The four chips on « Rappels » are the status filter, so each one states what tapping it will list: « 41
+/// envoyés » shows 41 rows. The clinic-wide counters in <see cref="ReminderLogCounts"/> answer a different question
+/// (« today », « of any age », « the last 7 days ») and putting them on the filter made a chip read 0 while the list
+/// it opened held 22 rows.</para>
+/// </summary>
+public record ReminderLogStatusCounts(int Sent, int Pending, int Blocked, int Failed);
+
 public record ReminderLogCounts(
     int SentToday,
     int Pending,
@@ -148,6 +159,17 @@ public interface INotificationRepository
         DateTime? fromUtc,
         DateTime? toUtcInclusive,
         PageRequest? paging,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The log's rows per status over the same period and channel as <see cref="GetClinicLogAsync"/> — every
+    /// filter but the status. One GROUP BY, so the four figures cannot drift apart from each other.
+    /// </summary>
+    Task<ReminderLogStatusCounts> GetClinicLogStatusCountsAsync(
+        Guid clinicId,
+        NotificationType? channel,
+        DateTime? fromUtc,
+        DateTime? toUtcInclusive,
         CancellationToken cancellationToken = default);
 
     /// <summary>

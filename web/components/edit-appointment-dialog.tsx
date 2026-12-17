@@ -40,6 +40,7 @@ import {
 } from "@/components/appointment-merge"
 import { InitialsAvatar } from "@/components/ui/initials-avatar"
 import { useDirtyGuard } from "@/lib/hooks/use-dirty-guard"
+import { canRecordFiche, ficheHref } from "@/lib/visits/fiche-door"
 import { DiscardChangesDialog } from "@/components/ui/discard-changes-dialog"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -71,9 +72,11 @@ import {
   type SelectedAct,
 } from "@/components/appointment-acts-picker"
 import { getErrorMessage, showErrorToast } from "@/lib/errors"
-import { formatAmount, quoteFr } from "@/lib/format"
+import { formatAmount, formatDT, localDayIso, quoteFr, todayLocalIso } from "@/lib/format"
 import { toast } from "sonner"
-import type { AppointmentDto, ContinuableActDto, ProcedureTypeDto, TreatmentPlanDto } from "@/lib/api/types"
+import type { AppointmentDto, ContinuableActDto, ProcedureTypeDto, SeanceToCollectDto, TreatmentPlanDto } from "@/lib/api/types"
+import { useMoneyVisibility } from "@/lib/money-visibility/money-visibility-context"
+import { useSeanceCollection } from "@/components/visits/use-seance-collection"
 import { ApiError } from "@/lib/api/client"
 import type { PlanStepSuggestion } from "@/components/treatment-plans/plan-next-action"
 import {
@@ -90,10 +93,12 @@ import { doctorsForPicker, useDoctors } from "@/lib/hooks/use-doctors"
 import { useAppointmentOverlap } from "@/lib/hooks/use-appointment-overlap"
 import { ApiErrorCode } from "@/lib/api/client"
 import { specialtyLabel } from "@/lib/specialties"
+import { PRACTITIONER_REQUIRED_MESSAGE, initialDoctorId, practitionerRequired } from "@/lib/appointments/practitioner"
 import Link from "next/link"
-import { InvoiceFormModal } from "@/components/factures/invoice-form-modal"
-import { MANUALLY_SETTABLE_STATUSES, appointmentStatusLabel } from "@/components/appointment-labels"
+import { MANUALLY_SETTABLE_STATUSES, admitsLateArrival, appointmentStatusLabel } from "@/components/appointment-labels"
+import { LateArrivalChips } from "@/components/appointment-late-arrival-chips"
 import { ArrivalButton, useArrivalAction } from "@/components/staff-chat/arrival-action"
+import { AppointmentLabOrders } from "@/components/lab-orders/appointment-lab-orders"
 
 /**
  * Sentinel for "no practitioner" in the Radix Select, which cannot hold an empty-string value. Mapped to `""`
@@ -162,6 +167,8 @@ interface CarriedAppointment {
   duration: string
   durationTouched: boolean
   status: string
+  /** Optional: a form carried by an older build has none. */
+  lateArrivalMinutes?: number | null
   doctorId: string
   acts: SelectedAct[]
   notes: string
@@ -172,8 +179,6 @@ interface CarriedAppointment {
 export function EditAppointmentDialog({ open, onOpenChange, appointment, onSuccess }: EditAppointmentDialogProps) {
   // State for all appointment fields
   const [patientName, setPatientName] = useState("")
-  // « Facturer cette consultation » — the draft note d'honoraires raised from this visit (AC-P6.12).
-  const [billingOpen, setBillingOpen] = useState(false)
   const [date, setDate] = useState<Date | undefined>(new Date())
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>("")
   // `appointmentType` removed with the `Type: ` prefix (AC-P1.51) — the act is `procedureTypeId` alone.
@@ -189,7 +194,10 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
    * given away twice). The statut is now sent **only when it actually changed**.
    */
   const [hydratedStatus, setHydratedStatus] = useState<string>("scheduled")
-  
+  /** « Retard », and the value the save compares it with — sent only when it changed, like the statut. */
+  const [lateArrival, setLateArrival] = useState<number | null>(null)
+  const [hydratedLateArrival, setHydratedLateArrival] = useState<number | null>(null)
+
   // Load doctors list
   const { allDoctors, currentUserDoctor, isLoading: loadingDoctors } = useDoctors()
 
@@ -254,7 +262,6 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
   const conflict = useConflict()
   const { error, setError, clearMessage: clearBanner, reset: resetConflict } = conflict
   const [showCancelDialog, setShowCancelDialog] = useState(false)
-  const arrival = useArrivalAction(appointment, open, () => {})
   /**
    * « Supprimer (créé par erreur) » — deliberately NOT a second door to « Annulé ». A séance nobody ever booked
    * on purpose is not an absence, and `Cancelled` counts in the « taux d'absence », so tidying the agenda that
@@ -290,6 +297,36 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
    */
   const [refreshed, setRefreshed] = useState<AppointmentDto | null>(null)
   const source = refreshed ?? appointment
+
+  /*
+   * « À encaisser » for THIS séance (`seance-au-fauteuil`): the dentist saved the fiche with « Payé » empty, so the
+   * desk takes the money here. The row is the server's (the fiche's total, or the note's balance) — the same read
+   * as « À clôturer »'s « À encaisser » tab, so the two cannot disagree. Hidden while « Mode discret » hides money.
+   */
+  const { moneyShown } = useMoneyVisibility()
+  const [collectRow, setCollectRow] = useState<SeanceToCollectDto | null>(null)
+  const collectDay = source?.appointmentDateTime ? localDayIso(source.appointmentDateTime) : ""
+  const collectVisitId = source?.patientId ? source.id : null
+  const loadCollectRow = useCallback(async () => {
+    if (!open || !moneyShown || !collectVisitId || !collectDay) {
+      setCollectRow(null)
+      return
+    }
+    try {
+      const rows = await appointmentsApi.toCollect(collectDay)
+      setCollectRow(rows.find((row) => row.appointmentId === collectVisitId) ?? null)
+    } catch {
+      // No row rather than a wrong one: the line below falls back to what the visit itself says.
+      setCollectRow(null)
+    }
+  }, [open, moneyShown, collectVisitId, collectDay])
+  useEffect(() => {
+    void loadCollectRow()
+  }, [loadCollectRow])
+  const collection = useSeanceCollection(() => {
+    void loadCollectRow()
+    onSuccess?.()
+  })
 
   // ⚠️ Loaded through the SHARED hook, not an effect of its own. The create dialog needs the same three
   // derivations — the acts, which devis each belongs to, and the one to suggest — and a second copy of
@@ -434,6 +471,31 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
   }, [open, appointment?.id])
 
   /**
+   * « Signaler l'arrivée » here also writes THIS visit (it enters the salle d'attente and its statut may move), which
+   * spends the version the form holds: the next « Enregistrer » was refused as « modifié par quelqu'un d'autre » —
+   * 4 times at one cabinet, 2026-12-07 and 12-09. So the row is re-read and reconciled as on open: what only the
+   * server changed is taken, the typing is kept, and the statut the arrival moved is never named as « quelqu'un
+   * d'autre ». Dropped if the window has moved on, or it would hydrate the next visit.
+   */
+  const openVisitIdRef = useRef<string | null>(null)
+  openVisitIdRef.current = open ? (appointment?.id ?? null) : null
+  const rereadAfterArrival = useCallback(async () => {
+    const id = openVisitIdRef.current
+    if (!id) return
+    try {
+      const fresh = await appointmentsApi.get(id)
+      if (openVisitIdRef.current !== id) return
+      reconcileRef.current(fresh, ["status"])
+      setRefreshed(fresh)
+    } catch {
+      /* the save's own 409 and « Recharger » remain the backstop */
+    }
+  }, [])
+  const arrival = useArrivalAction(appointment, open, () => {}, rereadAfterArrival)
+  /** Until the arrival and its re-read are done, a save would still carry the old version (QA F-1, 2026-12-09). */
+  const arrivalInFlight = arrival.control?.sending === true
+
+  /**
    * « Recharger » — the way out of a real conflict, and the only one this dialog had been missing.
    *
    * <p>Re-reads the row and lets the hydration effect run again (it depends on `refreshed?.version`), so the
@@ -543,9 +605,14 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
 
   // The picker: the active roster plus this visit's own practitioner, even retired (I3).
   const doctors = useMemo(() => doctorsForPicker(allDoctors, selectedDoctorId), [allDoctors, selectedDoctorId])
+  const activeDoctors = useMemo(() => allDoctors.filter((d) => d.isActive !== false), [allDoctors])
+  // A patient RDV with no dentist is saved with the cabinet's only one: show and send that, derived so opening changes nothing.
+  const effectiveDoctorId = selectedDoctorId || (source?.patientId ? initialDoctorId(activeDoctors) : "")
+  // « Aucun praticien » stays for a « créneau occupé » (blocks every chair) and a cabinet with no dentist (D3).
+  const offersUnassigned = !source?.patientId || !activeDoctors.some((d) => d.id)
   const selectedDoctorName = useMemo(
-    () => allDoctors.find((d) => d.id === selectedDoctorId)?.name ?? null,
-    [allDoctors, selectedDoctorId],
+    () => allDoctors.find((d) => d.id === effectiveDoctorId)?.name ?? null,
+    [allDoctors, effectiveDoctorId],
   )
 
   /** Everything the récapitulatif states, all of it derived from this form. See `appointment-recap.tsx`. */
@@ -562,6 +629,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
     actNames,
     negotiatedTotal: negotiatedTotalOf(selectedActs, procedureTypes),
     doctorName: selectedDoctorName,
+    doctorId: effectiveDoctorId || null,
     warning: overlapWarning
       ? { message: overlapWarning, samePractitioner: overlapSamePractitioner }
       : null,
@@ -681,7 +749,10 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
       setEndMinute(String(endTotalMinutes % 60).padStart(2, "0"))
       setUseEndTime(false)
     },
-    status: (appointment) => setStatus(appointment.status.toLowerCase()),
+    status: (appointment) => {
+      setStatus(appointment.status.toLowerCase())
+      setLateArrival(appointment.lateArrivalMinutes ?? null)
+    },
     doctor: (appointment) => setSelectedDoctorId(doctorIdOf(appointment)),
     acts: (appointment) => {
       setSelectedActs(actsOf(appointment))
@@ -704,6 +775,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
       start: format(at, "HH:mm"),
       minutes: parseDurationToMinutes(appointment.duration),
       status: appointment.status.toLowerCase(),
+      lateArrivalMinutes: appointment.lateArrivalMinutes ?? null,
       doctorId: doctorIdOf(appointment),
       acts: actsOf(appointment),
       notes: appointment.notes ?? "",
@@ -717,6 +789,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
       start: `${startHour}:${startMinute}`,
       minutes: calculatedDuration,
       status,
+      lateArrivalMinutes: lateArrival,
       doctorId: selectedDoctorId,
       acts: selectedActs,
       notes,
@@ -730,16 +803,21 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
   /** What a colleague's save replaced over typing, named until the next save. */
   const [takenOver, setTakenOver] = useState<AppointmentSection[]>([])
 
-  /** Takes, section by section, what only the server changed — and names what both changed (`form-merge.ts`). */
-  const reconcileWith = (server: AppointmentDto) => {
+  /**
+   * Takes, section by section, what only the server changed — and names what both changed (`form-merge.ts`).
+   * `ownWrite`: the sections this window's own action just wrote — taken, never named as « quelqu'un d'autre ».
+   */
+  const reconcileWith = (server: AppointmentDto, ownWrite: readonly AppointmentSection[] = []) => {
     const opened = openedRef.current
     if (!opened) return
     const { take, takenOver: named } = mergeSections(APPOINTMENT_SECTIONS, storedSnapshot(opened), screenSnapshot(), storedSnapshot(server))
     for (const section of take) applySection[section](server)
     // The save compares the statut with what the SERVER holds, so this follows the server whatever was kept.
     setHydratedStatus(server.status.toLowerCase())
+    setHydratedLateArrival(server.lateArrivalMinutes ?? null)
     openedRef.current = server
-    if (named.length > 0) setTakenOver((prev) => [...new Set([...prev, ...named])])
+    const others = named.filter((section) => !ownWrite.includes(section))
+    if (others.length > 0) setTakenOver((prev) => [...new Set([...prev, ...others])])
   }
   const reconcileRef = useRef(reconcileWith)
   reconcileRef.current = reconcileWith
@@ -758,7 +836,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
     state: {
       day: date ? date.toISOString() : null,
       startHour, startMinute, useEndTime, endHour, endMinute, duration, durationTouched,
-      status, doctorId: selectedDoctorId, acts: selectedActs, notes, showNotes,
+      status, lateArrivalMinutes: lateArrival, doctorId: selectedDoctorId, acts: selectedActs, notes, showNotes,
       opened: openedRef.current,
     },
     restore: (s) => {
@@ -771,6 +849,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
       setDuration(s.duration)
       setDurationTouched(s.durationTouched)
       setStatus(s.status)
+      setLateArrival(s.lateArrivalMinutes ?? null)
       setSelectedDoctorId(s.doctorId)
       setSelectedActs(s.acts)
       setNotes(s.notes)
@@ -778,6 +857,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
       if (s.opened && s.opened.id === appointment?.id) {
         openedRef.current = s.opened
         setHydratedStatus(s.opened.status.toLowerCase())
+        setHydratedLateArrival(s.opened.lateArrivalMinutes ?? null)
       }
     },
   })
@@ -801,6 +881,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
     // Remembered so the save can tell « the user changed the statut » from « the form is echoing what it was
     // hydrated with ». See the `status` key in `performUpdate`.
     setHydratedStatus(appointment.status.toLowerCase())
+    setHydratedLateArrival(appointment.lateArrivalMinutes ?? null)
     for (const section of APPOINTMENT_SECTIONS) applySection[section](appointment)
     openedRef.current = appointment
     setTakenOver([])
@@ -836,6 +917,13 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
   const validateForm = (): boolean => {
     if (!appointment) {
       setError("Aucun rendez-vous sélectionné")
+      return false
+    }
+
+    // A patient RDV in a cabinet of several dentists names one — the server refuses it otherwise. With exactly one,
+    // the server fills it in, so an old RDV with none saves as it is (cabinet-de-groupe US-1).
+    if (practitionerRequired(activeDoctors, Boolean(source?.patientId)) && !selectedDoctorId) {
+      setError(PRACTITIONER_REQUIRED_MESSAGE)
       return false
     }
 
@@ -923,7 +1011,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
       if (appointment.patientId) {
         try {
           const materialised = await materialiseTreatments(
-            selectedActs, procedureTypes, appointment.patientId, createdPlansRef.current,
+            selectedActs, procedureTypes, appointment.patientId, createdPlansRef.current, effectiveDoctorId,
           )
           actsToSend = materialised.acts
           freshPlanIds = materialised.planIdByItem
@@ -956,7 +1044,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
         // Omitted when nothing is attached, so a séance that never had a devis link keeps not having one —
         // every nullable field on this payload is tri-state.
         treatmentPlanId: attachedPlan.planId,
-        doctorId: selectedDoctorId || null,
+        doctorId: effectiveDoctorId || null,
         notes: appointmentNotes || null,
         /*
          * ⚠️ Sent **only when the user changed it** — omitted otherwise, which the server reads as "leave the
@@ -969,6 +1057,9 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
          * server dutifully re-marked the patient absent for a visit nobody had missed yet.
          */
         status: status !== hydratedStatus ? status : undefined,
+        // Same rule as the statut, and only while the statut chosen can carry one — the server erases it otherwise.
+        lateArrivalMinutes:
+          admitsLateArrival(status) && lateArrival !== hydratedLateArrival ? lateArrival : undefined,
         // Replaces the whole list. `[]` is a real instruction here (« ce rendez-vous n'a plus d'acte ») and the
         // server distinguishes it from an omitted key, which is why this dialog always sends it and the cancel
         // path — which posts { status } alone — never does.
@@ -1004,6 +1095,8 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault()
+    // Enter in a field submits too, past the disabled button: wait for the arrival's re-read like the button does.
+    if (arrivalInFlight) return
     // AC-3.2: the first save after the app switched server is refused once; « Recharger » keeps the typing.
     if (carried.consumeSwitch()) {
       conflict.raise(carried.switchRefusal)
@@ -1177,6 +1270,22 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
                 {/* « Signaler l'arrivée » is the first thing reception does with today's visit: a real button here,
                     not an entry in the « ⋯ » menu (owner's call, 2026-10-15). */}
                 {arrival.control && <ArrivalButton control={arrival.control} className="basis-full sm:basis-auto" />}
+                {/* The fiche of THIS visit, written while the patient is in the chair (`seance-au-fauteuil`): it
+                    opens the visit's existing fiche when there is one, a new one otherwise. */}
+                {canRecordFiche(source, todayLocalIso()) && (
+                  <Button asChild variant="outline" size="sm" className="basis-full sm:basis-auto coarse:min-h-11">
+                    <Link href={ficheHref(source.patientId, source.id)}>Fiche de soins</Link>
+                  </Button>
+                )}
+                {/* The bons this visit is the « RDV de pose » of (`lab-order-fitting-booking`). Full width, under
+                    the identity: it says what the visit is FOR, which the acts below may not. */}
+                <div className="basis-full empty:hidden">
+                  <AppointmentLabOrders
+                    orders={source.labOrders}
+                    started={parseISO(source.appointmentDateTime).getTime() <= Date.now()}
+                    patientName={patientName}
+                  />
+                </div>
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">Créneau occupé — aucun patient</p>
@@ -1240,6 +1349,19 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
                   )
                 })}
               </div>
+              {admitsLateArrival(status) && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-baseline gap-2">
+                    <Label className="text-sm">Retard</Label>
+                    {lateArrival !== hydratedLateArrival && (
+                      <span role="status" className="text-2xs font-medium text-warning-ink">
+                        non enregistré
+                      </span>
+                    )}
+                  </div>
+                  <LateArrivalChips value={lateArrival} onChange={setLateArrival} withNone disabled={loading} />
+                </div>
+              )}
             </div>
 
             {/*
@@ -1436,7 +1558,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
                     Praticien
                   </Label>
                   <Select
-                    value={selectedDoctorId || UNASSIGNED_DOCTOR}
+                    value={effectiveDoctorId || (offersUnassigned ? UNASSIGNED_DOCTOR : "")}
                     onValueChange={(value) =>
                       setSelectedDoctorId(value === UNASSIGNED_DOCTOR ? "" : value)
                     }
@@ -1448,7 +1570,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
                     <SelectContent className="max-h-[200px]">
                       {/* Unassigning is now a real operation server-side (an explicit null clears DoctorId),
                           so it needs an option. Radix Select cannot hold value="" — hence the sentinel. */}
-                      <SelectItem value={UNASSIGNED_DOCTOR}>Aucun praticien</SelectItem>
+                      {offersUnassigned && <SelectItem value={UNASSIGNED_DOCTOR}>Aucun praticien</SelectItem>}
                       {doctors.length === 0 && !loadingDoctors ? (
                         <div className="px-2 py-1.5 text-sm text-muted-foreground">Aucun médecin disponible</div>
                       ) : (
@@ -1464,9 +1586,11 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
               </div>
             </div>
 
-            {/* Facturation (AC-P6.13) — a visit says which note d'honoraires bills it, and offers to raise one
-                when it does not. The link was write-only before: the column existed, nothing populated it, and
-                no screen read it, so « cette consultation a-t-elle été facturée ? » had no answer anywhere. */}
+            {/* Facturation (AC-P6.13) — a visit says which note d'honoraires bills it. The link was write-only before:
+                the column existed, nothing populated it, and no screen read it, so « cette consultation a-t-elle été
+                facturée ? » had no answer anywhere. ⚠️ It no longer RAISES one: « Facturer cette consultation » made a
+                hand-typed draft before the fiche existed, which then blocked the fiche's « Payé » and billed its own
+                amount instead of the dentist's acts. The fiche makes the note (owner's review, 2026-11-19). */}
             {/*
               One line rather than a titled card. The *action* stays in this column deliberately: the
               récapitulatif states the billing status too, but a pane that disappears below `lg:` must never be
@@ -1475,7 +1599,27 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
             {source?.patientId && (
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t pt-3 text-sm">
                 <Receipt className="h-4 w-4 shrink-0 text-muted-foreground" />
-                {source.invoiceId ? (
+                {collectRow ? (
+                  <>
+                    <span className="font-medium">À encaisser</span>
+                    <span className="font-semibold tabular-nums">{formatDT(collectRow.amountDue)}</span>
+                    {collectRow.invoiceNumber && (
+                      <span className="text-muted-foreground">· note n° {collectRow.invoiceNumber}</span>
+                    )}
+                    {collectRow.kind === "Treatment" && collectRow.treatmentPlanNumber && (
+                      <span className="text-muted-foreground">· devis n° {collectRow.treatmentPlanNumber}</span>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-8 coarse:min-h-11"
+                      onClick={() => void collection.collect(collectRow)}
+                      disabled={loading || collection.opening !== null}
+                    >
+                      Encaisser
+                    </Button>
+                  </>
+                ) : source.invoiceId ? (
                   <>
                     <span className="font-medium">Facturé</span>
                     <span className="text-muted-foreground">
@@ -1499,16 +1643,6 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
                 ) : (
                   <>
                     <span className="text-muted-foreground">Non facturé</span>
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="sm"
-                      className="h-auto p-0 text-xs"
-                      onClick={() => setBillingOpen(true)}
-                      disabled={loading}
-                    >
-                      Facturer cette consultation
-                    </Button>
                   </>
                 )}
               </div>
@@ -1590,7 +1724,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
                     variant="outline"
                     size="icon"
                     className="me-auto min-w-9 bg-card coarse:size-11 coarse:min-w-11"
-                    disabled={loading}
+                    disabled={loading || arrivalInFlight}
                     aria-label="Autres actions sur le rendez-vous"
                   >
                     <MoreHorizontal className="h-4 w-4" />
@@ -1618,7 +1752,7 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
               </Button>
               {/* Not disabled on an overlap: the collision is advisory and the server offers the override. */}
               {/* One label in flight too — « Enregistrement… » pushed the row past 320 px on a coarse pointer. */}
-              <Button type="submit" className="flex-1 md:flex-none" disabled={loading} aria-busy={loading}>
+              <Button type="submit" className="flex-1 md:flex-none" disabled={loading || arrivalInFlight} aria-busy={loading}>
                 {loading ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
@@ -1631,23 +1765,9 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
         </DialogContent>
       </Dialog>
 
-      {/* The invoice draft is raised from an appointment context, so it carries `appointmentId` (AC-P6.12).
-          Rendered as a sibling of the dialog rather than inside it — nesting a Dialog inside a Dialog fights
-          over the focus trap. */}
-      {source?.patientId && (
-        <InvoiceFormModal
-          open={billingOpen}
-          onOpenChange={setBillingOpen}
-          presetPatientId={source.patientId}
-          presetPatientName={source.patientName}
-          appointmentId={source.id}
-          onSuccess={() => {
-            setBillingOpen(false)
-            // Refetch so the « Facturé » badge above replaces the button without a manual reload.
-            onSuccess?.()
-          }}
-        />
-      )}
+      {/* « Encaisser » on this visit's row opens its dialogs here, as a sibling — nesting a Dialog inside a Dialog
+          fights over the focus trap. */}
+      {source?.patientId && collection.dialogs}
 
       {arrival.dialog}
 
@@ -1776,7 +1896,8 @@ export function EditAppointmentDialog({ open, onOpenChange, appointment, onSucce
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Enregistrer ce rendez-vous hors des heures d&apos;ouverture ?</AlertDialogTitle>
+            {/* « disponibilités », not « heures d'ouverture »: the same code also carries a practitioner's congé. */}
+            <AlertDialogTitle>Enregistrer ce rendez-vous en dehors des disponibilités ?</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <BookingPromptFacts message={outsideHoursPrompt} />
             </AlertDialogDescription>

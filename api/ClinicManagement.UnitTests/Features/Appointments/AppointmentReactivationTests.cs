@@ -57,11 +57,12 @@ public class AppointmentReactivationTests
             .ReturnsAsync(Result<Guid>.Success(ClinicId));
         return new UpdateAppointmentCommandHandler(
             repo.Object, new Mock<IProcedureTypeRepository>().Object, new Mock<IDoctorRepository>().Object,
+            new Mock<IDoctorLeaveRepository>().Object,
             new Mock<IClinicRepository>().Object,
             new Mock<ITreatmentPlanRepository>().Object, clinicResolver.Object,
             new Mock<IClinicContext>().Object, new Mock<IUnitOfWork>().Object, new Mock<IAppointmentGoogleSyncDispatcher>().Object,
             new Mock<INotificationGenerator>().Object, new Mock<IReminderScheduler>().Object,
-            NullLogger<UpdateAppointmentCommandHandler>.Instance);
+            NoLabOrders.Repository(), NullLogger<UpdateAppointmentCommandHandler>.Instance);
     }
 
     // [AC-1] Reactivate a cancelled appointment AND move it to a new time in one edit.

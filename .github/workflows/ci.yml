@@ -311,9 +311,9 @@ jobs:
 
   # The PC de secours's proof (clinic-pc-copy D26, FR-10): a cloud and its PC in containers, the cabinet's network
   # cut with `docker network disconnect`, work on both sides, the network back. It fails on a moment where both
-  # sides accepted a save, a gap or a duplicate in the note numbers, two copies that differ after the return, or
-  # `reconcile-money` drift on either side. Everything is in e2e/relay-roundtrip/run.sh, so the same run works on a
-  # developer's machine with Docker.
+  # sides accepted a save, a gap or a duplicate in the note numbers, a patient number given twice, two copies that
+  # differ after the return, or `reconcile-money` drift on either side. Everything is in e2e/relay-roundtrip/run.sh,
+  # so the same run works on a developer's machine with Docker.
   relay-roundtrip:
     name: PC de secours — cut, work on both sides, return
     runs-on: ubuntu-latest
@@ -624,11 +624,8 @@ jobs:
           echo "::add-mask::$pw"
           echo "temp_password=$pw" >> "$GITHUB_OUTPUT"
 
-      # ── Enrol the second factor, spend the one-time password, seed the catalogue. Writes
-      #    CLINIC_EMAIL / CLINIC_PASSWORD / CLINIC_TOTP_SECRET / CLINIC_ID into $GITHUB_ENV.
-      #
-      #    ⚠️ It is slow on purpose (~90 s): a TOTP code is single-use and the auth endpoints are rate-limited,
-      #    so each step waits for a fresh 30-second window instead of retrying inside one.
+      # ── Spend the one-time password, seed the catalogue. Writes CLINIC_EMAIL / CLINIC_PASSWORD / CLINIC_ID into
+      #    $GITHUB_ENV. E-mail + password only — the second factor is optional and off by default (sign-in-without-authenticator).
       - name: Bootstrap the account and the catalogue
         run: node e2e/bootstrap.mjs --temp-password "${{ steps.provision.outputs.temp_password }}"
 

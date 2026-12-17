@@ -1,7 +1,12 @@
 using ClinicManagement.API.Models;
 using ClinicManagement.Application.DTOs;
+using ClinicManagement.Application.Features.Doctors;
 using ClinicManagement.Application.Features.Doctors.Commands;
 using ClinicManagement.Application.Features.Doctors.Queries;
+using ClinicManagement.Application.Features.DoctorLeaves.Commands;
+using ClinicManagement.Application.Features.DoctorLeaves;
+using ClinicManagement.Application.Features.DoctorLeaves.Queries;
+using ClinicManagement.Application.Common.Models;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -60,7 +65,7 @@ public class DoctorsController : ApiControllerBase
     [RequestSizeLimit(FileTypeCatalog.ProfileImageBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = FileTypeCatalog.ProfileImageBytes)]
     [HttpPut("{id:guid}")]
-    [Authorize(Policy = AuthorizationPolicies.AdminOrDoctor)]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
     public async Task<IActionResult> UpdateProfile(Guid id, [FromForm] UpdateDoctorProfileRequest request, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(ToCommand(id, request), cancellationToken);
@@ -94,13 +99,82 @@ public class DoctorsController : ApiControllerBase
     /// <summary>Set a dentist's per-practitioner working hours (AC-3.3). An empty list clears the override.</summary>
     [HttpPut("{id:guid}/working-hours")]
     // Reading the hours is what the agenda does for everyone; deciding them is the practitioner's own call.
-    [Authorize(Policy = AuthorizationPolicies.AdminOrDoctor)]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
     public async Task<ActionResult<IEnumerable<WorkingDayDto>>> SetWorkingHours(Guid id, [FromBody] SetDoctorWorkingHoursCommand command, CancellationToken cancellationToken)
     {
         command.DoctorId = id;
         var result = await _mediator.Send(command, cancellationToken);
         return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
     }
+
+    /// <summary>The colours a practitioner may wear on the agenda, in default order.</summary>
+    [HttpGet("agenda-colors")]
+    public async Task<ActionResult<IReadOnlyList<string>>> GetAgendaColorChoices(CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new GetDoctorAgendaColorChoicesQuery(), cancellationToken);
+        return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
+    }
+
+    /// <summary>A practitioner's agenda colour; null resets it to automatic. Its own door — never the roster save.</summary>
+    [HttpPut("{id:guid}/agenda-color")]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
+    public async Task<ActionResult<DoctorAgendaColorDto>> SetAgendaColor(
+        Guid id, [FromBody] SetDoctorAgendaColorRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new SetDoctorAgendaColorCommand { DoctorId = id, ColorHex = request.ColorHex }, cancellationToken);
+        if (result.IsSuccess) return Ok(result.Value);
+        var status = result.Code is DoctorAgendaColor.TakenCode ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest;
+        return HandleFailure(result, status);
+    }
+
+    /// <summary>The cabinet's congés touching the inclusive day window — what the agenda draws.</summary>
+    [HttpGet("leaves")]
+    public async Task<ActionResult<IEnumerable<DoctorLeaveDto>>> GetClinicLeaves(
+        [FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new GetClinicDoctorLeavesQuery { FromDay = from, ToDay = to }, cancellationToken);
+        return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
+    }
+
+    /// <summary>Every congé of one practitioner, earliest first.</summary>
+    [HttpGet("{id:guid}/leaves")]
+    public async Task<ActionResult<IEnumerable<DoctorLeaveDto>>> GetLeaves(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new GetDoctorLeavesQuery { DoctorId = id }, cancellationToken);
+        return result.IsFailure ? HandleFailure(result, LeaveStatus(result)) : Ok(result.Value);
+    }
+
+    // Open to every role: reception records the congé it is told about; a doctor only their own (in the handler).
+    [HttpPost("{id:guid}/leaves")]
+    public async Task<ActionResult<DoctorLeaveSaveResultDto>> CreateLeave(
+        Guid id, [FromBody] CreateDoctorLeaveCommand command, CancellationToken cancellationToken)
+    {
+        command.DoctorId = id;
+        var result = await _mediator.Send(command, cancellationToken);
+        return result.IsFailure ? HandleFailure(result, LeaveStatus(result)) : Ok(result.Value);
+    }
+
+    [HttpPut("{id:guid}/leaves/{leaveId:guid}")]
+    public async Task<ActionResult<DoctorLeaveSaveResultDto>> UpdateLeave(
+        Guid id, Guid leaveId, [FromBody] UpdateDoctorLeaveCommand command, CancellationToken cancellationToken)
+    {
+        command.DoctorId = id;
+        command.LeaveId = leaveId;
+        var result = await _mediator.Send(command, cancellationToken);
+        return result.IsFailure ? HandleFailure(result, LeaveStatus(result)) : Ok(result.Value);
+    }
+
+    [HttpDelete("{id:guid}/leaves/{leaveId:guid}")]
+    public async Task<IActionResult> DeleteLeave(Guid id, Guid leaveId, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new DeleteDoctorLeaveCommand { DoctorId = id, LeaveId = leaveId }, cancellationToken);
+        return result.IsFailure ? HandleFailure(result, LeaveStatus(result)) : NoContent();
+    }
+
+    // Every other congé refusal (dates, overlap, not your own) is a 400 with its French sentence.
+    private static int LeaveStatus(Result result) =>
+        result.Code == DoctorLeaveRules.NotFoundCode ? StatusCodes.Status404NotFound : StatusCodes.Status400BadRequest;
 
     private static UpdateDoctorProfileCommand ToCommand(Guid? doctorId, UpdateDoctorProfileRequest request) => new()
     {

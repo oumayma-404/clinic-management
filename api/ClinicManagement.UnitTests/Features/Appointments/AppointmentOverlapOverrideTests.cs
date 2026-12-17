@@ -68,6 +68,7 @@ public class AppointmentOverlapOverrideTests
         _appointments.Object,
         _patients.Object,
         _doctors.Object,
+        new Mock<IDoctorLeaveRepository>().Object,
         _clinics.Object,
         _procedureTypes.Object,
         new Mock<ITreatmentPlanRepository>().Object,
@@ -77,6 +78,7 @@ public class AppointmentOverlapOverrideTests
         new Mock<INotificationGenerator>().Object,
         new Mock<IReminderScheduler>().Object,
         new Mock<IAppointmentGoogleSyncDispatcher>().Object,
+        NoLabOrders.Repository(),
         NullLogger<CreateAppointmentCommandHandler>.Instance);
 
     /// <summary>An existing 30-minute booking for the same practitioner at the same time — the collision.</summary>

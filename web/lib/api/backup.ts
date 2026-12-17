@@ -164,7 +164,25 @@ export interface RecoveryPointsDto {
   retentionCount: number;
 }
 
+/** One line of `GET /api/backup/file-manifest`: a hosted file of the cabinet and whose it is. No bytes, no key. */
+export interface ClinicFileManifestEntryDto {
+  fileId: string;
+  patientId: string;
+  patientName: string;
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  uploadedAt: string;
+}
+
 export const backupApi = {
+  /**
+   * Every hosted file of the cabinet, in ONE read (no paging parameters = unpaged, one consistent snapshot).
+   * Admin or gestionnaire. Used by the old-software check to know, exactly, which dossier PDFs are already in.
+   */
+  fileManifest: async (): Promise<PagedResponse<ClinicFileManifestEntryDto>> =>
+    apiGet<PagedResponse<ClinicFileManifestEntryDto>>('/backup/file-manifest'),
+
   /**
    * The cabinet's retained recovery points, newest first, plus its own off-server-copy state.
    *

@@ -14,13 +14,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { useSession } from "@/lib/auth/session"
-import { isAdmin } from "@/lib/auth/can"
+import { runsTheClinic } from "@/lib/auth/can"
 import {
   googleCalendarApi,
   type CalendarImportRevertPreview,
   type CalendarImportRunDto,
 } from "@/lib/api/google-calendar"
-import { getErrorMessage } from "@/lib/errors"
+import { showErrorToast } from "@/lib/errors"
 import { toast } from "sonner"
 import { formatDateFr } from "@/lib/format"
 
@@ -44,7 +44,7 @@ import { formatDateFr } from "@/lib/format"
  */
 export function CalendarImportUndoBanner({ onReverted }: { onReverted: () => void }) {
   const { user } = useSession()
-  const mayRevert = isAdmin(user?.role)
+  const mayRevert = runsTheClinic(user?.role)
 
   const [run, setRun] = useState<CalendarImportRunDto | null>(null)
   const [preview, setPreview] = useState<CalendarImportRevertPreview | null>(null)
@@ -84,7 +84,7 @@ export function CalendarImportUndoBanner({ onReverted }: { onReverted: () => voi
     try {
       setPreview(await googleCalendarApi.previewRevert(run.id))
     } catch (err) {
-      toast.error(getErrorMessage(err))
+      showErrorToast(err)
       setOpen(false)
     } finally {
       setLoadingPreview(false)
@@ -114,7 +114,7 @@ export function CalendarImportUndoBanner({ onReverted }: { onReverted: () => voi
       await load()
       onReverted()
     } catch (err) {
-      toast.error(getErrorMessage(err))
+      showErrorToast(err)
     } finally {
       setReverting(false)
     }

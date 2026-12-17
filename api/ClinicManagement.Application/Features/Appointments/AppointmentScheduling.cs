@@ -1,6 +1,7 @@
 using ClinicManagement.Application.Common;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.Common.Services;
+using ClinicManagement.Application.Features.DoctorLeaves;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
@@ -164,10 +165,16 @@ public static class AppointmentScheduling
     /// message reaches. No new parameter, so every existing call site keeps working.
     /// </para>
     /// </summary>
-    public static string SlotTakenMessage(Appointment collision) =>
-        (collision.DoctorId.HasValue
-            ? "Ce créneau est déjà réservé pour ce praticien "
-            : "Ce créneau est déjà occupé au cabinet ")
+    /// <remarks>
+    /// ⚠️ The candidate's dentist matters too: a « Tout le cabinet » block (no dentist) hitting Dr A's visit is not
+    /// « réservé pour ce praticien » — no praticien was chosen. <c>use-appointment-overlap.ts</c> words the same three cases.
+    /// </remarks>
+    public static string SlotTakenMessage(Appointment collision, Guid? candidateDoctorId) =>
+        (!collision.DoctorId.HasValue
+            ? "Ce créneau est déjà occupé au cabinet "
+            : candidateDoctorId.HasValue
+                ? "Ce créneau est déjà réservé pour ce praticien "
+                : "Un praticien a déjà un rendez-vous sur ce créneau ")
         + $"({ClinicClock.ToClinicLocal(collision.AppointmentDateTime):dd/MM HH\\:mm}"
         + $"–{ClinicClock.ToClinicLocal(collision.AppointmentDateTime + collision.Duration):HH\\:mm}).";
 
@@ -189,7 +196,7 @@ public static class AppointmentScheduling
     public const string OutsideWorkingHoursCode = "outside_working_hours";
 
     /// <summary>
-    /// Check the candidate window against the practitioner's resolved working hours (AC-P1.28).
+    /// Check the candidate window against the practitioner's congé first, then their resolved working hours (AC-P1.28).
     /// <para>
     /// Returns success when nothing is configured anywhere — a clinic that has never opened the settings screen
     /// is unaffected, which is <b>R-12</b>'s safety valve. When it does refuse, the caller may still proceed by
@@ -200,6 +207,7 @@ public static class AppointmentScheduling
     public static async Task<Result<bool>> CheckWorkingHoursAsync(
         IDoctorRepository doctors,
         IClinicRepository clinics,
+        IDoctorLeaveRepository leaves,
         Guid clinicId,
         Guid? doctorId,
         DateTime candidateStartUtc,
@@ -218,6 +226,14 @@ public static class AppointmentScheduling
             {
                 doctorHoursJson = doctor.WorkingHoursJson;
                 practitioner = doctor.FullName;
+
+                // A congé is a closed day for this practitioner: same code, so every « Continuer quand même » covers it.
+                var leave = await FindLeaveCoveringAsync(leaves, clinicId, doctor.Id, candidateStartUtc, duration, cancellationToken);
+                if (leave != null)
+                {
+                    return Result<bool>.Failure(
+                        DoctorLeaveRules.OnLeaveSentence(doctor.FullName, leave), OutsideWorkingHoursCode);
+                }
             }
         }
 
@@ -240,5 +256,29 @@ public static class AppointmentScheduling
         return Result<bool>.Failure(
             practitioner is null ? reason! : $"{practitioner} : {reason}",
             OutsideWorkingHoursCode);
+    }
+
+    /// <summary>The practitioner's congé touching the clinic-local day(s) of the candidate window, or null.</summary>
+    private static Task<DoctorLeave?> FindLeaveCoveringAsync(
+        IDoctorLeaveRepository leaves,
+        Guid clinicId,
+        Guid doctorId,
+        DateTime candidateStartUtc,
+        TimeSpan duration,
+        CancellationToken cancellationToken)
+    {
+        var (firstDay, lastDay) = LocalDaysOf(candidateStartUtc, duration);
+        return leaves.FindOverlappingAsync(clinicId, doctorId, firstDay, lastDay, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// The clinic-local days a window touches, end-exclusive — the day rule a congé is matched on, shared by the
+    /// booking guard and <see cref="FreeSlotFinder"/> so the two cannot disagree about which day a slot is on.
+    /// </summary>
+    public static (DateOnly First, DateOnly Last) LocalDaysOf(DateTime startUtc, TimeSpan duration)
+    {
+        var start = NormalizeUtc(startUtc);
+        var lastInstant = duration > TimeSpan.Zero ? start + duration - TimeSpan.FromTicks(1) : start;
+        return (DateOnly.FromDateTime(ClinicClock.ToClinicLocal(start)), DateOnly.FromDateTime(ClinicClock.ToClinicLocal(lastInstant)));
     }
 }

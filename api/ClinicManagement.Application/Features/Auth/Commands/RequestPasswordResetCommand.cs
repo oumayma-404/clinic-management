@@ -28,10 +28,10 @@ namespace ClinicManagement.Application.Features.Auth.Commands;
 /// would broadcast <c>users</c> to a SignalR group — announcing to a clinic's connected clients that one of their
 /// colleagues has forgotten their password.</para>
 ///
-/// <para>⚠️ <b>The second factor is untouched here and in the completion step.</b> Controlling the mailbox is
-/// enough to replace a password precisely <i>because</i> TOTP still gates the next sign-in; a reset that also
-/// cleared the factor would turn read access to one inbox into full account takeover. The way back for a lost
-/// authenticator is a different one, and it is deliberately harder.</para>
+/// <para>⚠️ <b>The second factor is untouched here and in the completion step.</b> For an account that holds one,
+/// controlling the mailbox is enough to replace a password precisely <i>because</i> TOTP still gates the next
+/// sign-in, which is why the completion opens no session for it. For an account without one (the code is optional
+/// since <c>sign-in-without-authenticator</c>) the mailbox is the account, and the completion signs it in.</para>
 /// </summary>
 public class RequestPasswordResetCommand : IRequest<Result<PasswordResetRequestedDto>>
 {
@@ -263,7 +263,7 @@ public class RequestPasswordResetCommandHandler
         PasswordResetRequest row, User user, string rawToken, CancellationToken cancellationToken)
     {
         var sent = await _emailSender.SendAsync(
-            row.Email, EmailSubject, BuildEmail(user.FullName, row.Email, rawToken), cancellationToken);
+            row.Email, EmailSubject, BuildEmail(user.FullName, row.Email, rawToken, user.IsTotpEnrolled), cancellationToken);
 
         if (sent.Outcome == TransactionalEmailOutcome.Sent)
         {
@@ -315,7 +315,7 @@ public class RequestPasswordResetCommandHandler
     /// states: it is the only credential in the message, and a client with images or active content stripped
     /// renders no button at all.
     /// </summary>
-    private EmailContent BuildEmail(string? fullName, string email, string rawToken)
+    private EmailContent BuildEmail(string? fullName, string email, string rawToken, bool holdsSecondFactor)
     {
         var link = BuildResetLink(rawToken);
 
@@ -334,11 +334,13 @@ public class RequestPasswordResetCommandHandler
                 new EmailDetail("Lien de réinitialisation", link, IsLink: true)
             ],
             Action = new EmailAction("Choisir un nouveau mot de passe", link),
-            Outro =
-            [
-                "Votre code de vérification à six chiffres reste exigé à la connexion : il n'a pas "
-                + "été modifié et votre application d'authentification continue de fonctionner."
-            ],
+            Outro = holdsSecondFactor
+                ?
+                [
+                    "Votre code de vérification à six chiffres reste exigé à la connexion : il n'a pas "
+                    + "été modifié et votre application d'authentification continue de fonctionner."
+                ]
+                : [],
             Note =
                 "Ce lien est valable 1 heure et ne peut servir qu'une seule fois. Votre mot de passe actuel reste "
                 + "valable jusqu'à ce que vous en choisissiez un nouveau. Si vous n'êtes pas à "

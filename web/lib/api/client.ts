@@ -1,3 +1,5 @@
+import { DEMO_READ_ONLY_MESSAGE } from '@/lib/demo/demo-refusal';
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 
 export class ApiError extends Error {
@@ -12,7 +14,9 @@ export class ApiError extends Error {
      * and a behaviour that hinges on it breaks silently. Undefined for the vast majority of failures, which are
      * only ever displayed. See `Result.Code` on the backend for the same reasoning.
      */
-    public code?: string
+    public code?: string,
+    /** The rest of a refusal's JSON body, for the few that carry facts beside `{ error, code }`. */
+    public details?: Readonly<Record<string, unknown>>
   ) {
     super(message);
     this.name = 'ApiError';
@@ -164,6 +168,18 @@ export const ApiErrorCode = {
   IdempotencyInProgress: 'idempotency_in_progress',
   /** 422 (D17): a replay key reused on another request — a client fault; the server records nothing. */
   IdempotencyKeyReused: 'idempotency_key_reused',
+  /**
+   * 423 (`pointage-obligatoire` AC-3): a tracked secretary has not clocked in yet, so her saves wait. The sentence
+   * travels on; {@link onClockInRequired} tells the arrival gate to re-read, which raises the lock with no reload.
+   * Emitted by `AttendanceLockRules.ClockInRequiredCode` (`AttendanceLockMiddleware`).
+   */
+  ClockInRequired: 'clock_in_required',
+  /**
+   * 403 (demo-cabinet FR-2): the public demo saves nothing. The message is replaced by the client constant so the
+   * banner and the toast recognise it by identity and render a notice, never an error. Emitted by
+   * `DemoReadOnlyMiddleware`; no other deployment sends it.
+   */
+  DemoReadOnly: 'demo_read_only',
 } as const;
 
 /** The three 402 codes, as one set — see {@link onSubscriptionRequired}. */
@@ -274,6 +290,17 @@ export function onMoneyHidden(listener: MoneyHiddenListener): () => void {
   moneyHiddenListeners.add(listener);
   return () => {
     moneyHiddenListeners.delete(listener);
+  };
+}
+
+type ClockInRequiredListener = () => void;
+const clockInRequiredListeners = new Set<ClockInRequiredListener>();
+
+/** Subscribe to « this save waits for her arrival at the borne » (423 + `clock_in_required`). */
+export function onClockInRequired(listener: ClockInRequiredListener): () => void {
+  clockInRequiredListeners.add(listener);
+  return () => {
+    clockInRequiredListeners.delete(listener);
   };
 }
 
@@ -536,10 +563,14 @@ async function throwIfNotOk(response: Response): Promise<void> {
     let errorMessage = rawStatusLine;
     // The backend's optional machine-readable failure tag (`{ error, code }`) — see ApiErrorCode.
     let errorCode: string | undefined;
+    let errorDetails: Record<string, unknown> | undefined;
     try {
       const errorData = await response.json();
       if (errorData && typeof errorData.code === 'string' && errorData.code) {
         errorCode = errorData.code;
+      }
+      if (errorData && typeof errorData === 'object' && !Array.isArray(errorData)) {
+        errorDetails = errorData as Record<string, unknown>;
       }
       // Some endpoints return the failure reason as a bare JSON string (e.g. BadRequest(result.Error)).
       // Surface it instead of falling back to the generic "HTTP 400: ..." message.
@@ -626,9 +657,19 @@ async function throwIfNotOk(response: Response): Promise<void> {
       relayRefusedListeners.forEach((listener) => listener());
     }
 
+    // A save refused before her arrival: the gate re-reads and covers the screen (pointage-obligatoire AC-3).
+    if (errorCode === ApiErrorCode.ClockInRequired) {
+      clockInRequiredListeners.forEach((listener) => listener());
+    }
+
     // A screen still open when the cabinet was hidden from another PC: re-read, and the page swaps for its card.
     if (errorCode === ApiErrorCode.MoneyHidden) {
       moneyHiddenListeners.forEach((listener) => listener());
+    }
+
+    // The demo's refusal: one sentence the banner and the toast recognise, whatever the server worded.
+    if (errorCode === ApiErrorCode.DemoReadOnly) {
+      errorMessage = DEMO_READ_ONLY_MESSAGE;
     }
 
     // The one refusal every screen can act on, in exactly one way: go and change the password.
@@ -643,7 +684,7 @@ async function throwIfNotOk(response: Response): Promise<void> {
       secondFactorRequiredListeners.forEach((listener) => listener());
     }
 
-    throw new ApiError(response.status, errorMessage, undefined, errorCode);
+    throw new ApiError(response.status, errorMessage, undefined, errorCode, errorDetails);
   }
 }
 
@@ -732,8 +773,9 @@ async function handleRequest<T>(
       const canRetry = !explicit && attempt === 0 && err instanceof ApiError && err.status === 401;
       if (canRetry) {
         // Force a real renewal: the token we just used is the cached one, so without this the retry would
-        // replay the identical rejected token and the 401 would surface to the user (AC-5.7).
-        token = await getAccessToken(true);
+        // replay the identical rejected token and the 401 would surface to the user (AC-5.7). Passing the refused
+        // token is what lets a burst of refusals share ONE renewal (see `getAccessToken`).
+        token = await getAccessToken(true, token);
         continue;
       }
 
@@ -774,16 +816,29 @@ async function handleRequest<T>(
  * (security-hardening plan risk R-4). Renewal logic can only live in one place if acquisition does.
  *
  * If you need a token in a new module, import this — do not re-implement the fetch.
+ *
+ * ⚠️ **A forced renewal is single-flight too, and `rejectedToken` is what makes that safe.** It used to drop the
+ * exchange in flight and open its own, so three requests refused at once opened three exchanges with the same
+ * cookie — and the server, which accepts only the current credential and the one before it, read the third as a
+ * stolen one and ended the session (« Session interrompue », 12 on prod in 60 days, 11 in the Windows app). Any
+ * exchange mints a NEW token, so joining one in flight is always right; and a cached token other than the refused
+ * one was minted after it, by a sibling that already renewed.
  */
-export async function getAccessToken(forceRenew = false): Promise<string | null> {
+export async function getAccessToken(
+  forceRenew = false,
+  rejectedToken: string | null = null,
+): Promise<string | null> {
   if (!forceRenew && cachedToken && Date.now() < cachedToken.validUntilMs) {
     return cachedToken.token;
   }
 
-  // A forced renewal must not be served by a fetch that is already in flight for the *old* token.
   if (forceRenew) {
+    // A sibling already renewed past the refused token: use theirs instead of exchanging again.
+    if (cachedToken && cachedToken.token !== rejectedToken && Date.now() < cachedToken.validUntilMs) {
+      return cachedToken.token;
+    }
+    // Never serve the refused token again.
     cachedToken = null;
-    inFlightToken = null;
   }
 
   // ⚠️ The backoff is honoured by a FORCED renewal too, and that is the point rather than an oversight: a forced
@@ -794,8 +849,8 @@ export async function getAccessToken(forceRenew = false): Promise<string | null>
     return null;
   }
 
-  // Single-flight: a page load fires many parallel API calls, and without this each one would open its
-  // own exchange.
+  // Single-flight: a page load (or a burst of 401s) fires many parallel API calls, and without this each one
+  // would open its own exchange.
   if (inFlightToken) {
     return inFlightToken;
   }
@@ -820,13 +875,49 @@ export function clearCachedAccessToken(): void {
   consecutiveTokenRateLimits = 0;
 }
 
+/** The Web Lock every window and tab of this origin takes before presenting the session cookie. */
+export const TOKEN_EXCHANGE_LOCK = 'apexa-token-exchange';
+
+function requestTokenExchange(): Promise<Response> {
+  return fetch('/bff/auth/token', {
+    credentials: 'include', // Include cookies for session
+    // A hung token exchange blocks EVERY call behind it, so this deadline is the one that matters most.
+    signal: deadline(REQUEST_TIMEOUT_MS),
+  });
+}
+
+/**
+ * One exchange at a time across every window of this browser, so two never present the same cookie.
+ *
+ * ⚠️ The in-memory single-flight above is per window: the Windows app's popups and a second tab each have their
+ * own, and three of them waking together sent the same cookie three times. The cookie jar is shared, so
+ * taking turns means each exchange presents the credential the previous one just set. Absent the API (an old
+ * renderer, a plain-HTTP LAN address), or after a holder has kept the lock past the deadline, it goes unlocked.
+ */
+async function exchangeTakingTurns(): Promise<Response> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (!locks || typeof locks.request !== 'function') {
+    return requestTokenExchange();
+  }
+
+  let acquired = false;
+  try {
+    return await locks.request(TOKEN_EXCHANGE_LOCK, { signal: deadline(REQUEST_TIMEOUT_MS) }, () => {
+      acquired = true;
+      return requestTokenExchange();
+    });
+  } catch (err) {
+    // Waited too long for a holder that never let go: exchanging is better than leaving every call stuck.
+    if (!acquired) {
+      return requestTokenExchange();
+    }
+    throw err;
+  }
+}
+
 async function fetchAccessToken(): Promise<string | null> {
   try {
-    const response = await fetch('/bff/auth/token', {
-      credentials: 'include', // Include cookies for session
-      // A hung token exchange blocks EVERY call behind it, so this deadline is the one that matters most.
-      signal: deadline(REQUEST_TIMEOUT_MS),
-    });
+    const response = await exchangeTakingTurns();
     if (response.ok) {
       const data = await response.json();
       const token: string | null = data.accessToken || null;

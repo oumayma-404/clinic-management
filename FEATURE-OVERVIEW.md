@@ -29,7 +29,7 @@ It is **multi-tenant by clinic** and ships in **two deployment topologies from o
 | 8 | **Lab orders** | Bons de prothèse with a 4-stage lifecycle, linked to the prosthetist's supplier record |
 | 9 | **Patient communication** | SMS + WhatsApp reminders (multi-tier, quiet hours), recall/relance, in-app feed, OS push notifications |
 | 10 | **Dashboard & worklists** | Period-comparable KPIs with drill-down, 6-month trend, act mix, customisable widgets, « À clôturer » worklist |
-| 11 | **Administration & compliance** | Role-based access, audit journal, 2FA, backups, recovery points, per-clinic data archive/restore, CSV import/export |
+| 11 | **Administration & compliance** | Role-based access, audit journal, optional 2FA, backups, recovery points, per-clinic data archive/restore, CSV import/export |
 | 12 | **Vendor operations** | Private platform console: portfolio, subscriptions, suspensions, WhatsApp messaging quotas |
 
 ---
@@ -145,7 +145,7 @@ Bons de prothèse with a 4-stage lifecycle (Envoyé → En cours → Reçu → P
 
 - **Roles**: admin · doctor · secretary, enforced server-side on every one of 32 controllers. The line is *per-patient money yes, clinic-wide money no* for reception, and *record yes, erase no* on the clinical file.
 - **Audit journal** (`/journal`): one row per mutated aggregate — actor, clinic, entity, action, changed-field summary — written by an EF interceptor, so no write path can forget it. Admin-only, paged.
-- **Two-factor authentication** (TOTP) with recovery codes, enrolment from a dedicated « Sécurité » screen, admin reset, and a **step-up challenge** guarding sensitive actions. Session-replay detection on refresh-token families.
+- **E-mail + password sign-in, with optional two-factor authentication** (TOTP, off by default since 2026-11-28 — `features/sign-in-without-authenticator/`): anyone turns it on or off in « Sécurité », with recovery codes and an admin reset. The sign-up link, an invitation and a password reset each open the session directly (a reset for an account holding 2FA sends it to the sign-in, where the code is asked). A **step-up** (the password or a code) guards the sensitive actions. Session-replay detection on refresh-token families.
 - **User management**: invite, activate/deactivate, role change, password reset. Self-registration creates a *pending* account an admin must activate.
 - **Public clinic self-signup** (hosted only): email-verified, single-use 32-byte token, neutral responses so the endpoint is not an enumeration oracle.
 - **Backups**: an hourly job, `pg_restore --list` verification whose failure fails the backup, a run ledger with « dernière sauvegarde réussie », retention that never empties the folder, a pre-migration safety dump, and a `restore-backup` console verb. Tools are auto-discovered, not configured.

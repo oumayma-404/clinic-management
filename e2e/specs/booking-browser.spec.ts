@@ -64,14 +64,14 @@ const submit = (dialog: any) =>
 /**
  * Chooses an existing patient through the searchable trigger.
  *
- * ⚠️ `getByPlaceholder(/Rechercher/).last()` — the header carries a global patient search with the same
+ * ⚠️ `getByPlaceholder(/Nom, téléphone ou N°/).last()` — the header carries a global patient search with the same
  * placeholder, and matching it instead is one of this repo's recorded probe failures.
  */
 async function pickExistingPatient(page: any, dialog: any, fullName: string) {
   await dialog.locator("button", { hasText: /^Patient existant$/ }).first().click()
   await dialog.locator("button", { hasText: /Choisir un patient/ }).first().click()
   const surname = fullName.split(" ")[1]
-  const search = page.getByPlaceholder(/Rechercher/).last()
+  const search = page.getByPlaceholder(/Nom, téléphone ou N°/).last()
   await search.fill(surname)
   const option = page.locator("[cmdk-item]", { hasText: surname }).first()
   await expect(option).toBeVisible()
@@ -203,7 +203,7 @@ test.describe("HP-2 · une confirmation ne duplique rien @mutating @t0", () => {
     // patient memory that BOOK-05/06 cover.
     await dialog.locator("button", { hasText: /^Patient existant$/ }).first().click()
     await dialog.locator("button", { hasText: /Choisir un patient/ }).first().click()
-    const search = page.getByPlaceholder(/Rechercher/).last()
+    const search = page.getByPlaceholder(/Nom, téléphone ou N°/).last()
     await search.fill(p.name.split(" ")[1])
     const option = page.locator("[cmdk-item]", { hasText: p.name.split(" ")[1] }).first()
     await expect(option).toBeVisible()
@@ -322,7 +322,7 @@ test.describe("HP-2 · l'éditeur de séances est toujours là @mutating @t0", (
 
     await dialog.locator("button", { hasText: /^Patient existant$/ }).first().click()
     await dialog.locator("button", { hasText: /Choisir un patient/ }).first().click()
-    const search = page.getByPlaceholder(/Rechercher/).last()
+    const search = page.getByPlaceholder(/Nom, téléphone ou N°/).last()
     await search.fill(p.name.split(" ")[1])
     await page.locator("[cmdk-item]", { hasText: p.name.split(" ")[1] }).first().click()
 

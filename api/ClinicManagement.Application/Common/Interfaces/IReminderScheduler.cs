@@ -42,6 +42,20 @@ public interface IReminderScheduler
     Task VoidForAppointmentAsync(Guid appointmentId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Brings every upcoming visit of a cabinet in line with its reminder settings <b>as they are now</b>: for each
+    /// future visit still on (scheduled / confirmed), unsent reminders are voided and re-enqueued by the same rule as
+    /// <see cref="RescheduleForAppointmentAsync"/>. A visit that already got a reminder (or whose send was attempted)
+    /// is left untouched, so no visit is reminded twice. A visit already inside its 24 h gets nothing (no catch-up).
+    /// Returns how many visits were re-synced.
+    ///
+    /// <para>⚠️ Reminders are otherwise enqueued only when a visit is created or edited, so without this a cabinet
+    /// the vendor switches on — or one resuming its own pause, or changing its send times — would leave every visit
+    /// already in its agenda with no SMS, or with the old times (owner, 2026-11-30: « 24 h avant le rendez-vous »).
+    /// Called after the change has committed, by whoever made it; best-effort like every member here.</para>
+    /// </summary>
+    Task<int> ResyncUpcomingForClinicAsync(Guid clinicId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Enqueues one recall (« relance ») message per configured channel for a patient, due immediately (the
     /// next dispatcher tick sends it, connectivity-gated). Distinct from booking reminders (its own subject),
     /// carries no appointment id. Best-effort — never throws back.

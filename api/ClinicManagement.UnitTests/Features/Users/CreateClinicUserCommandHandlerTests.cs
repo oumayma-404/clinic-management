@@ -31,6 +31,12 @@ public class CreateClinicUserCommandHandlerTests
         public Mock<IClinicContext> ClinicContext { get; } = new();
         public Mock<ILocalAuthService> LocalAuth { get; } = new();
         public Mock<IUnitOfWork> UnitOfWork { get; } = new();
+        public Mock<IStaffInvitationPolicy> InvitationPolicy { get; } = new();
+        public Mock<IStaffInvitationRepository> Invitations { get; } = new();
+        public Mock<IClinicRepository> Clinics { get; } = new();
+        public Mock<ITransactionalEmailSender> Email { get; } = new();
+        public Mock<IPublicAppUrlProvider> AppUrl { get; } = new();
+        public List<StaffInvitation> AddedInvitations { get; } = new();
         public List<User> Added { get; } = new();
         public List<Doctor> AddedDoctors { get; } = new();
 
@@ -52,6 +58,17 @@ public class CreateClinicUserCommandHandlerTests
             LocalAuth.Setup(a => a.GenerateTemporaryPassword()).Returns("Temp-Pass-42");
             LocalAuth.Setup(a => a.HashPassword(It.IsAny<string>())).Returns<string>(p => $"hash({p})");
             UnitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+            // A cabinet's own PC unless a test says otherwise: the temporary-password path every older case pins.
+            InvitationPolicy.SetupGet(p => p.InvitesStaffByLink).Returns(false);
+            AppUrl.SetupGet(a => a.IsConfigured).Returns(true);
+            AppUrl.SetupGet(a => a.BaseUrl).Returns("https://app.apexa.tn");
+            Invitations.Setup(r => r.AddAsync(It.IsAny<StaffInvitation>(), It.IsAny<CancellationToken>()))
+                .Callback<StaffInvitation, CancellationToken>((i, _) => AddedInvitations.Add(i))
+                .Returns(Task.CompletedTask);
+            Email.SetupGet(e => e.IsConfigured).Returns(true);
+            Email.Setup(e => e.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Application.Common.Email.EmailContent>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(TransactionalEmailResult.Sent);
         }
 
         public CreateClinicUserCommandHandler Handler() => new(
@@ -60,6 +77,11 @@ public class CreateClinicUserCommandHandlerTests
             ClinicContext.Object,
             LocalAuth.Object,
             UnitOfWork.Object,
+            InvitationPolicy.Object,
+            Invitations.Object,
+            Clinics.Object,
+            Email.Object,
+            AppUrl.Object,
             NullLogger<CreateClinicUserCommandHandler>.Instance);
     }
 
@@ -358,5 +380,96 @@ public class CreateClinicUserCommandHandlerTests
         Assert.True(result.IsFailure);
         Assert.Contains("existe déjà", result.Error);
         Assert.Contains("votre cabinet", result.Error);
+    }
+
+    // ---- cabinet-de-groupe US-3: one practitioner record per dentist ----------------------------------------------
+
+    private static DoctorPersonalInfoDto Practitioner() =>
+        new() { FirstName = "Nadia", LastName = "Trabelsi", Specialty = "Dentiste" };
+
+    private static Doctor RosterDentist(Harness h, Guid clinicId, string? userId = null, bool retired = false)
+    {
+        var doctor = new Doctor(Guid.NewGuid(), clinicId, "Nadia", "Trabelsi", "Dentiste");
+        if (userId != null) doctor.LinkToUser(userId);
+        if (retired) doctor.Retire();
+        h.Doctors.Setup(r => r.GetByIdAsync(doctor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(doctor);
+        return doctor;
+    }
+
+    [Fact]
+    public async Task An_Admin_Who_Is_Also_A_Dentist_Gets_A_Linked_Practitioner_Record()
+    {
+        var h = new Harness(Admin(ClinicId));
+        var command = Command("admin");
+        command.DoctorInfo = Practitioner();
+
+        var result = await h.Handler().Handle(command, default);
+
+        Assert.True(result.IsSuccess, result.Error);
+        var doctor = Assert.Single(h.AddedDoctors);
+        Assert.Equal(Assert.Single(h.Added).Id, doctor.UserId);
+    }
+
+    [Fact]
+    public async Task An_Admin_Invited_Without_Practitioner_Fields_Is_Still_No_Practitioner()
+    {
+        var h = new Harness(Admin(ClinicId));
+
+        var result = await h.Handler().Handle(Command("admin"), default);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Empty(h.AddedDoctors);
+    }
+
+    [Fact]
+    public async Task Inviting_The_Dentist_Of_An_Existing_Record_Links_It_Rather_Than_Creating_A_Second()
+    {
+        var h = new Harness(Admin(ClinicId));
+        var existing = RosterDentist(h, ClinicId);
+        var command = Command("doctor");
+        command.ExistingDoctorId = existing.Id;
+
+        var result = await h.Handler().Handle(command, default);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Empty(h.AddedDoctors);
+        Assert.Equal(Assert.Single(h.Added).Id, existing.UserId);
+        h.Doctors.Verify(r => r.Update(existing), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("linked")]
+    [InlineData("retired")]
+    [InlineData("other-clinic")]
+    public async Task A_Record_That_Cannot_Be_Linked_Is_Refused_And_Nothing_Is_Created(string why)
+    {
+        var h = new Harness(Admin(ClinicId));
+        var record = why switch
+        {
+            "linked" => RosterDentist(h, ClinicId, userId: "local|someone-else"),
+            "retired" => RosterDentist(h, ClinicId, retired: true),
+            _ => RosterDentist(h, OtherClinicId),
+        };
+        var command = Command("doctor");
+        command.ExistingDoctorId = record.Id;
+
+        var result = await h.Handler().Handle(command, default);
+
+        Assert.Equal(Application.Features.Users.PractitionerLink.UnavailableCode, result.Code);
+        Assert.Empty(h.Added);
+        Assert.Empty(h.AddedDoctors);
+    }
+
+    [Fact]
+    public async Task A_Secretary_Cannot_Be_Linked_To_A_Practitioner()
+    {
+        var h = new Harness(Admin(ClinicId));
+        var command = Command("secretary");
+        command.ExistingDoctorId = RosterDentist(h, ClinicId).Id;
+
+        var result = await h.Handler().Handle(command, default);
+
+        Assert.True(result.IsFailure);
+        Assert.Empty(h.Added);
     }
 }

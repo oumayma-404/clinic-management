@@ -9,6 +9,7 @@ import { DeleteClinicDialog } from "@/components/delete-clinic-dialog";
 import { ResetClinicPasswordDialog } from "@/components/reset-clinic-password-dialog";
 import { ResetSecondFactorDialog } from "@/components/reset-second-factor-dialog";
 import { SuspendDialog } from "@/components/suspend-dialog";
+import { StorageQuotaDialog } from "@/components/storage-quota-dialog";
 import { ConsoleApiError } from "@/lib/api/client";
 import {
   CLINIC_NOT_FOUND_CODE,
@@ -16,7 +17,8 @@ import {
   redirectIfPasswordChangeRequired,
   type PlatformClinicDetail,
 } from "@/lib/api/platform";
-import { EM_DASH, formatCount, formatDate, formatDateTime, formatFreshness, formatMoney } from "@/lib/format";
+import { EM_DASH, formatBytes, formatCount, formatDate, formatDateTime, formatFreshness, formatMoney } from "@/lib/format";
+import { remindersLine } from "@/lib/reminders-line";
 import { readSessionToken } from "@/lib/session";
 
 /**
@@ -122,6 +124,32 @@ export default async function CabinetDetailPage({ params }: PageProps) {
           </dl>
         </section>
 
+        {/* features/camera-photo-import phase 3 — what the cabinet stores against its ceiling, and the one action
+            « contactez APEXA pour augmenter l'espace » leads to. Absent where nothing is enforced. */}
+        {clinic.storageQuotaBytes > 0 ? (
+          <section aria-labelledby="storage-heading" className="rounded-lg border border-border bg-card p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 id="storage-heading" className="text-base font-semibold">
+                  Stockage
+                </h2>
+                <p className="mt-1 text-sm tabular-nums text-muted-foreground">
+                  {formatBytes(clinic.storageUsedBytes)} sur {formatBytes(clinic.storageQuotaBytes)} ·{" "}
+                  {Math.round((clinic.storageUsedBytes / clinic.storageQuotaBytes) * 100)} %
+                  {clinic.storageQuotaIsCustom ? " · quota propre à ce cabinet" : " · quota par défaut"}
+                </p>
+              </div>
+              <StorageQuotaDialog
+                clinicId={clinic.clinicId}
+                clinicName={clinic.name}
+                usedBytes={clinic.storageUsedBytes}
+                quotaBytes={clinic.storageQuotaBytes}
+                isCustom={clinic.storageQuotaIsCustom}
+              />
+            </div>
+          </section>
+        ) : null}
+
         <ActivityTrend trend={detail.trend} />
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -155,7 +183,12 @@ function Subscription({ detail }: { detail: PlatformClinicDetail }) {
         <h2 id="subscription-heading" className="text-base font-semibold">
           Abonnement et paiements
         </h2>
-        <RecordPaymentSheet clinicId={clinic.clinicId} clinicName={clinic.name} endsOn={clinic.endsOn} />
+        <RecordPaymentSheet
+          clinicId={clinic.clinicId}
+          clinicName={clinic.name}
+          endsOn={clinic.endsOn}
+          remindersOffered={detail.messaging !== null && !detail.messaging.remindersIncluded}
+        />
       </div>
 
       <dl className="mt-4 grid grid-cols-1 gap-x-4 gap-y-3 min-[380px]:grid-cols-2 lg:grid-cols-4">
@@ -196,6 +229,10 @@ function Subscription({ detail }: { detail: PlatformClinicDetail }) {
                   : "Ne couvre aucune période"}
                 {entry.reference ? ` · réf. ${entry.reference}` : ""}
               </p>
+
+              {entry.includesReminders && !entry.isCancelled ? (
+                <p className="mt-1 text-xs text-muted-foreground">{remindersLine(entry)}</p>
+              ) : null}
 
               {entry.isCancelled ? (
                 // In words, not only struck through: a strike-through is invisible to a screen reader and to a
@@ -344,6 +381,21 @@ function Administrator({ detail }: { detail: PlatformClinicDetail }) {
                 // retype an address off a screen is a capability removed for no reason.
                 <a className="underline underline-offset-4" href={`mailto:${detail.adminEmail}`}>
                   {detail.adminEmail}
+                </a>
+              ) : (
+                EM_DASH
+              )
+            }
+          />
+          <Figure
+            label="Téléphone"
+            value={
+              detail.clinic.clinicPhone ? (
+                <a
+                  className="underline underline-offset-4"
+                  href={`tel:${detail.clinic.clinicPhone.replace(/[^\d+]/g, "")}`}
+                >
+                  {detail.clinic.clinicPhone}
                 </a>
               ) : (
                 EM_DASH

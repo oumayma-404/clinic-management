@@ -132,7 +132,8 @@ public sealed class RelayHeartbeatCommandHandler : IRequestHandler<RelayHeartbea
                 ReturnReleased: relay.HasReleasedReturn(report.ReturnedHandbackId),
                 AssertionKey: report.HasAssertionKey || _assertionKeys is null || relay.PublicKey is null
                     ? null
-                    : _assertionKeys.SealFor(relay.AssertionKeyProtected, relay.PublicKey)));
+                    : _assertionKeys.SealFor(relay.AssertionKeyProtected, relay.PublicKey),
+                StaleCut: relay.IsStaleHolding(beat)));
         }
         catch (Exception ex) when (ex is not ConflictException)
         {

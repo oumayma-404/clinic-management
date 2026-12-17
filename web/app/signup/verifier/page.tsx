@@ -7,12 +7,15 @@ import { AlertCircle, CheckCircle2, Loader2, WifiOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { authApi } from "@/lib/api/auth"
+import { deviceName } from "@/lib/auth/device-name"
 import { getErrorMessage, isNetworkError } from "@/lib/errors"
 import { replaceUrl } from "@/lib/history"
+import { appSurface } from "@/lib/shell"
 
 type VerificationState =
   | { kind: "verifying" }
-  | { kind: "done"; clinicName: string; message: string }
+  | { kind: "opening"; clinicName: string }
+  | { kind: "done"; clinicName: string }
   | { kind: "refused"; message: string }
   | { kind: "offline"; message: string }
 
@@ -56,8 +59,15 @@ export default function SignUpVerifierPage() {
 
     setState({ kind: "verifying" })
     try {
-      const result = await authApi.verifySignUp(raw)
-      setState({ kind: "done", clinicName: result.clinicName, message: result.message })
+      const result = await authApi.verifySignUp(raw, { deviceLabel: deviceName(), clientSurface: appSurface() })
+      if (result.signedIn) {
+        // The link opened the session in this browser: straight into the cabinet. A full navigation so the new
+        // cookie is picked up by the middleware and the providers, the login screen's own way.
+        setState({ kind: "opening", clinicName: result.clinicName })
+        window.location.href = "/"
+        return
+      }
+      setState({ kind: "done", clinicName: result.clinicName })
     } catch (err) {
       // A lost connection is not a refused link: collapsing the two told a visitor on a weak mobile signal that a
       // still-valid single-use link was dead. Only a real 4xx says « ce lien ne vaut plus rien ».
@@ -117,15 +127,22 @@ export default function SignUpVerifierPage() {
           </Panel>
         )}
 
+        {state.kind === "opening" && (
+          <Panel
+            icon={<Loader2 className="size-8 animate-spin text-primary" aria-hidden="true" />}
+            title={`${state.clinicName} est prêt`}
+            description="Ouverture de votre cabinet…"
+          />
+        )}
+
+        {/* The cabinet exists but no session came back: the visitor signs in with the password they chose. */}
         {state.kind === "done" && (
           <Panel
             icon={<CheckCircle2 className="size-8 text-primary" aria-hidden="true" />}
-            title={`${state.clinicName} est créé`}
-            description={state.message}
+            title="Votre cabinet est prêt"
+            description={`${state.clinicName} est créé. Connectez-vous avec votre e-mail et votre mot de passe.`}
           >
-            {/* No session is issued here (the server sends no token and sets no cookie), so this is a link to the
-                login screen and not a redirect into the app — the visitor signs in with the password they chose. */}
-            <Button asChild className="w-full">
+            <Button asChild className="min-h-11 w-full">
               <Link href="/login">Se connecter</Link>
             </Button>
           </Panel>

@@ -10,10 +10,7 @@
  *
  *   provision-clinic  →  a one-time password, and MustChangePassword set
  *          ↓
- *   POST /auth/totp/enrol {email, password}            →  the secret to scan
- *   POST /auth/totp/enrol {email, password, totpCode}  →  confirmed, recovery codes returned ONCE
- *          ↓
- *   POST /auth/login                                   →  403 « ce compte doit changer son mot de passe »
+ *   POST /auth/login                                   →  a session flagged mustChangePassword
  *   POST /auth/change-password                         →  the password the suite will use
  *          ↓
  *   POST /procedure-types/initialize-defaults          →  the catalogue every scenario picks acts from
@@ -23,9 +20,9 @@
  * « Gingivectomie » for the legacy no-interval shape — and `procedureNamed` fails loudly rather than skipping,
  * because a suite that quietly tests nothing is the outcome all of this exists to prevent.
  *
- * ⚠️ **A TOTP code is single-use and the auth endpoints are rate-limited** (a tight per-account window plus a
- * per-address ceiling). So every step here waits for a fresh 30-second window rather than retrying inside one,
- * and a 429 is honoured rather than hammered.
+ * ⚠️ **The auth endpoints are rate-limited** (a tight per-account window plus a per-address ceiling), so a 429
+ * is honoured rather than hammered. The second factor is optional and off by default
+ * (`sign-in-without-authenticator`), so nothing makes this admin enrol: e-mail + password is the whole sign-in.
  */
 import crypto from "node:crypto"
 
@@ -57,24 +54,6 @@ if (!TEMP_PASSWORD) {
   )
   process.exit(1)
 }
-
-function totp(secret) {
-  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-  let bits = ""
-  for (const c of secret.replace(/[\s=]/g, "").toUpperCase()) bits += A.indexOf(c).toString(2).padStart(5, "0")
-  const bytes = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)))
-  const counter = Math.floor(Date.now() / 1000 / 30)
-  const buf = Buffer.alloc(8)
-  buf.writeUInt32BE(Math.floor(counter / 2 ** 32), 0)
-  buf.writeUInt32BE(counter >>> 0, 4)
-  const h = crypto.createHmac("sha1", bytes).update(buf).digest()
-  const o = h[h.length - 1] & 0xf
-  return ((h.readUInt32BE(o) & 0x7fffffff) % 1000000).toString().padStart(6, "0")
-}
-
-/** Waits for the next 30-second TOTP window — a code already accepted is refused inside the same one. */
-const nextWindow = () =>
-  new Promise((r) => setTimeout(r, (30 - (Math.floor(Date.now() / 1000) % 30) + 2) * 1000))
 
 async function post(path, body, token) {
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -110,36 +89,8 @@ const die = (what, r) => {
 
 console.log(`bootstrap → ${API}\n  account ${EMAIL}`)
 
-// ── 1. Enrol the second factor ─────────────────────────────────────────────────────────────────────────────
-// Anonymous by necessity: an account told « enrol first » has no session, that being the point.
-let r = await post("/auth/totp/enrol", { email: EMAIL, password: TEMP_PASSWORD })
-if (r.status !== 200) die("totp/enrol (step 1)", r)
-
-const enrolment = r.json?.value ?? r.json
-// The secret arrives either bare or inside an `otpauth://…?secret=` URI, depending on the build.
-const secret =
-  enrolment?.secret ??
-  enrolment?.sharedKey ??
-  (enrolment?.otpauthUri ?? enrolment?.uri ?? "").match(/secret=([A-Z2-7]+)/i)?.[1]
-if (!secret) throw new Error(`no TOTP secret in the enrolment response: ${JSON.stringify(enrolment).slice(0, 300)}`)
-
-/*
- * The API returns the secret **grouped in fours for a human to type** (« 44JL RTMW MGAV … »). `totp()` strips
- * whitespace so either form works here, but an env var carrying spaces has to be quoted by every consumer, and
- * the one that forgets fails with an arithmetically-correct-looking code. Normalised once, at the source.
- */
-const SECRET = secret.replace(/\s/g, "").toUpperCase()
-console.log(`  secret issued (${SECRET.length} chars, normalised from ${secret.length})`)
-
-await nextWindow()
-r = await post("/auth/totp/enrol", { email: EMAIL, password: TEMP_PASSWORD, totpCode: totp(SECRET) })
-if (r.status !== 200) die("totp/enrol (step 2)", r)
-const codes = (r.json?.value ?? r.json)?.recoveryCodes ?? []
-console.log(`  second factor confirmed; ${codes.length} recovery codes issued (not stored)`)
-
-// ── 2. Spend the one-time password ─────────────────────────────────────────────────────────────────────────
-await nextWindow()
-r = await post("/auth/login", { email: EMAIL, password: TEMP_PASSWORD, totpCode: totp(SECRET) })
+// ── 1. Spend the one-time password ─────────────────────────────────────────────────────────────────────────
+let r = await post("/auth/login", { email: EMAIL, password: TEMP_PASSWORD })
 if (r.status !== 200) die("login with the one-time password", r)
 let token = (r.json?.value ?? r.json)?.accessToken
 if (!token) throw new Error("login returned no accessToken")
@@ -152,14 +103,13 @@ r = await post(
 if (r.status !== 200) die("change-password", r)
 console.log("  password set")
 
-await nextWindow()
-r = await post("/auth/login", { email: EMAIL, password: PASSWORD, totpCode: totp(SECRET) })
+r = await post("/auth/login", { email: EMAIL, password: PASSWORD })
 if (r.status !== 200) die("login with the new password", r)
 const session = r.json?.value ?? r.json
 token = session.accessToken
 console.log("  signed in")
 
-// ── 3. The catalogue ──────────────────────────────────────────────────────────────────────────────────────
+// ── 2. The catalogue ──────────────────────────────────────────────────────────────────────────────────────
 r = await post("/procedure-types/initialize-defaults", {}, token)
 if (r.status !== 200 && r.status !== 201) die("procedure-types/initialize-defaults", r)
 
@@ -193,7 +143,6 @@ const clinicId = JSON.parse(Buffer.from(token.split(".")[1], "base64").toString(
 console.log("\n── ready ──")
 console.log(`CLINIC_EMAIL=${EMAIL}`)
 console.log(`CLINIC_PASSWORD=${PASSWORD}`)
-console.log(`CLINIC_TOTP_SECRET=${SECRET}`)
 console.log(`CLINIC_ID=${clinicId}`)
 
 // Machine-readable for CI: `node bootstrap.mjs … >> "$GITHUB_ENV"` would also pick up the log lines, so the
@@ -202,7 +151,7 @@ if (process.env.GITHUB_ENV) {
   const { appendFileSync } = await import("node:fs")
   appendFileSync(
     process.env.GITHUB_ENV,
-    `CLINIC_EMAIL=${EMAIL}\nCLINIC_PASSWORD=${PASSWORD}\nCLINIC_TOTP_SECRET=${secret}\nCLINIC_ID=${clinicId}\n`,
+    `CLINIC_EMAIL=${EMAIL}\nCLINIC_PASSWORD=${PASSWORD}\nCLINIC_ID=${clinicId}\n`,
   )
   console.log("(written to $GITHUB_ENV)")
 }

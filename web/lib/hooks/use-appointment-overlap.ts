@@ -4,6 +4,7 @@ import type { AppointmentDto } from '@/lib/api/types';
 import { format, startOfDay, endOfDay } from 'date-fns';
 import { parseDurationToMinutes } from '@/lib/utils';
 import { quoteFr } from "@/lib/format";
+import { isBusySlot } from '@/components/appointment-labels';
 
 interface OverlapOptions {
   /** Only fetch/compute while the dialog is open (avoids fetching for a closed, always-mounted dialog). */
@@ -22,18 +23,22 @@ export interface OverlapResult {
   /** French warning message naming the first conflict, or null when there is no overlap. */
   warning: string | null;
   /**
-   * True only for a clash with the SAME practitioner. Named for what it IS, not for what it used to cause: this no
-   * longer blocks Save. The collision is advisory, and the server offers an explicit override
-   * (`slot_taken` → `allowOverlap`), so this only drives how loudly the warning is styled.
+   * True when the server will answer `slot_taken` — same dentist, or no dentist on either side (`competesFor`).
+   * Not a block (the server offers `allowOverlap`); it only drives how loudly the warning is styled.
    */
   samePractitioner: boolean;
 }
 
+/** `AppointmentScheduling.CompetesFor`, term for term: no dentist on either side, or the same dentist. */
+export function competesFor(candidateDoctorId?: string | null, existingDoctorId?: string | null): boolean {
+  return !candidateDoctorId || !existingDoctorId || candidateDoctorId === existingDoctorId;
+}
+
 /**
  * Overlap detection for the appointment dialogs. Fetches the selected day's appointments once per day
- * via the existing appointmentsApi and classifies a conflict as either a clash with the same
- * practitioner (`samePractitioner` — the loud case, mirroring the server-side guard) or a softer overlap with
- * another practitioner. **Neither blocks**: the server treats a collision as advisory and offers an explicit
+ * via the existing appointmentsApi and classifies a conflict exactly as the server does: a competing clash
+ * (`samePractitioner` — the loud case, which the server refuses with `slot_taken`) or a softer overlap with
+ * another named dentist. **Neither blocks**: the server treats a collision as advisory and offers an explicit
  * override, so this hook only decides how the warning reads.
  *
  * A fetch failure silently disables the warning; cancelled / no-show
@@ -94,22 +99,27 @@ export function useAppointmentOverlap({
 
     if (conflicts.length === 0) return { warning: null, samePractitioner: false };
 
-    // A hard clash is one with the SAME practitioner being booked (other-doctor overlaps stay advisory).
-    const sameDoctor = doctorId ? conflicts.find((c) => c.doctorId && c.doctorId === doctorId) : undefined;
-    const conflict = sameDoctor ?? conflicts[0];
+    // The server's rule (`competesFor`): only a competing clash is refused with `slot_taken`, so only it reads loud.
+    const competing = conflicts.find((c) => competesFor(doctorId, c.doctorId));
+    const conflict = competing ?? conflicts[0];
     const time = format(new Date(conflict.appointmentDateTime), 'HH:mm');
     // The name is the PATIENT already in the slot — never the practitioner. The old copy read
     // « réservé pour ce praticien : « <nom> » », which named a patient right after the word "praticien" and so
-    // said the opposite of what it meant. A busy slot with no patient ("Occupé") has no name to show at all,
-    // so it gets its own wording rather than « patient : « Occupé » ».
-    const withWhom = conflict.patientName ? `patient : ${quoteFr(conflict.patientName)}` : 'créneau occupé';
+    // said the opposite of what it meant. A busy slot has no name to show at all, so it gets its own wording.
+    const withWhom = isBusySlot(conflict) ? 'créneau occupé' : `patient : ${quoteFr(conflict.patientName)}`;
 
-    if (sameDoctor) {
+    if (!competing) {
       return {
-        warning: `Ce praticien a déjà un rendez-vous à ${time} (${withWhom})`,
-        samePractitioner: true,
+        warning: `Chevauchement à ${time} avec ${conflict.doctorName || 'un autre praticien'} (${withWhom})`,
+        samePractitioner: false,
       };
     }
-    return { warning: `Chevauchement à ${time} avec un autre praticien (${withWhom})`, samePractitioner: false };
+    // The server's `SlotTakenMessage` cases, in its order.
+    const warning = !competing.doctorId
+      ? `Créneau déjà occupé au cabinet à ${time} (${withWhom})`
+      : doctorId
+        ? `Ce praticien a déjà un rendez-vous à ${time} (${withWhom})`
+        : `${competing.doctorName || 'Un praticien'} a déjà un rendez-vous à ${time} (${withWhom})`;
+    return { warning, samePractitioner: true };
   }, [enabled, date, startHour, startMinute, durationMinutes, doctorId, excludeAppointmentId, dayAppointments]);
 }

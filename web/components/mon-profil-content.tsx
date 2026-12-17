@@ -17,8 +17,11 @@ import { ApiError } from "@/lib/api/client"
 import type { DoctorProfileDto } from "@/lib/api/types"
 import { specialtyLabel } from "@/lib/specialties"
 import { DoctorWorkingHoursCard } from "@/components/doctor-working-hours-card"
+import { DoctorLeavesCard } from "@/components/doctor-leaves/doctor-leaves-card"
 import { acceptHint, refusalFor } from "@/lib/api/upload-policy"
 import { useUploadPolicy } from "@/lib/hooks/use-upload-policy"
+import { useDemo } from "@/lib/demo/demo-context"
+import { refuseInDemo } from "@/lib/demo/refuse-in-demo"
 
 /**
  * The icon chip both section headings on this page wear.
@@ -40,6 +43,7 @@ export function MonProfilContent() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const policy = useUploadPolicy("profile-image")
+  const { isDemo } = useDemo()
 
   const [ordreNumber, setOrdreNumber] = useState("")
   const [cachetFile, setCachetFile] = useState<File | null>(null)
@@ -104,6 +108,7 @@ export function MonProfilContent() {
     // holds it and choosing the same one fires no `change` event at all.
     e.target.value = ""
     if (!file) return
+    if (refuseInDemo(isDemo)) return
 
     // ⚠️ The served policy, not `image/*`. This field accepted every image type the OS knows while the server's
     // door takes PNG and JPEG only, so a WebP or a HEIC cachet was picked here, uploaded, and refused there.
@@ -288,6 +293,8 @@ export function MonProfilContent() {
 
       {/* § 5.4 / AC-P1.25 — a doctor edits their own hours. `profile.id` is the doctorId the endpoint wants. */}
       <DoctorWorkingHoursCard doctorId={profile.id} reloadKey={reloadKey} />
+
+      <DoctorLeavesCard doctorId={profile.id} />
 
       <div className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">Administrateur :</span> un admin peut définir le cachet et le

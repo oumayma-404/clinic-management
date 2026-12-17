@@ -59,6 +59,7 @@ public class CreateRecurringSeriesCommandHandler : IRequestHandler<CreateRecurri
     private readonly IAppointmentRepository _appointmentRepository;
     private readonly IPatientRepository _patientRepository;
     private readonly IDoctorRepository _doctorRepository;
+    private readonly IDoctorLeaveRepository _doctorLeaveRepository;
     private readonly IClinicRepository _clinicRepository;
     private readonly IProcedureTypeRepository _procedureTypeRepository;
     private readonly ICurrentClinicResolver _clinicResolver;
@@ -75,6 +76,7 @@ public class CreateRecurringSeriesCommandHandler : IRequestHandler<CreateRecurri
         IAppointmentRepository appointmentRepository,
         IPatientRepository patientRepository,
         IDoctorRepository doctorRepository,
+        IDoctorLeaveRepository doctorLeaveRepository,
         IClinicRepository clinicRepository,
         IProcedureTypeRepository procedureTypeRepository,
         ICurrentClinicResolver clinicResolver,
@@ -89,6 +91,7 @@ public class CreateRecurringSeriesCommandHandler : IRequestHandler<CreateRecurri
         _appointmentRepository = appointmentRepository;
         _patientRepository = patientRepository;
         _doctorRepository = doctorRepository;
+        _doctorLeaveRepository = doctorLeaveRepository;
         _clinicRepository = clinicRepository;
         _procedureTypeRepository = procedureTypeRepository;
         _clinicResolver = clinicResolver;
@@ -130,6 +133,14 @@ public class CreateRecurringSeriesCommandHandler : IRequestHandler<CreateRecurri
                 if (doctor == null || doctor.ClinicId != clinicId)
                     return Result<RecurringSeriesResultDto>.Failure("Praticien introuvable.");
             }
+
+            // Which dentist the series is for (cabinet-de-groupe US-1) — written back onto the request so the
+            // series row, every occurrence, the overlap test and the hours check all read the same one.
+            var practitioner = await AppointmentPractitioner.ResolveAsync(
+                _doctorRepository, clinicId, patient.Id, request.DoctorId, cancellationToken);
+            if (practitioner.IsFailure)
+                return Result<RecurringSeriesResultDto>.FailureFrom(practitioner);
+            request.DoctorId = practitioner.Value;
 
             // The series' act, resolved once and applied to every occurrence through `SetProcedures` below.
             //
@@ -263,7 +274,7 @@ public class CreateRecurringSeriesCommandHandler : IRequestHandler<CreateRecurri
                 if (!collides && !request.AllowOutsideWorkingHours)
                 {
                     var hoursCheck = await AppointmentScheduling.CheckWorkingHoursAsync(
-                        _doctorRepository, _clinicRepository, clinicId, request.DoctorId,
+                        _doctorRepository, _clinicRepository, _doctorLeaveRepository, clinicId, request.DoctorId,
                         occ, duration, cancellationToken);
                     if (hoursCheck.IsFailure)
                     {
@@ -312,12 +323,14 @@ public class CreateRecurringSeriesCommandHandler : IRequestHandler<CreateRecurri
             foreach (var appointment in createdAppointments)
             {
                 await _notificationGenerator.AppointmentCreatedAsync(
-                    clinicId, appointment.Id, actorUserId, patientName, appointment.AppointmentDateTime, cancellationToken);
+                    clinicId, appointment.Id, actorUserId, patientName, appointment.AppointmentDateTime,
+                    appointment.DoctorId, cancellationToken);
                 await _notificationGenerator.ScheduleAppointmentReminderAsync(
-                    clinicId, appointment.Id, patientName, appointment.AppointmentDateTime, cancellationToken);
+                    clinicId, appointment.Id, patientName, appointment.AppointmentDateTime, appointment.DoctorId,
+                    cancellationToken);
                 await _notificationGenerator.EnsurePostVisitReviewAsync(
                     clinicId, appointment.Id, appointment.DoctorId, patientName,
-                    appointment.AppointmentDateTime + appointment.Duration, cancellationToken);
+                    appointment.ExpectedEndUtc, cancellationToken, bookedByUserId: actorUserId);
                 await _reminderScheduler.ScheduleForAppointmentAsync(
                     clinicId, appointment.Id, patient.Id, patientName, appointment.AppointmentDateTime, cancellationToken);
                 _googleSyncDispatcher.Dispatch(appointment.Id, clinicId);

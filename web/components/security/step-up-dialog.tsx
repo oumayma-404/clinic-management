@@ -5,10 +5,11 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { PasswordInput } from '@/components/ui/password-input'
 import { Label } from '@/components/ui/label'
-import { FormErrorBanner } from '@/components/ui/form-error-banner'
+import { DemoRefusalNotice, FormErrorBanner } from '@/components/ui/form-error-banner'
 import { TotpCodeField } from '@/components/security/totp-code-field'
 import { securityApi } from '@/lib/api/security'
 import { getErrorMessage } from '@/lib/errors'
+import { useDemo } from '@/lib/demo/demo-context'
 
 interface StepUpDialogProps {
   open: boolean
@@ -17,9 +18,15 @@ interface StepUpDialogProps {
   action: string
   /** Shown above the fields, so the user knows what they are confirming. */
   purpose: string
-  /** Whether this account holds a factor — decides which proof is offered first. */
-  hasTotp: boolean
+  /**
+   * A first guess at whether this account holds a factor, shown until the dialog's own read lands — it re-reads on
+   * every open, since the factor may have been turned off after the caller read it. Only decides which proof is
+   * offered FIRST: the password is always accepted (`sign-in-without-authenticator`).
+   */
+  hasTotp?: boolean
   onConfirmed: (confirmationToken: string) => void
+  /** For an action that deletes something: the confirm is red and says what it does (§ 13). */
+  destructiveLabel?: string
 }
 
 /**
@@ -36,6 +43,11 @@ interface StepUpDialogProps {
  * ⚠️ **It says up front that failing costs nothing but this action.** Three wrong attempts refuse on the
  * step-up's own counter with the session untouched, and a user who thinks they are about to lock their account
  * out will not attempt it at all.
+ *
+ * ⚠️ **The password is always on offer** (`sign-in-without-authenticator`: the authenticator is optional, and
+ * every action accepts either proof). An account holding a code sees the code first, with « Utiliser mon mot de
+ * passe » beside it; an account without one — or one whose state could not be read — sees the password only.
+ * Unknown used to mean « show the code », which asked people with no authenticator for a code they did not have.
  */
 export function StepUpDialog({
   open,
@@ -44,12 +56,21 @@ export function StepUpDialog({
   purpose,
   hasTotp,
   onConfirmed,
+  destructiveLabel,
 }: StepUpDialogProps) {
   const [password, setPassword] = useState('')
   const [totpCode, setTotpCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Re-read on EVERY open; a caller's `hasTotp` is only a first guess until then — it was read when that caller
+  // mounted, and a page left open across an opt-out would otherwise ask for a code the account no longer has.
+  const [readHasTotp, setReadHasTotp] = useState<boolean | null>(null)
+  const accountHasTotp = readHasTotp ?? hasTotp ?? false
+  // Which proof is on screen: the code when the account has one, until « Utiliser mon mot de passe ».
+  const [usePassword, setUsePassword] = useState(false)
+  const showCode = accountHasTotp && !usePassword
   const fieldRef = useRef<HTMLInputElement>(null)
+  const { isDemo } = useDemo()
 
   useEffect(() => {
     if (!open) {
@@ -57,15 +78,33 @@ export function StepUpDialog({
       setTotpCode('')
       setError(null)
       setBusy(false)
+      setUsePassword(false)
+      setReadHasTotp(null)
     }
   }, [open])
+
+  useEffect(() => {
+    if (!open || isDemo) return
+    let cancelled = false
+    securityApi
+      .getTotpState()
+      .then((state) => {
+        if (!cancelled) setReadHasTotp(state.isEnrolled)
+      })
+      .catch(() => {
+        /* left at « password only » — the one proof every account has */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, isDemo])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
     setBusy(true)
     try {
-      const proof = hasTotp && totpCode ? { totpCode } : { password }
+      const proof = showCode ? { totpCode } : { password }
       const { confirmationToken } = await securityApi.stepUp(action, proof)
       onConfirmed(confirmationToken)
       onOpenChange(false)
@@ -77,11 +116,23 @@ export function StepUpDialog({
     }
   }
 
-  const body = (
+  // The demo dentist has no password or authenticator: the action is refused before any prompt (demo-cabinet FR-4).
+  const demoBody = (
+    <div className="space-y-4">
+      <DemoRefusalNotice />
+      <div className="flex justify-end">
+        <Button type="button" variant="outline" className="min-h-11" onClick={() => onOpenChange(false)}>
+          Fermer
+        </Button>
+      </div>
+    </div>
+  )
+
+  const body = isDemo ? demoBody : (
     <form onSubmit={submit} className="space-y-4">
       <FormErrorBanner message={error} />
 
-      {hasTotp ? (
+      {showCode ? (
         <TotpCodeField
           value={totpCode}
           onChange={setTotpCode}
@@ -105,6 +156,21 @@ export function StepUpDialog({
         </div>
       )}
 
+      {accountHasTotp && (
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto min-h-11 px-0"
+          disabled={busy}
+          onClick={() => {
+            setUsePassword((current) => !current)
+            setError(null)
+          }}
+        >
+          {showCode ? 'Utiliser mon mot de passe' : 'Utiliser un code de vérification'}
+        </Button>
+      )}
+
       <p className="text-sm text-muted-foreground">
         Votre session reste ouverte : une erreur ici n&apos;affecte que cette action.
       </p>
@@ -119,8 +185,13 @@ export function StepUpDialog({
         >
           Annuler
         </Button>
-        <Button type="submit" className="min-h-11" disabled={busy}>
-          {busy ? 'Vérification…' : 'Confirmer'}
+        <Button
+          type="submit"
+          variant={destructiveLabel ? 'destructive' : 'default'}
+          className="min-h-11"
+          disabled={busy}
+        >
+          {busy ? 'Vérification…' : (destructiveLabel ?? 'Confirmer')}
         </Button>
       </div>
     </form>

@@ -1,4 +1,5 @@
-﻿using ClinicManagement.Application.Common.Interfaces;
+﻿using ClinicManagement.Application.Features.Messaging;
+using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.DTOs;
 using ClinicManagement.Application.Features.Clinics.Commands;
@@ -24,6 +25,7 @@ public class UpdateClinicReminderSettingsCommandHandlerTests
     private readonly Mock<IReminderSecretProtector> _protector = new();
     private readonly Mock<IReminderSettingsProvider> _provider = new();
     private readonly Mock<IUnitOfWork> _uow = new();
+    private readonly Mock<IReminderScheduler> _scheduler = new();
 
     // Hosted default: a clinic may NOT aim an endpoint at a private address. Tests that need the LAN
     // behaviour set this up explicitly.
@@ -44,8 +46,8 @@ public class UpdateClinicReminderSettingsCommandHandlerTests
     }
 
     private UpdateClinicReminderSettingsCommandHandler Handler() =>
-        new(_settings.Object, _users.Object, _context.Object, _protector.Object, _provider.Object,
-            _endpointPolicy.Object, _vendorMessaging.Object, _uow.Object);
+        new(_settings.Object, _users.Object, Mock.Of<IClinicRepository>(), _context.Object, _protector.Object, _provider.Object,
+            _endpointPolicy.Object, _vendorMessaging.Object, _uow.Object, _scheduler.Object);
 
     private static User Local(string role) =>
         User.CreateLocalUser(ClinicId, role, $"{role}@clinic.com", "HASH", $"{role} name");
@@ -122,5 +124,130 @@ public class UpdateClinicReminderSettingsCommandHandlerTests
         Assert.True(result.Value!.SmsApiKeyConfigured);
         _protector.Verify(p => p.Protect(It.IsAny<string>()), Times.Never);
         _settings.Verify(r => r.UpdateAsync(existing, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // ---- sms-rappels-tunisie-sms ---------------------------------------------------------------------
+
+    /// <summary>Where the vendor sells messaging the SMS gateway is its own account: a typed one is refused by code.</summary>
+    [Theory]
+    [InlineData("https://sms.example/send", null, null)]
+    [InlineData(null, "MaClinique", null)]
+    [InlineData(null, null, "a-key")]
+    public async Task A_Typed_Sms_Gateway_Is_Refused_Where_The_Vendor_Provides_It(string? url, string? sender, string? key)
+    {
+        CallerIs(Local("admin"));
+        _vendorMessaging.SetupGet(v => v.SellsVendorMessaging).Returns(true);
+
+        var result = await Handler().Handle(Command(new UpdateReminderSettingsRequest
+        {
+            SmsApiUrl = url,
+            SmsSenderId = sender,
+            SmsApiKey = key,
+        }), CancellationToken.None);
+
+        Assert.Equal(MessagingRefusals.ManualSmsCode, result.Code);
+        _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Sms_Can_Still_Be_Switched_On_Where_The_Vendor_Provides_It()
+    {
+        CallerIs(Local("admin"));
+        _vendorMessaging.SetupGet(v => v.SellsVendorMessaging).Returns(true);
+        _settings.Setup(r => r.GetByClinicIdAsync(ClinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ClinicReminderSettings?)null);
+
+        var result = await Handler().Handle(Command(new UpdateReminderSettingsRequest
+        {
+            SmsEnabled = true,
+            LeadTimeHours = [24],
+            MessageTemplateBody = "Rappel le {date}.\nMerci de venir 10 min en avance.",
+        }), CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.True(result.Value!.SmsVendorManaged);
+        Assert.Equal(ReminderText.SmsMaxLength, result.Value.SmsMaxLength);
+    }
+
+    [Fact]
+    public async Task A_Wording_Over_One_Sms_Is_Refused_Before_Anything_Is_Saved()
+    {
+        CallerIs(Local("admin"));
+
+        var result = await Handler().Handle(Command(new UpdateReminderSettingsRequest
+        {
+            MessageTemplateBody = "Rappel le {date}. " + new string('x', 160),
+        }), CancellationToken.None);
+
+        Assert.Equal(ReminderTemplateRules.TooLongCode, result.Code);
+        _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_Send_Time_Outside_The_Choices_Is_Refused()
+    {
+        CallerIs(Local("admin"));
+
+        var result = await Handler().Handle(Command(new UpdateReminderSettingsRequest
+        {
+            LeadTimeHours = [24, 12, 6],
+        }), CancellationToken.None);
+
+        Assert.Equal(ReminderTemplateRules.LeadTimeCode, result.Code);
+        _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // ---- F1 (QA run 2): the visits already booked follow the cabinet's own switch and send times -------
+
+    private void Existing(bool smsEnabled, IReadOnlyList<int> leadTimes)
+    {
+        var existing = new ClinicReminderSettings(ClinicId);
+        existing.ApplyNonSecretSettings(smsEnabled, null, null, null, null, null, null, null, leadTimes, null);
+        _settings.Setup(r => r.GetByClinicIdAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+    }
+
+    private Task<Result<ReminderSettingsDto>> Save(bool smsEnabled, IReadOnlyList<int> leadTimes) =>
+        Handler().Handle(
+            Command(new UpdateReminderSettingsRequest { SmsEnabled = smsEnabled, LeadTimeHours = leadTimes }),
+            CancellationToken.None);
+
+    private void ResyncCalled(Times times) =>
+        _scheduler.Verify(s => s.ResyncUpcomingForClinicAsync(ClinicId, It.IsAny<CancellationToken>()), times);
+
+    [Fact]
+    public async Task Resuming_A_Pause_Resyncs_The_Visits_Already_Booked()
+    {
+        CallerIs(Local("admin"));
+        Existing(smsEnabled: false, leadTimes: [24]);
+
+        var result = await Save(smsEnabled: true, leadTimes: [24]);
+
+        Assert.True(result.IsSuccess);
+        ResyncCalled(Times.Once());
+    }
+
+    [Fact]
+    public async Task Changing_The_Send_Times_Resyncs_The_Visits_Already_Booked()
+    {
+        CallerIs(Local("admin"));
+        Existing(smsEnabled: true, leadTimes: [24]);
+
+        var result = await Save(smsEnabled: true, leadTimes: [24, 12]);
+
+        Assert.True(result.IsSuccess);
+        ResyncCalled(Times.Once());
+    }
+
+    // A save that changes nothing about who gets a reminder and when touches no visit.
+    [Fact]
+    public async Task A_Save_That_Changes_No_Scheduling_Resyncs_Nothing()
+    {
+        CallerIs(Local("admin"));
+        Existing(smsEnabled: true, leadTimes: [24]);
+
+        var result = await Save(smsEnabled: true, leadTimes: [24]);
+
+        Assert.True(result.IsSuccess);
+        ResyncCalled(Times.Never());
     }
 }

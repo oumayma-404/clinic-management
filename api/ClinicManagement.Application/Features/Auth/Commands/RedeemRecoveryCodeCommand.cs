@@ -25,6 +25,9 @@ public class RedeemRecoveryCodeCommand : IRequest<Result<LoginResultDto>>
     public string Email { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
     public string RecoveryCode { get; set; } = string.Empty;
+
+    /// <summary>Where the sign-in comes from — see <c>LoginCommand.ClientSurface</c>.</summary>
+    public string? ClientSurface { get; set; }
 }
 
 public class RedeemRecoveryCodeCommandHandler
@@ -131,15 +134,15 @@ public class RedeemRecoveryCodeCommandHandler
             _attemptTracker.ClearForCurrentSource(user.Id);
 
             // ⚠️ The point of this whole path for a cabinet with ONE administrator. Signing in was never the
-            // problem — the account is still bound to the authenticator that was lost, and every other way to
-            // move it demands a code from that device: `DisableTotpCommand` and
-            // `RegenerateRecoveryCodesCommand` both do, and `EnrolTotpCommand` refuses an account already
-            // enrolled. So a sole admin could enter eight times, replace nothing, and be locked out for good on
+            // problem — the account is still bound to the authenticator that was lost: `RegenerateRecoveryCodesCommand`
+            // demands a code from that device and `EnrolTotpCommand` refuses an account already enrolled. (Since
+            // 2026-11-29 « Désactiver » asks no code, but turning the factor off is not moving it to a new phone.) So a sole admin could enter eight times, replace nothing, and be locked out for good on
             // the ninth. This opens a short window in which they may re-enrol, earned by the two things they
             // just proved: the password, and a single-use code that IS a second factor.
             user.GrantTotpReplacement(ReplacementWindow);
 
             user.RecordSuccessfulLogin();
+            user.RecordPhoneAppSignIn(request.ClientSurface);
 
             // A sign-in, so it opens a chain exactly as the ordinary ladder does (FR-1.6) — staged before the
             // single save, for the reason `LoginCommand` states.

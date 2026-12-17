@@ -208,6 +208,7 @@ public class AppointmentAutomaticWriteConcurrencyTests
         _appointments.Object,
         new Mock<IProcedureTypeRepository>().Object,
         new Mock<IDoctorRepository>().Object,
+        new Mock<IDoctorLeaveRepository>().Object,
         new Mock<IClinicRepository>().Object,
         new Mock<ITreatmentPlanRepository>().Object,
         _clinicResolver.Object,
@@ -216,6 +217,7 @@ public class AppointmentAutomaticWriteConcurrencyTests
         new Mock<IAppointmentGoogleSyncDispatcher>().Object,
         new Mock<INotificationGenerator>().Object,
         new Mock<IReminderScheduler>().Object,
+        NoLabOrders.Repository(),
         NullLogger<UpdateAppointmentCommandHandler>.Instance);
 
     private Appointment Booked()

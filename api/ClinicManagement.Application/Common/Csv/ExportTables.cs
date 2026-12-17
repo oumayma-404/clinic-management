@@ -35,6 +35,7 @@ public static class ExportTables
             "Motif de consultation",
             "Antécédents médicaux", "Allergies", "Tabac", "Tabac (par jour)",
             "Contact d'urgence", "Téléphone d'urgence", "Adressé par",
+            "Profession", "Situation familiale", "Pays d'origine",
             "Archivé", "Inscrit le");
 
         foreach (var p in patients)
@@ -65,6 +66,9 @@ public static class ExportTables
                 CsvCell.Text(p.EmergencyContactName),
                 CsvCell.Text(p.EmergencyContactPhone),
                 CsvCell.Text(p.ReferredBy),
+                CsvCell.Text(p.Occupation),
+                CsvCell.Text(p.MaritalStatus),
+                CsvCell.Text(p.CountryOfOrigin),
                 CsvCell.YesNo(p.IsArchived),
                 CsvCell.Date(p.CreatedAt));
         }
@@ -236,7 +240,7 @@ public static class ExportTables
     {
         var table = CsvTable.Create(
             "Date et heure", "Durée (min)", "Patient", "Praticien", "Actes prévus", "Statut",
-            "Facture", "Notes");
+            "Retard (min)", "Facture", "Notes");
 
         foreach (var a in appointments)
         {
@@ -254,6 +258,7 @@ public static class ExportTables
                 CsvCell.Text(a.DoctorName),
                 CsvCell.Text(acts),
                 CsvCell.Text(FrenchAppointmentStatus(a.Status)),
+                CsvCell.Number(a.LateArrivalMinutes),
                 CsvCell.Text(a.InvoiceNumber),
                 CsvCell.Text(a.Notes));
         }

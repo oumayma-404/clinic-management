@@ -102,7 +102,7 @@ public class SendRecallCommandHandler : IRequestHandler<SendRecallCommand, Resul
     private static string FailureMessage(RecallDispatchOutcome outcome) => outcome switch
     {
         RecallDispatchOutcome.NoChannelConfigured =>
-            "Aucun canal de rappel (SMS ou WhatsApp) n'est activé : la relance n'a pas été envoyée. "
+            "Aucun canal de rappel n'est activé : la relance n'a pas été envoyée. "
             + "Activez un canal dans « Paramètres → Rappels », ou utilisez « Marquer comme contacté » "
             + "après avoir appelé le patient.",
         RecallDispatchOutcome.NoDeliverablePhone =>

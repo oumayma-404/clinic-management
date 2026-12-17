@@ -48,12 +48,14 @@ import {
 import { AlertTriangle, Plus, Repeat } from "lucide-react"
 import { EmptyState } from "@/components/ui/empty-state"
 import { appointmentsApi, type CreateRecurringSeriesPayload } from "@/lib/api/appointments"
-import { patientsApi } from "@/lib/api/patients"
+import { PatientPicker } from "@/components/patients/patient-picker"
 import { useDoctors } from "@/lib/hooks/use-doctors"
 import { useProcedureTypes } from "@/lib/hooks/use-catalogues"
 import { ApiError } from "@/lib/api/client"
-import type { PatientDto, ProcedureTypeDto, RecurringAppointmentDto } from "@/lib/api/types"
+import type { ProcedureTypeDto, RecurringAppointmentDto } from "@/lib/api/types"
 import { PatientNameLink } from "@/components/patient-name-link"
+import { showErrorToast } from "@/lib/errors"
+import { listSearchPlaceholder } from "@/lib/patient-search"
 
 // ---- Helpers ---------------------------------------------------------------------------------------
 
@@ -69,7 +71,6 @@ const NO_PROCEDURE = "none"
 const frequencyLabel = (pattern: string): string =>
   FREQUENCY_OPTIONS.find((o) => o.value === pattern)?.label ?? pattern
 
-const patientLabel = (p: PatientDto): string => `${p.firstName} ${p.lastName}`.trim()
 
 const formatDateTime = (iso: string | null | undefined): string => {
   if (!iso) return "—"
@@ -108,12 +109,11 @@ type EndMode = "count" | "date"
 interface NewSeriesDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  patients: PatientDto[]
   procedureTypes: ProcedureTypeDto[]
   onCreated: () => void
 }
 
-function NewSeriesDialog({ open, onOpenChange, patients, procedureTypes, onCreated }: NewSeriesDialogProps) {
+function NewSeriesDialog({ open, onOpenChange, procedureTypes, onCreated }: NewSeriesDialogProps) {
   /*
    * The practitioner, and it is **required** — exactly as it is in the single-appointment dialog.
    *
@@ -246,7 +246,7 @@ function NewSeriesDialog({ open, onOpenChange, patients, procedureTypes, onCreat
         outsideWorkingHours: result.outsideWorkingHours ?? [],
       })
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Échec de la création de la série")
+      showErrorToast(err, "Échec de la création de la série")
     } finally {
       setSaving(false)
     }
@@ -337,18 +337,12 @@ function NewSeriesDialog({ open, onOpenChange, patients, procedureTypes, onCreat
             <Label htmlFor="patient">
               Patient <span className="text-destructive">*</span>
             </Label>
-            <Select value={patientId} onValueChange={setPatientId}>
-              <SelectTrigger id="patient" className="w-full">
-                <SelectValue placeholder="Sélectionner un patient" />
-              </SelectTrigger>
-              <SelectContent>
-                {patients.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {patientLabel(p)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <PatientPicker
+              id="patient"
+              value={patientId}
+              onChange={(patient) => setPatientId(patient.id)}
+              emptyLabel="Sélectionner un patient"
+            />
             {errors.patientId && <p className="text-xs text-destructive">{errors.patientId}</p>}
           </div>
 
@@ -583,7 +577,6 @@ function RecurringSeriesScreen() {
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [patients, setPatients] = useState<PatientDto[]>([])
   const { items: procedureTypes } = useProcedureTypes()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [cancelTarget, setCancelTarget] = useState<RecurringAppointmentDto | null>(null)
@@ -629,24 +622,6 @@ function RecurringSeriesScreen() {
   // Features/Appointments/Commands, so creating or cancelling a series anywhere emits `appointments`.
   useClinicRealtime(RealtimeResource.Appointments, loadSeries)
 
-  // Reference data for the create form — fetched once. Failures are non-blocking (the list still shows).
-  useEffect(() => {
-    let active = true
-    ;(async () => {
-      try {
-        const patientsData = await patientsApi.list()
-        if (!active) return
-        setPatients(patientsData)
-      } catch (err) {
-        if (!active) return
-        toast.error(err instanceof ApiError ? err.message : "Échec du chargement des données du formulaire")
-      }
-    })()
-    return () => {
-      active = false
-    }
-  }, [])
-
   const handleCancel = (s: RecurringAppointmentDto) => {
     setCancelTarget(s)
     setCancelOpen(true)
@@ -689,7 +664,7 @@ function RecurringSeriesScreen() {
       setCancelTarget(null)
       await loadSeries()
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Échec de l'annulation de la série")
+      showErrorToast(err, "Échec de l'annulation de la série")
     } finally {
       setCancelling(false)
     }
@@ -748,7 +723,7 @@ function RecurringSeriesScreen() {
                     id="series-search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Rechercher une série (patient, praticien, notes)…"
+                    placeholder={listSearchPlaceholder("Praticien", "notes")}
                   />
                 </div>
                 <CardList
@@ -873,7 +848,6 @@ function RecurringSeriesScreen() {
         <NewSeriesDialog
           open={dialogOpen}
           onOpenChange={setDialogOpen}
-          patients={patients}
           procedureTypes={procedureTypes}
           onCreated={loadSeries}
         />

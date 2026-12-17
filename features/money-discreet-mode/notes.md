@@ -1,7 +1,11 @@
 # Mode discret — what shipped
 
-One admin press hides the cabinet's clinic-wide money on every device; an authenticator code brings it back.
+One admin press hides the cabinet's clinic-wide money on every device; the admin's password (or code) brings it back.
 Display only — no money row is touched.
+
+> ⚠️ **Changed 2026-11-28 by `sign-in-without-authenticator`:** the second factor became optional and off by
+> default, so « Afficher » is an ordinary step-up (**password or code**) and hiding needs no factor. The two bullets
+> below about the authenticator and `CodeOnlyActions` are history; the step-up has no code-only action any more.
 
 ## The pieces
 

@@ -6,6 +6,7 @@
 |---|---|
 | `docker-compose.hosted.yml` | **`HostedMultiTenant`** — the deployment. The product's **own** accounts; many clinics, one backend, each clinic running the Windows desktop client and reaching it over the internet. **This is the file you bring up.** |
 | `docker-compose.prod.yml` | The shared **infrastructure base**: certs, postgres, minio, caddy, backup, pitr. Not runnable on its own. |
+| `docker-compose.demo.yml` | **Optional overlay** — the public demo cabinet (demo.apexa.tn) beside production, own database/keys/bucket, capped. Off unless the server's `.env` has `DEMO_DOMAIN`. Runbook: [`demo/README.md`](demo/README.md). |
 
 ⚠️ `docker-compose.prod.yml` used to be a deployment in its own right — `CloudBrowser`, logging in through Auth0.
 That kind is **retired** with Auth0, and its `api`/`web` services are gone from the file. What remains is the
@@ -54,7 +55,7 @@ every one of them fails **quietly** if wrong. Each is commented in place; in sho
 
 | Key | Omitting it |
 |---|---|
-| `Deployment__Profile=HostedMultiTenant` | **startup throws.** The fallback used to derive `CloudBrowser` from a non-`Local` `Auth:Mode`; that kind is retired, and the two survivors disagree about accounts, storage, subscriptions and the second factor — so guessing between them is refused rather than silently wrong |
+| `Deployment__Profile=HostedMultiTenant` | **startup throws.** The fallback used to derive `CloudBrowser` from a non-`Local` `Auth:Mode`; that kind is retired, and the two survivors disagree about accounts, storage and subscriptions — so guessing between them is refused rather than silently wrong |
 | `DataProtection__KeyRingPath=/keys` **+ the `dataprotection_keys` volume** | **startup fails loud** without the key (by design). With the key but **no volume** it works — until the first redeploy, after which every clinic's reminder credentials are undecryptable and each channel reports « non configuré » with nothing in any log tying that to a deployment |
 | `AUTH_MODE=local` (web) | nothing, now — `resolveAuthMode()` returns `'local'` whatever the env says. Kept as a literal because it is still a **build** ARG (`/login` is statically prerendered) and because an env var that silently stopped mattering is worth stating rather than deleting |
 | `API_INTERNAL_URL=http://api:5000/api` (web) | login, refresh and change-password 500 — and only those, because only the BFF fetches server-side |
@@ -88,6 +89,11 @@ pulls and restarts.
 gigabytes of RAM and minutes of CPU. Doing that on the box that is meanwhile serving clinics is the one avoidable
 self-inflicted outage in this design — and it is what lets a modest VPS (4 vCPU) host this comfortably.
 
+**The last step gives the disk back.** Once the new stack answers `/health`, the workflow removes every image no
+container uses and any build cache unused for a week, then writes the disk usage to the run summary — a warning
+from 80 %. Nothing did that before, and on 2026-11-20 the full disk (old images, build cache, and WAL Backblaze
+was refusing) stopped Postgres. ⚠️ It never touches volumes: those hold the database and the patient files.
+
 ### One-time server preparation
 
 ```bash
@@ -118,7 +124,7 @@ more. That file was the bring-up step the first server never had, and nothing no
 
 ⚠️ **The workflow excludes both from what it ships, by name.** They are also gitignored, so they are not in
 the runner's checkout to begin with — the exclusion is the second statement of an invariant worth relying on.
-A deploy able to overwrite them could make every administrator's second factor and every clinic's reminder
+A deploy able to overwrite them could make every second factor and every clinic's reminder
 credentials undecryptable, with nothing in any log saying why.
 
 ### What to set in GitHub
@@ -147,32 +153,54 @@ it in repo settings and every deploy needs an approval, with no change to this f
 ### Ce qu'un cabinet voit pendant un déploiement
 
 **Rien.** C'est un objectif, pas une évidence : jusqu'au 2026-09-01 un déploiement était une panne de 25
-secondes, et elle a été mesurée en atteignant un cabinet en pleine séance à 10h34.
+secondes, et jusqu'au 2026-11-30 une application **figée ~30 s** (09:39:53 → 09:40:24 ce jour-là) — les
+requêtes retenues par Caddy au lieu d'échouer, mais un écran qui ne répond plus.
 
-Ce qui se passe réellement : `docker compose up -d` **arrête** l'unique conteneur `clinic-api-prod` avant de
-démarrer le nouveau — `container_name:` en épingle une seule instance, donc l'ancienne et la nouvelle ne se
-recouvrent jamais. `web` et `console` suivent. Pendant ces secondes-là le conteneur n'existe plus, et il
-disparaît même du DNS interne de Docker (`lookup api on 127.0.0.11:53: server misbehaving` dans le journal de
-Caddy). Trois réglages font que personne ne le remarque :
+Pourquoi c'était figé : `container_name:` épingle **une** instance par service, donc `docker compose up -d` ne
+peut qu'**arrêter** l'ancienne puis **démarrer** la nouvelle — et entre les deux, plus personne ne répond. Et
+chaque déploiement redémarrait aussi **la base** (voir plus bas). Ce qui le rend invisible maintenant :
 
 | Où | Réglage | Ce qu'il empêche |
 |---|---|---|
-| `Caddyfile` | `lb_try_duration 45s` sur `/api/*`, `/hub/*`, les pages et les deux routes de la console | Caddy **retient** la requête et re-compose toutes les 250 ms au lieu de renvoyer un 502 immédiat. Le poste voit une requête lente, jamais une erreur |
-| `docker-compose.hosted.yml` | `healthcheck:` + `stop_grace_period: 30s` sur `api`, `web`, `console` | Le déploiement sait distinguer « démarré » de « prêt », et une écriture en cours se termine au lieu d'être tuée à 10 s |
-| `deploy-hosted.yml` | `up -d --wait --wait-timeout 180` | L'étape suivante ne s'exécute plus par-dessus une API encore en train de démarrer — c'est ainsi que la réparation de Caddy venait empiler une deuxième coupure sur la première |
+| `swap-service.sh` | une **doublure** de la nouvelle version (`<nom>-standin`, lancée par `compose run --use-aliases`) répond sous le même nom pendant que `api`, `web`, `console` sont recréés | le trou entre l'arrêt de l'ancienne et la disponibilité de la nouvelle — il n'y a plus de moment sans réponse |
+| `build-local-images.sh` | `certs`, `postgres`, `backup`, `pitr` ne sont reconstruits **que si leurs fichiers ont changé** | le redémarrage de la base à chaque déploiement |
+| `Caddyfile` | `lb_try_duration 45s` sur `/api/*`, `/hub/*`, les pages et les deux routes de la console | filet de sécurité : sur un déploiement « stop-first » ou un plantage, Caddy **retient** la requête au lieu d'un 502 |
+| `docker-compose.hosted.yml` | `healthcheck:` (+ `start_interval: 1s`) + `stop_grace_period: 30s` sur `api`, `web`, `console` | la doublure ne prend le trafic qu'une fois **prête** ; une écriture en cours se termine au lieu d'être tuée à 10 s |
+| `deploy-hosted.yml` | `breaking-migrations.sh` → `STOP_FIRST` | voir ci-dessous |
+
+⚠️ **Pendant quelques secondes, l'ancienne et la nouvelle version répondent ensemble — et la nouvelle a déjà
+migré la base.** Sans danger pour une colonne ou une table *ajoutée* ; fatal pour une colonne supprimée,
+renommée ou modifiée, que l'ancien code lit encore ; et un rattrapage de données (`UPDATE`, `INSERT`…) rate les
+lignes que l'ancien code écrit pendant ces secondes. Le workflow détecte ces migrations
+(`.github/scripts/breaking-migrations.sh`) et déploie alors **stop-first** : l'ancien gel de ~30 s, une seule
+fois. La case `stop_first` du workflow force ce mode. Pour garder un déploiement sans coupure, supprimer une
+colonne se fait **une version après** que le code a cessé de la lire.
 
 ⚠️ **`/health` est volontairement la seule route SANS `lb_try_duration`.** Tout le reste est la requête d'un
 cabinet et vaut mieux être retenu que refusé ; celle-ci fait l'inverse. Elle existe pour dire « l'API répond,
 maintenant », et une route qui attend 45 s avant d'admettre le contraire ment à la sonde du déploiement comme à
-n'importe quelle supervision. Personne à un bureau ne la charge.
+n'importe quelle supervision. Personne à un bureau ne la charge. Avec la doublure, elle ne voit plus de trou non
+plus (0 échec sur 223 appels pendant un échange mesuré, contre 124 sur 166 avec l'ancien `up -d`).
 
-⚠️ **La base de données, elle, n'est pas couverte.** `postgres` n'est recréé que lorsque **sa propre définition
-change** dans les fichiers compose expédiés — un déploiement qui ne change que le tag d'image la laisse
-tranquille (vérifiable sans rien casser : `docker compose … up -d --dry-run` liste ce qui serait recréé). Quand
-elle l'est, l'API attend qu'elle soit `service_healthy`, et c'était la moitié des 25 secondes : la sonde de
-`postgres` n'avait pas de `start_period`, donc le premier test n'arrivait que 10 s après le démarrage d'une base
-prête en moins d'une seconde. Elle en a un maintenant. **Un changement compose reste le déploiement le plus
-coûteux — regardez le `--dry-run` avant, et préférez une heure creuse.**
+⚠️ **La base redémarrait à CHAQUE déploiement, et ce guide affirmait le contraire.** Il disait « `postgres` n'est
+recréé que lorsque sa propre définition change » — c'était faux : le déploiement reconstruisait les quatre images
+locales, chaque reconstruction obtenait un **nouvel ID** (BuildKit y joint un enregistrement de provenance daté),
+et compose recréait `certs`, `postgres`, `pitr` et `backup` (journaux des déploiements du 2026-10-27 au
+2026-11-30). `build-local-images.sh` ne reconstruit plus qu'une image dont la **source** a changé, repérée par un
+second tag `<image>:src-<empreinte>`. **Ne lancez jamais `docker compose … build` à la main sur le serveur** :
+c'est exactement ce qui redémarre la base. Un changement sous `deploy/postgres/` la redémarre toujours — c'est
+alors voulu ; préférez une heure creuse.
+
+⚠️ **Le premier déploiement avec ce mécanisme reconstruit une dernière fois les quatre images** (aucune ne porte
+encore son tag `src-`), donc redémarre la base une dernière fois. Faites-le le soir.
+
+⚠️ **Une doublure restée en place** (`docker ps` montre `clinic-api-prod-standin`) veut dire que le conteneur
+réel n'est pas redevenu sain : elle a été laissée exprès pour que le service continue de répondre. Une fois
+`clinic-api-prod` sain : `docker stop clinic-api-prod-standin && docker rm clinic-api-prod-standin`. Le
+déploiement suivant la retire de toute façon.
+
+⚠️ **Un changement du `Caddyfile` coupe encore ~1 s** : le fichier est monté seul, donc Caddy est recréé
+(`config-freshness.sh`) au lieu d'être rechargé.
 
 ### Deploying, and rolling back
 
@@ -206,16 +234,21 @@ how the deployment runs stays in `docker-compose.hosted.yml`, where it is docume
 ```bash
 cd /opt/clinic-management/deploy
 export CLINIC_IMAGE_PREFIX=ghcr.io/<owner>/clinic CLINIC_IMAGE_TAG=<sha>
-docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml pull api web console
-docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml build certs postgres backup pitr
-docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml up -d --no-build
+COMPOSE="docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml"
+$COMPOSE pull api web console
+bash build-local-images.sh "$COMPOSE" certs postgres backup pitr
+bash swap-service.sh "$COMPOSE" api web console      # skip it to restart in place (the app freezes ~30 s)
+$COMPOSE up -d --no-build --wait
 ```
 
-⚠️ **The `build` line is not optional on a server that has never deployed.** `certs`, `postgres`, `backup` and
+⚠️ **The build line is not optional on a server that has never deployed.** `certs`, `postgres`, `backup` and
 `pitr` are local builds by design (they need their `deploy/` contexts anyway and cost seconds), so nothing pushes
 them — and `--no-build` then refuses to create them. Omitting it fails at the first container with
 `No such image: clinic-internal-certs:1`, naming an image no registry was ever supposed to hold. `postgres` and
-`pitr` share one image, so four services build three times. Cheap on every later run; the layers are cached.
+`pitr` share one image, which the script builds once.
+
+⚠️ **And it is a script, never `$COMPOSE build`:** a plain rebuild of unchanged sources gets a new image ID, and
+the `up` after it restarts the database (« Ce qu'un cabinet voit pendant un déploiement » above).
 
 ⚠️ **Always `--no-build` on the `up`.** Compose merge cannot *remove* the base file's `build:` section, so a
 plain `up -d` with a tag missing from the registry would quietly start a full rebuild on the production box
@@ -530,7 +563,7 @@ docker run --rm -v clinic-management_dataprotection_keys:/keys alpine grep -rl '
 docker exec clinic-api-prod env | grep -Ei 'password|apikey|token|secret' | grep -v '_FILE='
 ```
 
-⚠️ **Deleting a plaintext key file before its ciphertext has moved destroys every administrator's second factor
+⚠️ **Deleting a plaintext key file before its ciphertext has moved destroys every second factor
 at once.** `reprotect-secrets` exits `2` and *names* every row it could not decrypt — while one is listed, its
 old key is exactly what is still needed.
 
@@ -640,8 +673,9 @@ re-read** — a few minutes at most — with nobody signing out.
 
 **You buy the WhatsApp messages; a cabinet spends them.** Each practice gets a monthly allowance of WhatsApp
 appointment reminders, counted one per message actually sent; past it, reminders are **held** rather than dropped —
-they go out when you top the cabinet up, and nothing is lost. SMS is never counted, and an exhausted forfait never
-affects anything but WhatsApp reminders.
+they go out when you top the cabinet up, and nothing is lost. Since `sms-rappels-tunisie-sms` an **SMS counts one
+message too** — both channels are your account — so an exhausted forfait holds SMS reminders as well. The SMS gateway
+is set once for the whole deployment (`REMINDERS_SMS_*`, see `.env.hosted.example`); a cabinet only switches SMS on.
 
 Like subscriptions this is `HostedMultiTenant` only, decided by `Deployment__Profile` and by nothing an operator
 can set. Elsewhere the whole feature is **absent**: no screen section, no notifications, no enforcement, no daily
@@ -677,10 +711,11 @@ MESSAGING_CONTACT_EMAIL=facturation@…         # → Messaging__ContactEmail
 MESSAGING_CONTACT_PHONE=+216 …                # → Messaging__ContactPhone
 ```
 
-The first is what every **new** cabinet is provisioned with — read at provisioning time, so changing it does not
-move any existing cabinet's figure, which is what `messaging-grant` is for. Anything unreadable, absent or out of
-range falls back to **200** rather than throwing, because that value is read *while a clinic is being created* and a
-typo must not abort it.
+The first is the monthly forfait recorded when you switch a cabinet's reminders **on** in the console (cabinet file →
+« Rappels » → « Rappels inclus »). A cabinet starts with reminders off and 0 messages; what a cabinet does not spend
+in a month carries over to the next one and never expires. Changing the value does not move any existing cabinet's
+figure — that is the console's « Ajouter chaque mois » or `messaging-grant --add`. Anything unreadable, absent or out
+of range falls back to **200** rather than throwing.
 
 The other two are how a practice that has run out reaches you, and they appear **verbatim** on the cabinet's own
 « Rappels » screen beside « forfait épuisé ». Leave them unset and the screen states the exhaustion with no route
