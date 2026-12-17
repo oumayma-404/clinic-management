@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { ActivityTrend } from "@/components/activity-trend";
 import { CancelPeriodDialog } from "@/components/cancel-period-dialog";
 import { MessagingSection } from "@/components/messaging-section";
-import { RecordPaymentSheet, remindersLine } from "@/components/record-payment-sheet";
+import { RecordPaymentSheet } from "@/components/record-payment-sheet";
 import { DeleteClinicDialog } from "@/components/delete-clinic-dialog";
 import { ResetClinicPasswordDialog } from "@/components/reset-clinic-password-dialog";
 import { ResetSecondFactorDialog } from "@/components/reset-second-factor-dialog";
@@ -18,6 +18,7 @@ import {
   type PlatformClinicDetail,
 } from "@/lib/api/platform";
 import { EM_DASH, formatBytes, formatCount, formatDate, formatDateTime, formatFreshness, formatMoney } from "@/lib/format";
+import { remindersLine } from "@/lib/reminders-line";
 import { readSessionToken } from "@/lib/session";
 
 /**

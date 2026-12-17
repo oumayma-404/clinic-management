@@ -1,0 +1,195 @@
+{
+  "16": [
+    {
+      "id": "1e810b59-960e-449a-980c-f96227928bc7",
+      "hhmm": "08:30",
+      "minutes": 180
+    },
+    {
+      "id": "91067f71-5426-4796-b8a3-5e19890354bf",
+      "hhmm": "09:00",
+      "minutes": 30
+    },
+    {
+      "id": "116686f5-2377-4513-a7ef-02f72ed32ff9",
+      "hhmm": "09:00",
+      "minutes": 60
+    },
+    {
+      "id": "eb690e7d-9968-426d-aade-a45fcbaa36bb",
+      "hhmm": "09:15",
+      "minutes": 45
+    },
+    {
+      "id": "64c8d8d5-5cf5-49f7-89c5-03a8cd5dae27",
+      "hhmm": "09:30",
+      "minutes": 30
+    },
+    {
+      "id": "bcf683fe-357b-4c92-8f72-014cc5b387c4",
+      "hhmm": "09:45",
+      "minutes": 45
+    },
+    {
+      "id": "976a0b17-dafb-4ea2-9629-eacc600ef164",
+      "hhmm": "10:00",
+      "minutes": 30
+    },
+    {
+      "id": "d26e70b8-58cd-472a-b409-22c0681c9da8",
+      "hhmm": "10:00",
+      "minutes": 60
+    },
+    {
+      "id": "b988d67a-b264-4565-ad1f-42030ae1bdf3",
+      "hhmm": "10:30",
+      "minutes": 30
+    },
+    {
+      "id": "da8451e2-98ff-4203-b69f-cbabf719cf52",
+      "hhmm": "11:00",
+      "minutes": 30
+    }
+  ],
+  "17": [
+    {
+      "id": "c49fae15-bf90-40dc-9da4-5a5221b5881b",
+      "hhmm": "10:00",
+      "minutes": 30
+    },
+    {
+      "id": "0d08fbdb-0d59-4010-8a22-ce725d6a3e82",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "178e6e5a-8afb-4c3b-9289-f39d41950aff",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "5eb356a1-571d-4f37-86d7-d497938c03e2",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "cb44fbc1-1522-4beb-b35f-2f22a555f7f7",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "47f82f8e-44c1-49c2-a53d-a8c01d4f378c",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "569b2e1f-3ce8-49b8-99ce-fe2acc79015e",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "09116bac-915a-420f-837b-8f65bd74b5ee",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "ceeb8e43-eda5-41a6-bf88-71ba7b7b1af4",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "2a260bbf-5fe6-4bac-98ad-f238b19c0566",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "c773c239-131e-46cb-b5f7-6664c5833f48",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "b6fb74d1-5bf7-49cf-8dc1-e4e0f8dbdd8f",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "7803018a-132e-4946-93f6-493b4c7ad852",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "82f616c2-6c0c-4ae4-bd16-0638374a02cc",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "df5d7fd0-afdb-4d12-83f8-6c90720162f9",
+      "hhmm": "14:00",
+      "minutes": 30
+    },
+    {
+      "id": "7df7421b-92a7-40e8-b235-034832445281",
+      "hhmm": "14:00",
+      "minutes": 30
+    }
+  ],
+  "18": [
+    {
+      "id": "fd995531-c352-4eb2-aa0a-47151c513a75",
+      "hhmm": "10:00",
+      "minutes": 30
+    },
+    {
+      "id": "bd71f828-62ab-4b7f-9855-c9d19e8f3d8e",
+      "hhmm": "10:00",
+      "minutes": 30
+    },
+    {
+      "id": "3541e53b-6128-4143-9a24-8ddea5d2a492",
+      "hhmm": "10:00",
+      "minutes": 45
+    },
+    {
+      "id": "9b15948a-aa2e-4ad4-9a22-d6546ef9212f",
+      "hhmm": "10:00",
+      "minutes": 60
+    },
+    {
+      "id": "b2ad7286-f7d1-4ec4-9947-b113e8e1465e",
+      "hhmm": "14:00",
+      "minutes": 60
+    },
+    {
+      "id": "9067590c-2f09-4484-b28a-5a97c8d986d7",
+      "hhmm": "14:10",
+      "minutes": 60
+    },
+    {
+      "id": "54ba8c0a-11b2-432b-9031-29f982d7d2de",
+      "hhmm": "14:20",
+      "minutes": 60
+    },
+    {
+      "id": "63c40383-e65b-4805-b731-06236f4f6b2d",
+      "hhmm": "14:30",
+      "minutes": 60
+    },
+    {
+      "id": "458f77e3-7169-4eab-a9f8-5acfaf3c2c6f",
+      "hhmm": "14:40",
+      "minutes": 60
+    },
+    {
+      "id": "e07859b6-404e-4631-8202-285813704cf3",
+      "hhmm": "14:50",
+      "minutes": 60
+    }
+  ],
+  "19": [
+    {
+      "id": "6229f900-f097-42a9-ade1-32cdaebab4ce",
+      "hhmm": "11:00",
+      "minutes": 30
+    }
+  ]
+}
