@@ -1,5 +1,5 @@
 // QA walk — features/endo-canal-record/qa/plan.md. One launch, every scenario; fixes nothing.
-// Run: QA_SCRATCH=<dir holding node_modules/playwright-core> node walk.mjs
+// Run: QA_SCRATCH=<dir holding node_modules/playwright-core> QA_PASSWORD=<dev QA password> node walk.mjs
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -14,7 +14,8 @@ const API = process.env.QA_API ?? 'http://localhost:5093/api'
 const DB = process.env.QA_DB ?? 'clinic_endo_qa'
 const SHOTS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'shots')
 fs.mkdirSync(SHOTS, { recursive: true })
-const DOCTOR = { email: 'qa.doctor@ibnkhaldoun.test', password: 'QaAudit2026!y' }
+const DOCTOR = { email: 'qa.doctor@ibnkhaldoun.test', password: process.env.QA_PASSWORD }
+if (!DOCTOR.password) throw new Error('set QA_PASSWORD (the dev QA account password)')
 const LEGACY = { patient: '6c4ecf4b-d665-4960-a495-aa5bb8481fb3', record: '95b6140c-fd7f-4a43-ab65-9e8d18a85001' }
 const ENDO_ACT = 'Traitement de canal (dévitalisation)'
 const LT_LINE = /MV 20,5 · ML 20,0 · D 21,5 mm/
