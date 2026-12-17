@@ -32,10 +32,11 @@ export default function DocumentsPage() {
       <AppShell contentClassName="space-y-6">
         {/* Derived from the offer, never a count typed here: the subtitle read « Six modèles — … arrêt de
             travail, bulletin CNAM » while the grid showed four, because the two CNAM forms were withheld
-            (`DOCUMENT_TEMPLATES`' `creatable: false`) and nothing told this line. */}
+            (`DOCUMENT_TEMPLATES`' `creatable: false`) and nothing told this line.
+            Only the first letter is lowered: the whole title lowered printed « bulletin de soins cnam ». */}
         <PageHeader
           title="Documents médicaux"
-          subtitle={`${CREATABLE_DOCUMENT_TEMPLATES.length} modèles — ${CREATABLE_DOCUMENT_TEMPLATES.map((t) => t.title.toLowerCase()).join(", ")}.`}
+          subtitle={`${CREATABLE_DOCUMENT_TEMPLATES.length} modèles — ${CREATABLE_DOCUMENT_TEMPLATES.map((t) => t.title.charAt(0).toLowerCase() + t.title.slice(1)).join(", ")}.`}
         />
 
         {/* Template Grid. AC-P3.38 — every clickable Card is keyboard-operable: it is the click target, so

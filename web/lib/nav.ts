@@ -17,6 +17,7 @@ import {
   Pill,
   Receipt,
   ReceiptText,
+  ScrollText,
   Settings,
   Sparkles,
   Stethoscope,
@@ -132,12 +133,8 @@ export const baseSections: NavSection[] = [
 ]
 
 /**
- * Configuration group: procedure catalog + admin-only reference catalogs + clinic settings. Médicaments
- * and Utilisateurs are all any-admin, in both modes.
- *
- * ⚠️ « Actes dentaires » (`/dental-acts`) used to sit beside Médicaments. It was the DCH catalogue and the
- * valeurs de la lettre clé, and both existed to feed the CNAM bulletin — so it was withdrawn with the rest
- * of the CNAM interface (`features/cnam-ui-withdrawal/notes.md`). The backend route family is untouched.
+ * Configuration group: procedure catalog + admin-only reference catalogs + clinic settings. Médicaments,
+ * Codes CNAM and Utilisateurs are all any-admin, in both modes.
  *
  * « Utilisateurs » used to carry an extra `mode === "local" &&` (AC-P2.28). Nothing else was mode-gated:
  * the page itself only checks `role === "admin"`, and `UsersController` (list / status / role) works
@@ -151,6 +148,10 @@ export function buildConfigItems(role: string | null | undefined, showSubscripti
     { name: "Types de procédures", href: "/procedure-types", icon: Stethoscope },
     // Every clinic role edits the catalogues (owner's call, 2026-11-28).
     { name: "Médicaments", href: "/medications", icon: Pill },
+    // The CNAM codes (chapitre DCH) and the valeurs de la lettre clé — read by the CNAM documents only, never by
+    // « Types de procédures » (owner's call, 2026-12-08). Entry and page are admin-only; the API itself takes
+    // writes from every clinic role, like every catalogue (owner's call, 2026-11-28).
+    ...(role === "admin" ? [{ name: "Codes CNAM", href: "/dental-acts", icon: ScrollText }] : []),
     ...(runsTheClinic ? [{ name: "Utilisateurs", href: "/users", icon: UserCog }] : []),
     // AC-19. The endpoint behind it is `AdminOnly` — a gestionnaire does not get it either (owner's call, 2026-11-27).
     ...(role === "admin" ? [{ name: "Journal d'activité", href: "/journal", icon: FileClock }] : []),

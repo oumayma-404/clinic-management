@@ -1,4 +1,5 @@
 using ClinicManagement.Domain.Enums;
+using ClinicManagement.Domain.Services;
 
 namespace ClinicManagement.Application.Features.DentalActs;
 
@@ -6,8 +7,9 @@ namespace ClinicManagement.Application.Features.DentalActs;
 /// Authoritative, pure CNAM reimbursement estimate (FR-5.5). Estimate = coefficient × VLC × rate, with
 /// the July-2021 CNAM dental rates: <b>70% for patients aged 4–18 inclusive, 60% otherwise</b>, based on
 /// the patient's age at the <b>care date</b>. Unknown DOB → the non-child (60%) rate. A lettre clé with no
-/// VLC value yields <c>null</c> (the estimate is omitted "—", never computed as zero). The result is an
-/// indicative, non-contractual figure — never persisted, never printed.
+/// VLC value yields <c>null</c> (the estimate is omitted "—", never computed as zero), and so does an act CNAM's own
+/// list does not carry (<see cref="CnamActList"/>). The result is an indicative, non-contractual figure — never
+/// persisted, never printed.
 /// </summary>
 public static class CnamReimbursementCalculator
 {
@@ -37,11 +39,14 @@ public static class CnamReimbursementCalculator
     }
 
     /// <summary>
-    /// The indicative estimate for a single act, or <c>null</c> when its lettre clé has no VLC value.
+    /// The indicative estimate for a single act, or <c>null</c> when CNAM's list does not carry its code or its
+    /// lettre clé has no VLC value. The code comes first so no caller can forget it: a blank code (a hand-typed
+    /// cotation) keeps its estimate.
     /// </summary>
-    public static decimal? Estimate(decimal coefficient, decimal? vlc, DateTime? dateOfBirth, DateTime careDate)
+    public static decimal? Estimate(
+        string? codeActe, decimal coefficient, decimal? vlc, DateTime? dateOfBirth, DateTime careDate)
     {
-        if (vlc is null || coefficient <= 0)
+        if (CnamActList.IsAbsent(codeActe) || vlc is null || coefficient <= 0)
         {
             return null;
         }
@@ -52,10 +57,16 @@ public static class CnamReimbursementCalculator
 
     /// <summary>
     /// Why <see cref="Estimate"/> returned null, as the enum member's own name — null when it did not.
-    /// A missing cotation is reported ahead of a missing valeur: it is the half an admin can actually close.
+    /// An act off CNAM's list is reported first (no cotation would change it), then a missing cotation ahead of a
+    /// missing valeur: it is the half an admin can actually close.
     /// </summary>
-    public static string? UnavailableReason(decimal coefficient, decimal? vlc)
+    public static string? UnavailableReason(string? codeActe, decimal coefficient, decimal? vlc)
     {
+        if (CnamActList.IsAbsent(codeActe))
+        {
+            return nameof(ReimbursementUnavailability.NotOnCnamList);
+        }
+
         if (coefficient <= 0)
         {
             return nameof(ReimbursementUnavailability.MissingCoefficient);

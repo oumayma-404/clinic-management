@@ -446,7 +446,7 @@ export interface InvoiceLineDto {
   codeActe?: string | null;
 }
 
-/** The unified per-patient balance (« Solde patient ») across invoices + installments. */
+/** The unified per-patient balance (« Solde patient ») across invoices + installments, plus the CNAM split. */
 /**
  * A patient's answer about automated SMS/WhatsApp reminders.
  *
@@ -460,10 +460,6 @@ export interface PatientBillingSummaryDto {
   installmentOutstanding: number;
   totalOutstanding: number;
   oldestOverdueDate: string | null;
-  /**
-   * The server's reimbursable / out-of-pocket split. ⚠️ **No screen reads either one**, and with no act code
-   * reaching an invoice line any more `cnamReimbursable` is structurally 0. Kept as a wire declaration only.
-   */
   cnamReimbursable: number;
   patientOutOfPocket: number;
   /**
@@ -838,6 +834,30 @@ export interface FreeSlotsDto {
   days: FreeDayDto[];
 }
 
+// Optional CNAM identity block on a patient (spec AC-1). Every field is optional.
+export interface CnamInfo {
+  identifiantUnique?: string | null;
+  regime?: string | null;
+  assureFirstName?: string | null;
+  assureLastName?: string | null;
+  assureAddress?: string | null;
+  assurePostalCode?: string | null;
+  maladeLien?: string | null;
+  maladeLienRang?: string | null;
+  /**
+   * Dependants the insured person declares — the input to the annual-ceiling barème (L10). Not derivable from
+   * `maladeLien`: that says how *this* patient relates to the insured person, while the ceiling depends on the
+   * household's size, and the other dependants may not be patients of this clinic at all.
+   */
+  dependantCount?: number | null;
+  /**
+   * The household's real annual ceiling when somebody knows it — always beats the computed barème, whose amounts are
+   * sourced rather than officially confirmed. Also where the dependent-parent / disabled-child / pregnancy
+   * supplements land, since each turns on a fact this product does not record.
+   */
+  annualCeilingOverride?: number | null;
+}
+
 // A medication catalog entry (DB-backed, global reference data from GET /api/medications). Used by the
 // ordonnance editor to pick a drug (fills the line name + snapshots the DCI molecules onto it) and by the
 // admin catalog screen. Writes are admin-only. `dcis` holds the active ingredient molecules (one or more).
@@ -1008,6 +1028,7 @@ export interface PatientDto {
     zipCode?: string;
     country?: string;
   } | null;
+  cnamInfo?: CnamInfo | null;
   /**
    * « Motif de consultation » — why the patient came in the first place, in their own terms.
    *
@@ -1734,6 +1755,25 @@ export interface MedicalDocumentDto {
   version: number;
   createdAt: string;
   updatedAt?: string;
+}
+
+// A dental act catalog entry (DB-backed reference data from GET /api/dental-acts). Used by the CNAM BS1
+// bulletin editor (which stamps codeActe + cotation onto a bulletin row) and by the admin catalog screen.
+// ⚠️ NOT by the devis editor any more — a treatment-plan line comes from ProcedureType and nothing else.
+// Writes are admin-only.
+export interface DentalActDto {
+  id: string;
+  codeActe: string;
+  designationFr: string;
+  lettreCle: string;
+  coefficient: number | null;
+  category: string;
+  defaultFee: number | null;
+  requiresAccordPrealable: boolean;
+  isActive: boolean;
+  isProvisional: boolean;
+  /** Optimistic-concurrency token — see `PatientDto.version`. Round-trip it on the matching update. */
+  version: number;
 }
 
 // A recorded tooth-condition entry on a patient's odontogram (GET /patients/{id}/odontogram). A tooth can

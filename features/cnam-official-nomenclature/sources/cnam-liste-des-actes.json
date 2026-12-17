@@ -1,0 +1,606 @@
+{
+  "about": "Chapitre DCH (« Dents et gencives ») de la « Liste des actes des professions de santé » de la CNAM (cnam-RBactes.pdf, pp. 33–36) : codes, désignations et accord préalable, transcrits des images de page le 2026-12-08. Ce n'est plus la numérotation du catalogue (remplacée par la STMDLP le 2026-12-09) : c'est la source de l'accord préalable et la table de correspondance des anciens codes.",
+  "transcribedOn": "2026-12-08",
+  "acts": [
+    {
+      "code": "DCH010010",
+      "designation": "Cavité simple : Traitement global (l'obturation de plusieurs cavités simples sur la même face ne peut être comptée que pour une seule obturation composée intéressant deux faces)",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH010020",
+      "designation": "Cavité simple : Traitement global (l'obturation de plusieurs cavités simples sur la même face ne peut être comptée que pour une seule obturation composée intéressant deux faces), si dent permanente d'un enfant de moins de 14 ans",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH010030",
+      "designation": "Cavité composée : Traitement global intéressant deux faces",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH010040",
+      "designation": "Cavité composée : Traitement global intéressant deux faces, si dent permanente d'un enfant de moins de 14 ans",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH010050",
+      "designation": "Cavité composée : Traitement global intéressant trois faces et plus",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH010060",
+      "designation": "Soins de la pulpe et des canaux (ces soins ne peuvent être cotés que si l'obturation a été effectuée à l'aide d'une pâte radio-opaque) : Pulpotomie, pulpectomie coronaire avec obturation de la chambre pulpaire (traitement global)",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH010070",
+      "designation": "Soins de la pulpe et des canaux (ces soins ne peuvent être cotés que si l'obturation a été effectuée à l'aide d'une pâte radio-opaque) : Coiffage pulpaire pulpectomie coronaire simple et à l'exclusion de l' obturation définitive",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH010080",
+      "designation": "Soins de la pulpe et des canaux (ces soins ne peuvent être cotés que si l'obturation a été effectuée à l'aide d'une pâte radio-opaque) : Pulpectomie coronaire et radiculaire avec obturation des canaux et soins consécutifs à une gangrène pulpaire (traitement global) : Groupe incisivo-canin",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH010090",
+      "designation": "Soins de la pulpe et des canaux (ces soins ne peuvent être cotés que si l'obturation a été effectuée à l'aide d'une pâte radio-opaque) : Pulpectomie coronaire et radiculaire avec obturation des canaux et soins consécutifs à une gangrène pulpaire (traitement global) : Groupe prémolaire",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH010100",
+      "designation": "Soins de la pulpe et des canaux (ces soins ne peuvent être cotés que si l'obturation a été effectuée à l'aide d'une pâte radio-opaque) : Pulpectomie coronaire et radiculaire avec obturation des canaux et soins consécutifs à une gangrène pulpaire (traitement global) : Groupe molaire",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020010",
+      "designation": "Resection de capuchon muqueux d'une dent de sagesse",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020020",
+      "designation": "Incision d'abcés et drainage",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020030",
+      "designation": "Extraction dentaire (soins post-opératoires compris) : Extraction dentaire simple y compris le curetage alvéolaire, la régularisation immédiate des bords alvéolaires et le tamponnement immédiat de l'hémorragie : Groupe incisivo-canin",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020040",
+      "designation": "Extraction dentaire (soins post-opératoires compris) : Extraction dentaire simple y compris le curetage alvéolaire, la régularisation immédiate des bords alvéolaires et le tamponnement immédiat de l'hémorragie : Groupe prémolaire",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020050",
+      "designation": "Extraction dentaire (soins post-opératoires compris) : Extraction dentaire simple y compris le curetage alvéolaire, la régularisation immédiate des bords alvéolaires et le tamponnement immédiat de l'hémorragie : Groupe molaire",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020060",
+      "designation": "Extraction dentaire (soins post-opératoires compris) : Extraction de plusieurs dents au cours d'une même séance : Chacune des suivantes : Groupe incisivo-canin",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020070",
+      "designation": "Extraction dentaire (soins post-opératoires compris) : Extraction de plusieurs dents au cours d'une même séance : Chacune des suivantes : Groupe prémolaire",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020080",
+      "designation": "Extraction dentaire (soins post-opératoires compris) : Extraction de plusieurs dents au cours d'une même séance : Chacune des suivantes : Groupe molaire",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020090",
+      "designation": "Extraction dentaire (soins post-opératoires compris) : Extraction au cours d'accidents inflammatoires ou osseux aigus (y compris éventuellement l'incision de l'abcés ou de la collection) : Majoration pour la première",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020100",
+      "designation": "Extraction dentaire (soins post-opératoires compris) : Extraction au cours d'accidents inflammatoires ou osseux aigus (y compris éventuellement l'incision de l'abcés ou de la collection) : Majoration pour chacune des suivantes",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020110",
+      "designation": "Extraction dentaire (soins post-opératoires compris) : Extraction de la ou des racines d'une dent par alvéolectomie",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020120",
+      "designation": "Extraction dentaire (soins post-opératoires compris) : Extraction d'une dent en malposition",
+      "accordPrealable": false,
+      "source": "RBactes p.33"
+    },
+    {
+      "code": "DCH020130",
+      "designation": "Tamponnement alvéolaire pour hémorragie post-opératoire dans une séance autre que celle de l'extraction",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020140",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : D'une dent incluse ou enclavée",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020150",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : D'une canine incluse",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020160",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : D'un odontoïde ou d'une dent incluse ou enclavée",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020170",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : D'une dent en désinclusion, non enclavée dont la couronne est partiellement ou entièrement sous mucqueuse",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020180",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : D'une dent en désinclusion dont la couronne est sous-muqueuse en position palatine ou linguale",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020190",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : D'une dent ectopique et incluse (coroné, gonion, branche montante, bord basilaire de la branche et du monton sinus)",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020200",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : Germectomie",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020210",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : Germectomie d'une dent de sagesse",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020220",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : Extraction chirurgicale d'une dent permanente, incluse, traitement radiculaire, réimplantation, contention : Une dent",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020230",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : Extraction chirurgicale d'une dent permanente, incluse, traitement radiculaire, réimplantation, contention : Deux dents",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020240",
+      "designation": "Dégagement chirurgical de la couronne d'une dent permanente incluse",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020250",
+      "designation": "Régularisation localisée d'une crête alvéolaire",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020260",
+      "designation": "Régularisation étendue de la crête alvéolaire (y compris suture)",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020270",
+      "designation": "Régularisation de crête concernant un hémimaxillaire ou de canine à canine",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020280",
+      "designation": "Curetage périapical par trépanation vestibulaire avec ou sans résection apicale (traitement du canal compris)",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020290",
+      "designation": "Exérèse chirurgicale d'un kyste : (une radiographie préopératoire est obligatoire) : kyste de petit volume par voie alvéolaire élargie",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020300",
+      "designation": "Exérèse chirurgicale d'un kyste : (une radiographie préopératoire est obligatoire) : kyste étendu aux apex de deux dents nécessitant une trépanation osseuse",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020310",
+      "designation": "Exérèse chirurgicale d'un kyste : (une radiographie préopératoire est obligatoire) : kyste étendu à un segment important du maxillaire",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020320",
+      "designation": "Exérèse chirurgicale d'un kyste : (une radiographie préopératoire est obligatoire) : kyste corono-dentaire",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020330",
+      "designation": "Cure d'un kyste par marsupialisation",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020340",
+      "designation": "Désinsertion musculaire vestibulaire partielle",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020350",
+      "designation": "Désinsertion musculaire étendue à tout le vestibule",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020360",
+      "designation": "Désinsertion musculaire du plancher de la bouche avec section des myo-hyoïdiens",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH020370",
+      "designation": "Approfondissement d'un vestibule par greffe cutanée",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH030010",
+      "designation": "Détartrage complet sus et sous gingival (quelque soit le nombre de séances)",
+      "accordPrealable": false,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH030020",
+      "designation": "Traitement des gingivites : détartrage, curetage et surfaçage radiculaire (quatres séances maximum)",
+      "accordPrealable": true,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH030030",
+      "designation": "Gingivectomie quelle que soit la technique : Partielle",
+      "accordPrealable": true,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH030040",
+      "designation": "Gingivectomie quelle que soit la technique : Etendue à une hémi arcade ou de canine à canine",
+      "accordPrealable": true,
+      "source": "RBactes p.34"
+    },
+    {
+      "code": "DCH030050",
+      "designation": "Intervention à lambeaux quelle soit la technique avec curetage, surfaçage radiculaire et suture : De une à trois dents",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH030060",
+      "designation": "Intervention à lambeaux quelle soit la technique avec curetage, surfaçage radiculaire et suture : Par dent supplémentaire",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH030070",
+      "designation": "Intervention à lambeau et traitement d'une lésion osseuse par comblement et suture",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH030080",
+      "designation": "Greffe gingivale libre, quel que soit le nombre de dents intéressées, avec prelévement du greffon et suture",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH030090",
+      "designation": "Hémi-section d'une molaire inférieure ou amputation radiculaire d'une molaire supérieure avec régularisation",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH030100",
+      "designation": "Ligature métallique dans les parodontopathies",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH030110",
+      "designation": "Attelle métallique dans les parodontopathies",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH030120",
+      "designation": "Prothèse attelle de contention quel que soit le nombre de dents ou de crochets",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH030130",
+      "designation": "Analyse occlusale avec examen de laboratoire et modification de l'articulé par meulage sélectif",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH030140",
+      "designation": "Frénectomie (excision du frein labial)",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH040010",
+      "designation": "Couronne pédodontique préformée",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH040020",
+      "designation": "Resine de scellement des puits et fissures (séalents)",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH040030",
+      "designation": "Application topique de fluor par goutière préfabriquée (5 séances maximum) par séance",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH040040",
+      "designation": "Application topique de fluor par gouttière thermoformée",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH040050",
+      "designation": "Mainteneur d'espace fixe",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH040060",
+      "designation": "Appareillage fixe pour blocage d'éruption",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH040070",
+      "designation": "Guide d'éruption",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH040080",
+      "designation": "Appareil d'interception mobile",
+      "accordPrealable": false,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH050010",
+      "designation": "Examen avec prise d'empreintes diagnostic et durée probable du traitement (radio et photos cotées en sus)",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH050020",
+      "designation": "Analyse céphalométrique (en supplément)",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH050030",
+      "designation": "Actes de prévention et de traitement : Traitement préventif par dispositif orthopédique",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH050040",
+      "designation": "Actes de prévention et de traitement : Rééducation du comportement musculaire neuro-musculaire et physiologique par série de 12 séances éventuellement renouvelables chaque séance",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH050050",
+      "designation": "Actes de prévention et de traitement : Traitement simple : Ne dépassant pas 6 mois",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH050060",
+      "designation": "Actes de prévention et de traitement : Traitement simple : Ne dépassant pas 12 mois",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH050070",
+      "designation": "Traitement des dysmorphoses importantes devant durer plusieurs années jusqu'à la période de contention (maximum 3 années) : Première année",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH050080",
+      "designation": "Traitement des dysmorphoses importantes devant durer plusieurs années jusqu'à la période de contention (maximum 3 années) : Deuxième année",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH050090",
+      "designation": "Traitement des dysmorphoses importantes devant durer plusieurs années jusqu'à la période de contention (maximum 3 années) : Troisième année",
+      "accordPrealable": true,
+      "source": "RBactes p.35"
+    },
+    {
+      "code": "DCH050100",
+      "designation": "Contention après traitement orthodontique : La première année",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH050110",
+      "designation": "Contention après traitement orthodontique : La deuxième année",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH050120",
+      "designation": "Disjonction intermaxillaire rapide pour dysmorphose maxillaire en cas d'insuffisance respiratoire confirmée",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH050130",
+      "designation": "Mise en place sur l'arcade d'une dent permanente incluse : Une dent",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH050140",
+      "designation": "Mise en place sur l'arcade d'une dent permanente incluse : Deux dents",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH050150",
+      "designation": "Orthopédie des malformations consécutives au bec de lièvre total ou à la division palatine : Forfait annuel par année",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH050160",
+      "designation": "Orthopédie des malformations consécutives au bec de lièvre total ou à la division palatine : En période d'attente",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060010",
+      "designation": "Appareillage (appareil compris) : De 1 à 3 dents",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060020",
+      "designation": "Appareillage (appareil compris) : Par dent supplémentaire",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060030",
+      "designation": "Appareillage (appareil compris) : Appareillage complet haut et bas",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060040",
+      "designation": "Dent prothétique contre-plaquée sur plaque base en matière plastique, supplément",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060050",
+      "designation": "Plaque base métallique coulée, supplément",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060060",
+      "designation": "Dent prothétique contreplaquée ou massive soudée sur plaque base métallique, supplement",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060070",
+      "designation": "Réparation de fracture sur la plaque base en matière plastique",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060080",
+      "designation": "Dents ou crôchets ajoutés ou remplacés sur appareil en matière plastique : Premier élément",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060090",
+      "designation": "Dents ou crôchets ajoutés ou remplacés sur appareil en matière plastique : Elément suivant sur l'appareil",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060100",
+      "designation": "Dents ou cochets soudés, ajoutés ou remplacés sur un appareil métallique, par élément",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060110",
+      "designation": "Réparation de fracture de la plaque base métallique, non compris, s'il y a lieu le remontage des dents sur matière plastique",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060120",
+      "designation": "Dents ou crochets remontés sur matière plastique, après réparation de la plaque base métallique par élément",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060130",
+      "designation": "Rebasage",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060140",
+      "designation": "Prothèse avec attachement ( par élément)",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    },
+    {
+      "code": "DCH060150",
+      "designation": "Remplacement de facette ou dent à tube",
+      "accordPrealable": true,
+      "source": "RBactes p.36"
+    }
+  ]
+}

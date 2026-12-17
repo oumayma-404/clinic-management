@@ -336,21 +336,38 @@ Infrastructure/ → service/repo/persistence tests: renderers, senders, backup, 
   refuse to sum the column — the whole reason an accountant asked for the file), and that an *instant* is exported
   in the clinic's day while a *calendar day* is not converted at all.
 - **`Infrastructure/Persistence/*SeedTests.cs`** — CNAM + medication + **DCH dental-act** catalog seed integrity.
-  `DentalActCatalogSeedTests` (`adoption-qa-k`) carries the one that matters most: **`The_Two_Catalogues_Are_Disjoint`**
-  pins *why* K1 existed — `CnamCatalogSeed`'s `CodeActe` values are 26 internal mnemonics (`DETART`, `OBT-2F`…)
-  while the real nomenclature is the 100 `DCH…` codes here, and the BS1 picker was reading the former, so every
-  bulletin was refused at the caisse on the code column. It asserts the sets do not intersect *and* that no
-  mnemonic looks like a DCH code, so "unifying" the two catalogues has to be a deliberate edit of this test rather
-  than something that quietly makes the two reads interchangeable again. It also pins K11 (no Prothèse act requires
-  an accord préalable) and that the families the research **could not verify** are deliberately left flagged —
-  inventing that list is the failure mode the spec names. `CnamCatalogSeedTests` gained the K10 convention values
+  `DentalActOfficialTranscriptionTests` (`cnam-official-nomenclature`) carries the one that matters most: it
+  pins every DCH row to `features/cnam-official-nomenclature/sources/dch-transcription.json` **in both
+  directions** (designation, lettre clé, cotation, honoraire, AP flag, the pages it was read from; every D
+  act's honoraire must equal its cotation × the list's 3,000 DT) — the **STMDLP**
+  nomenclature's 144 acts since 2026-12-09, every cotation `confirmee` — checks each source PDF against the
+  SHA-256 in `sources/README.md`, and asserts `Domain/Services/CnamActList` **equals** the acts whose
+  `cnamCodes` is empty (48), both ways: those are the acts refused a CNAM estimate. ⚠️ Its repo-root walk
+  accepts a `.git` **file**: in a git worktree `.git` is a file, and a directory-only test walks past the
+  worktree and reads the main checkout's copy.
+  `DentalActCatalogSeedTests` owns `CorrectionFor`, the startup correction's whole decision kept pure: a row
+  is corrected only while **every** field still equals what we shipped (`ShippedDefaultFor`, frozen; no fee),
+  never on `UpdatedAt` or `IsProvisional`, and one pass converges — one admin field and the row stays whole
+  (`A_Row_With_An_Admin_Cotation_Is_Left_Whole`). ⚠️ The STMDLP renumbers 55 of the 100 shipped codes, so its
+  load-bearing case is `An_Admin_Label_Never_Gets_The_New_Acts_Cotation`: a row an admin relabelled keeps its
+  label **and** gets no coefficient, since the code now names another act. `FeeFor` is the same rule for the
+  fee: only a row with **no** fee that still names the official act gets the STMDLP honoraire. It also parses
+  `web/lib/cnam-sections.ts` and asserts `CNAM_ACT_SECTIONS` is the seeded sections **in the PDF's order** and
+  `PROTHESE_SECTION` the seed's `Prothese` (`The_Browser_Offers_Exactly_The_Seeded_Sections_In_Order`) — the code
+  form once lacked five, and editing such an act re-filed it; `Section_VI_Is_Exactly_The_DCH06_Codes` holds the
+  « Prothèses dentaires » set to DCH060010–DCH060240.
+  `Features/DentalActs/CnamBillingOffListTests` holds the same off-list rule in `CnamBillingCalculator`: an
+  implant line is wholly out of pocket and consumes no ceiling.
+  `CnamCatalogSeedTests` gained the K10 convention values
   (`Cd 30,000` / `Cds 45,000` / `D 3,000`, derived from `Domain/Services/CnamConventionTariffs` rather than retyped)
   and `SupersededLetterValue`, the third term of the startup correction's predicate.
-- **`Features/Documents/BulletinMandatoryFieldsTests.cs`** (`adoption-qa-k` K2/K7) — the bulletin write gate. Its
-  load-bearing case is `Every_Regime_And_Lien_Value_Is_Accepted` plus the two near-miss theories: the régime and
-  lien are French strings the renderer matches with `==`, so « Convention bilaterale » without its accent printed
-  an **empty** régime box while every layer reported success. Nothing else in the suite can fail on that — it is a
-  silent no-op, not an exception.
+- **`Features/Documents/BulletinMandatoryFieldsTests.cs`** (`adoption-qa-k` K2/K7) — the bulletin write gate.
+  ⚠️ Since 2026-12-09 it asks for **readable acts only**: the patient's identity, régime and lien are filled by hand
+  on the paper, so a bulletin carrying only acts is accepted and one with none is refused.
+- **`Features/Doctors/DoctorCodeProfessionnelSanteTests.cs`** (`cnam-official-nomenclature`) — the CNAM code typed on
+  a bulletin or an arrêt. Any clinic role fills a **blank** code; replacing one on file needs the practitioner's own
+  record or an account that runs the clinic (`doctor_code_locked`); over 50 characters → `doctor_code_too_long`; another cabinet's doctor
+  reads as not found; the same value again saves nothing.
 - **`Features/Documents/CnamClosedSetContractTests.cs`** (`adoption-qa-k` K2) — the browser's copy of those closed
   sets. Parses `web/lib/cnam.ts` via `[CallerFilePath]` (same reason as `RealtimeResourceResolverTests`: the suite
   is routinely built to a scratch `OutDir` outside the repo) and asserts its arrays **equal** `CnamInfo`'s, ordered,

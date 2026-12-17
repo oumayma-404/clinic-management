@@ -49,12 +49,16 @@ public class CnamBs1BulletinRendererTests
     private static string ActProp(object act, string name) =>
         (string)Bs1ActType.GetProperty(name)!.GetValue(act)!;
 
-    private static IReadOnlyList<int> ChunkPageSizes(object model)
+    // Each sheet as (soins codes, prothèse codes), in the order the renderer stamps them.
+    private static IReadOnlyList<(string[] Soins, string[] Protheses)> Sheets(object model)
     {
         var actsList = Bs1ModelType.GetProperty("Acts")!.GetValue(model)!;
-        var chunk = RendererType.GetMethod("ChunkActs", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var pages = (IEnumerable)chunk.Invoke(null, new[] { actsList })!;
-        return pages.Cast<object>().Select(p => ((IEnumerable)p).Cast<object>().Count()).ToList();
+        var paginate = RendererType.GetMethod("Paginate", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var pages = (IEnumerable)paginate.Invoke(null, new[] { actsList })!;
+        string[] Codes(object page, string table) =>
+            ((IEnumerable)page.GetType().GetProperty(table)!.GetValue(page)!).Cast<object>()
+                .Select(a => ActProp(a, "CodeActe")).ToArray();
+        return pages.Cast<object>().Select(p => (Codes(p, "Soins"), Codes(p, "Protheses"))).ToList();
     }
 
     private static byte[] Render(MedicalDocumentPdfData data)
@@ -71,10 +75,11 @@ public class CnamBs1BulletinRendererTests
         }
     }
 
-    private static string ActsJson(int count)
+    private static string ActsJson(int count, int protheses = 0)
     {
-        var items = Enumerable.Range(1, count).Select(i =>
-            $"{{\"date\":\"2026-07-{i:D2}\",\"teeth\":\"{i}\",\"codeActe\":\"D0{i}\",\"cotation\":\"C2\",\"honoraires\":\"45.5\"}}");
+        var items = Enumerable.Range(1, count + protheses).Select(i => i <= count
+            ? $"{{\"date\":\"2026-07-{i:D2}\",\"teeth\":\"{i}\",\"codeActe\":\"D0{i}\",\"cotation\":\"C2\",\"honoraires\":\"45.5\"}}"
+            : $"{{\"date\":\"2026-07-{i:D2}\",\"teeth\":\"{i}\",\"codeActe\":\"P0{i}\",\"cotation\":\"D200\",\"honoraires\":\"600\",\"prothese\":true}}");
         return "[" + string.Join(",", items) + "]";
     }
 
@@ -203,13 +208,9 @@ public class CnamBs1BulletinRendererTests
 
     // ===================== Identifiant unique: the comb has a fixed number of cells (K7) =====================
 
-    [Fact] // [K7] An over-length identifiant renders rather than throwing — the refusal belongs at the write.
+    [Fact] // An over-length identifiant renders (its cells left blank, a Warning logged) rather than throwing.
     public void Render_Succeeds_With_An_Over_Length_Identifiant_Unique()
     {
-        // 14 digits against 10 printed cells. `BulletinCnamValidation` refuses this at the write, so it is only
-        // reachable for a legacy document — and the renderer's job is then to produce the form and log a Warning,
-        // NOT to throw: a drawing routine that throws turns a bad field into a failed PDF. The silent part was
-        // the defect, not the truncation.
         var data = SampleData(ActsJson(1));
         data.Content["identifiantUnique"] = "12345678901234";
 
@@ -220,12 +221,38 @@ public class CnamBs1BulletinRendererTests
         Assert.Equal(2, doc.PageCount);
     }
 
-    [Fact] // [K7] The model keeps the full identifiant; only the drawing loop is bounded by the cell count.
+    [Fact] // The model keeps the full identifiant; the drawing decides to leave the cells blank.
     public void Over_Length_Identifiant_Is_Not_Truncated_In_The_Model()
     {
         var model = BuildModel(new Dictionary<string, string> { ["identifiantUnique"] = "12345678901234" });
 
         Assert.Equal("12345678901234", Prop(model, "IdentifiantUnique"));
+    }
+
+    // ===================== Acts are printed oldest first =====================
+
+    [Fact] // Whatever order the acts were saved in, the paper reads oldest first; an undated row goes last.
+    public void Acts_Are_Ordered_Oldest_First_With_Undated_Last()
+    {
+        var model = BuildModel(new Dictionary<string, string>
+        {
+            ["acts"] = "[{\"date\":\"2026-07-20\",\"teeth\":\"C\"},{\"date\":\"\",\"teeth\":\"X\"},"
+                + "{\"date\":\"2026-07-03\",\"teeth\":\"A\"},{\"date\":\"2026-07-10\",\"teeth\":\"B\"}]",
+        });
+
+        Assert.Equal(new[] { "A", "B", "C", "X" }, Acts(model).Select(a => ActProp(a, "Teeth")));
+        Assert.Equal("03/07/2026", ActProp(Acts(model)[0], "Date"));
+    }
+
+    [Fact] // Two acts of one day keep the order they were saved in.
+    public void Acts_Of_The_Same_Day_Keep_Their_Saved_Order()
+    {
+        var model = BuildModel(new Dictionary<string, string>
+        {
+            ["acts"] = "[{\"date\":\"2026-07-10\",\"teeth\":\"first\"},{\"date\":\"2026-07-10\",\"teeth\":\"second\"}]",
+        });
+
+        Assert.Equal(new[] { "first", "second" }, Acts(model).Select(a => ActProp(a, "Teeth")));
     }
 
     // ===================== Empty identity (AC-5) =====================
@@ -239,7 +266,7 @@ public class CnamBs1BulletinRendererTests
         Assert.Equal(string.Empty, Prop(model, "Regime"));
         Assert.Equal(string.Empty, Prop(model, "AssureFirstName"));
         Assert.Equal(string.Empty, Prop(model, "AssurePostalCode"));
-        Assert.Equal(string.Empty, Prop(model, "ApciCode"));
+        Assert.Null(model.GetType().GetProperty("CareType")); // the cadre de soins is ticked by hand
         Assert.Empty(Acts(model));
     }
 
@@ -304,16 +331,58 @@ public class CnamBs1BulletinRendererTests
 
     // ===================== Act pagination (AC-4) =====================
 
-    [Theory] // [AC-4] Acts are chunked six-per-page so overflow acts get their own appended copy.
-    [InlineData(0, new int[0])]
-    [InlineData(6, new[] { 6 })]
-    [InlineData(7, new[] { 6, 1 })]
-    [InlineData(13, new[] { 6, 6, 1 })]
-    public void Acts_Chunked_Six_Per_Page(int actCount, int[] expectedPageSizes)
+    [Theory] // [AC-4] Six soins or five prothèses per sheet; whichever overflows first adds a copy of the page.
+    [InlineData(0, 0, new[] { 0 }, new[] { 0 })]
+    [InlineData(6, 0, new[] { 6 }, new[] { 0 })]
+    [InlineData(7, 0, new[] { 6, 1 }, new[] { 0, 0 })]
+    [InlineData(13, 0, new[] { 6, 6, 1 }, new[] { 0, 0, 0 })]
+    [InlineData(6, 1, new[] { 6 }, new[] { 1 })]
+    [InlineData(0, 5, new[] { 0 }, new[] { 5 })]
+    [InlineData(0, 6, new[] { 0, 0 }, new[] { 5, 1 })]
+    [InlineData(7, 11, new[] { 6, 1, 0 }, new[] { 5, 5, 1 })]
+    public void Acts_Fill_Six_Soins_And_Five_Protheses_Per_Sheet(int soins, int protheses, int[] soinsSizes, int[] protheseSizes)
     {
-        var model = BuildModel(new Dictionary<string, string> { ["acts"] = ActsJson(actCount) });
+        var model = BuildModel(new Dictionary<string, string> { ["acts"] = ActsJson(soins, protheses) });
 
-        Assert.Equal(expectedPageSizes, ChunkPageSizes(model));
+        var sheets = Sheets(model);
+
+        Assert.Equal(soinsSizes, sheets.Select(s => s.Soins.Length));
+        Assert.Equal(protheseSizes, sheets.Select(s => s.Protheses.Length));
+    }
+
+    [Fact] // A prothèse act prints in « Prothèses dentaires », never in the soins table — and the reverse.
+    public void A_Prothese_Act_Goes_In_The_Prothese_Table_Only()
+    {
+        var model = BuildModel(new Dictionary<string, string> { ["acts"] = ActsJson(2, 1) });
+
+        var sheet = Assert.Single(Sheets(model));
+
+        Assert.Equal(new[] { "D01", "D02" }, sheet.Soins);
+        Assert.Equal(new[] { "P03" }, sheet.Protheses);
+    }
+
+    [Theory] // A bulletin saved before the flag existed — or with it false — prints every act in the soins table.
+    [InlineData("")]
+    [InlineData(",\"prothese\":false")]
+    [InlineData(",\"prothese\":\"non\"")]
+    public void An_Act_Without_The_Prothese_Flag_Stays_In_The_Soins_Table(string flag)
+    {
+        var json = $"[{{\"date\":\"2026-07-01\",\"codeActe\":\"DCH060010\",\"honoraires\":\"600\"{flag}}}]";
+        var model = BuildModel(new Dictionary<string, string> { ["acts"] = json });
+
+        var sheet = Assert.Single(Sheets(model));
+
+        Assert.Equal(new[] { "DCH060010" }, sheet.Soins);
+        Assert.Empty(sheet.Protheses);
+    }
+
+    [Fact] // The flag may arrive as the string the editor's content map stores.
+    public void The_Prothese_Flag_Is_Read_From_A_String_Too()
+    {
+        var json = "[{\"date\":\"2026-07-01\",\"codeActe\":\"DCH060010\",\"prothese\":\"true\"}]";
+        var model = BuildModel(new Dictionary<string, string> { ["acts"] = json });
+
+        Assert.Equal(new[] { "DCH060010" }, Assert.Single(Sheets(model)).Protheses);
     }
 
     // ===================== End-to-end Render =====================
@@ -341,6 +410,18 @@ public class CnamBs1BulletinRendererTests
 
         using var doc = PdfReader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import);
         Assert.Equal(4, doc.PageCount);
+    }
+
+    [Fact] // Six soins and five prothèses fill one sheet; a sixth prothèse appends a copy.
+    public void Render_Adds_A_Sheet_Only_When_The_Prothese_Table_Is_Full()
+    {
+        using (var one = PdfReader.Open(new MemoryStream(Render(SampleData(ActsJson(6, 5)))), PdfDocumentOpenMode.Import))
+        {
+            Assert.Equal(2, one.PageCount);
+        }
+
+        using var two = PdfReader.Open(new MemoryStream(Render(SampleData(ActsJson(0, 6)))), PdfDocumentOpenMode.Import);
+        Assert.Equal(3, two.PageCount);
     }
 
     [Fact] // [AC-5] A patient with no CNAM identity still yields the form (acts filled) without extra pages.
@@ -392,8 +473,7 @@ public class CnamBs1BulletinRendererTests
             ["assureAddress"] = "12 rue de Tunis",
             ["assurePostalCode"] = "1000",
             ["maladeLien"] = "Assuré lui-même",
-            ["careType"] = "APCI",
-            ["apciCode"] = "42",
+            ["careType"] = "MO", // saved before the field went; ignored, the box is ticked by hand
             ["doctorCodeProfessionnel"] = "PS-001",
             ["patientPhone"] = "20123456",
             ["acts"] = actsJson,

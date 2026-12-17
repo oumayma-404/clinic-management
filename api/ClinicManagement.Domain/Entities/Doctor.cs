@@ -89,6 +89,13 @@ public class Doctor : AggregateRoot<Guid>
         UpdatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>The CNAM code alone, from the CNAM forms (blank = cleared); every other field is left as it is.</summary>
+    public void SetCodeProfessionnelSante(string? code)
+    {
+        CodeProfessionnelSante = string.IsNullOrWhiteSpace(code) ? null : code.Trim();
+        UpdatedAt = DateTime.UtcNow;
+    }
+
     /// <summary>Sets (or, with null, clears back to the arrival-order default) the dentist's agenda colour.</summary>
     public void SetAgendaColor(string? colorHex)
     {

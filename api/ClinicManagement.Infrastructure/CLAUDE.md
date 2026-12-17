@@ -241,12 +241,15 @@ self-generated HTTPS trust material, and per-clinic reference-catalog seeding. A
   numbers). `CnamLetterValue.SetValue` stamps `UpdatedAt` but does **not** clear the provisional flag — only
   `Confirm()` does — so an admin who typed their own valeur and never pressed « Confirmer » still reads
   `IsProvisional = true`, and correcting on that flag would overwrite the one entry that must never be touched.
-  Divergence that survives the predicate is *offered* on `/dental-acts` instead
-  (`CnamLetterValueDto.ConventionValue`), never applied silently. Self-terminating: both mutators stamp
+  Divergence that survives the predicate is left alone (`CnamLetterValueDto.ConventionValue` still names it, but
+  the card that offered it is gone with the on-screen estimate, 2026-12-10), never applied silently. Self-terminating: both mutators stamp
   `UpdatedAt`, so a corrected row fails the predicate on every later startup.
   The convention's own table lives in **Domain** (`Services/CnamConventionTariffs`) because the seed
   (Infrastructure) and the letter-values read (Application) both need it; `ValueFor` returns **null** for a lettre
   clé the convention text did not settle (`Vd`/`Rd`), which is what keeps those out of the correction entirely.
+  ⚠️ **Last, a DCH row that still names its official act is CONFIRMED** (`DentalActCatalogSeed.NamesOfficialAct` —
+  désignation, lettre clé, coefficient): the owner validated the STMDLP list on 2026-12-10, so « à vérifier » is no
+  longer true of it. A row an admin relabelled stays provisional (it is theirs), and nothing displays the flag.
 
 ### Entity Configurations (`Persistence/Configurations/`)
 One `IEntityTypeConfiguration<T>` per aggregate, auto-discovered via `ApplyConfigurationsFromAssembly`.
@@ -895,8 +898,10 @@ no consent flag and no audit of which patient was sent.
 - **`SpecimenPdfGenerationService`** + **`SpecimenStamp`** (`demo-cabinet` AC-5.5) — on the demo only (`For(IDemoPolicy, inner)` in `Extensions.cs`), every PDF leaving `IPdfGenerationService` gets a light diagonal « SPÉCIMEN — DÉMONSTRATION », a footer line and `/Keywords`, stamped with PdfSharp on the finished bytes. ⚠️ Not in `DocumentPage`: the P 061 and BS1 overlays never reach it. `SpecimenPdfTests` invokes every interface method through the wrap.
 - **`CnamBs1BulletinRenderer`** (internal) — stamps `bulletin-cnam` data onto the genuine CNAM **BS1** form
   (`Assets/BS1.pdf`) at calibrated coordinates (2-page A4-landscape) using **PdfSharp**; fills only the
-  dentist-relevant regions (IDU comb, régime/lien ticks, assuré/malade identity, the 6-row dental acts table incl.
-  per-row `Doctor.CodeProfessionnelSante`, page-2 Cadre-de-soins ticks); >6 acts append extra pages; a
+  dentist-relevant regions (IDU comb, régime/lien ticks, assuré/malade identity, the 6-row soins table **and the
+  5-row « Prothèses dentaires » table** — a line saved with `prothese: true` goes in the second — each incl.
+  per-row `Doctor.CodeProfessionnelSante`, page-2 Cadre-de-soins ticks); when either table is full a copy of the
+  identity+acts page is appended (`Paginate`, pure, tested by reflection); a
   missing/unreadable asset **fails fast** (French message). **`Bs1FontResolver`** (internal,
   `PdfSharp.Fonts.IFontResolver`) — process-wide sans-serif resolver installed idempotently before first render;
   fails fast if no OS font found.

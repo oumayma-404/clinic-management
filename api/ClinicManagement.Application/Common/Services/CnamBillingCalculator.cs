@@ -56,10 +56,10 @@ public class CnamBillingCalculator : ICnamBillingCalculator
             }
 
             decimal? vlc = _vlcByLettreCle!.TryGetValue(act.LettreCle, out var value) ? value : null;
-            var estimate = CnamReimbursementCalculator.Estimate(act.Coefficient.Value, vlc, patientDateOfBirth, careDate);
+            var estimate = CnamReimbursementCalculator.Estimate(act.CodeActe, act.Coefficient.Value, vlc, patientDateOfBirth, careDate);
             if (estimate is null)
             {
-                continue; // lettre clé has no VLC → estimate omitted → out-of-pocket
+                continue; // off CNAM's list, or lettre clé has no VLC → estimate omitted → out-of-pocket
             }
 
             // Never reimburse more than what was actually charged for the line.
@@ -91,8 +91,9 @@ public class CnamBillingCalculator : ICnamBillingCalculator
         foreach (var line in lines)
         {
             // Identical resolution to ComputeAsync's loop, and identically forgiving: a free-text line, an act with
-            // no cotation, or a lettre clé with no VLC yields no estimate and therefore consumes nothing. That is
-            // the right direction here too — an act CNAM will not reimburse cannot use up a reimbursement ceiling.
+            // no cotation, an act off CNAM's list or a lettre clé with no VLC yields no estimate and therefore
+            // consumes nothing. That is the right direction here too — an act CNAM will not reimburse cannot use up
+            // a reimbursement ceiling.
             if (line.DentalActCodeId is null || !_actsById!.TryGetValue(line.DentalActCodeId.Value, out var act))
             {
                 continue;
@@ -104,7 +105,7 @@ public class CnamBillingCalculator : ICnamBillingCalculator
             }
 
             decimal? vlc = _vlcByLettreCle!.TryGetValue(act.LettreCle, out var value) ? value : null;
-            var estimate = CnamReimbursementCalculator.Estimate(act.Coefficient.Value, vlc, patientDateOfBirth, careDate);
+            var estimate = CnamReimbursementCalculator.Estimate(act.CodeActe, act.Coefficient.Value, vlc, patientDateOfBirth, careDate);
             if (estimate is null)
             {
                 continue;

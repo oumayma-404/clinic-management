@@ -14,8 +14,7 @@ public class CnamInfo : ValueObject
     // they used to be two independent copies of a French string in two projects. A mismatch in casing or in an
     // accent — « Convention bilatérale » carries one — made the renderer's `switch` fall through, so the régime
     // box printed EMPTY and nothing anywhere raised: a bulletin that looks filled on screen and is refused at
-    // the caisse. One const per value cannot drift, and `IsKnownRegime`/`IsKnownLien` below turn a value from
-    // outside the set into a refusal at the write instead of a silent no-op at the draw.
+    // the caisse. One const per value cannot drift.
     public const string RegimeCnss = "CNSS";
     public const string RegimeCnrps = "CNRPS";
     public const string RegimeConventionBilaterale = "Convention bilatérale";
@@ -117,37 +116,6 @@ public class CnamInfo : ValueObject
         // identity worth keeping, and treating it as empty would silently discard it on the next save.
         DependantCount is null &&
         AnnualCeilingOverride is null;
-
-    /// <summary>
-    /// The digits of an identifiant unique, with the spaces / dashes a free-text field collects removed —
-    /// exactly what the renderer combs into the form's cells, so validation and drawing count the same thing.
-    /// </summary>
-    public static int CountIdentifiantDigits(string? value)
-        => string.IsNullOrEmpty(value) ? 0 : value.Count(char.IsDigit);
-
-    /// <summary>
-    /// True when <paramref name="value"/> carries between one and <see cref="IdentifiantUniqueDigits"/> digits —
-    /// i.e. it fits the printed comb. A blank value is <b>not</b> valid here: the field itself stays optional on
-    /// the patient record (checked by the caller), but a supplied one that cannot be printed in full is worse
-    /// than none, since the paper shows a plausible truncated number nobody re-reads.
-    /// </summary>
-    public static bool IsValidIdentifiantUnique(string? value)
-    {
-        var digits = CountIdentifiantDigits(value);
-        return digits > 0 && digits <= IdentifiantUniqueDigits;
-    }
-
-    /// <summary>True when <paramref name="value"/> is one of <see cref="AllowedRegimes"/>, exactly as printed.</summary>
-    public static bool IsKnownRegime(string? value)
-        => value != null && AllowedRegimes.Contains(value, StringComparer.Ordinal);
-
-    /// <summary>True when <paramref name="value"/> is one of <see cref="AllowedLiens"/>, exactly as printed.</summary>
-    public static bool IsKnownLien(string? value)
-        => value != null && AllowedLiens.Contains(value, StringComparer.Ordinal);
-
-    /// <summary>True when the lien is one whose BS1 cell also carries a rang (« Enfant » / « Ascendant »).</summary>
-    public static bool LienRequiresRang(string? value)
-        => value != null && LiensRequiringRang.Contains(value, StringComparer.Ordinal);
 
     protected override IEnumerable<object> GetEqualityComponents()
     {
