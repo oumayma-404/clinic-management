@@ -438,7 +438,7 @@ public class DentalRecordVisitLinksTests
         var type = typeof(RelinkOrphanDentalRecordVisits);
 
         Assert.Equal(
-            "20261116150000_RelinkOrphanDentalRecordVisits",
+            "20261217114833_RelinkOrphanDentalRecordVisits",
             type.GetCustomAttribute<MigrationAttribute>()?.Id);
         Assert.Equal(typeof(ApplicationDbContext), type.GetCustomAttribute<DbContextAttribute>()?.ContextType);
     }
