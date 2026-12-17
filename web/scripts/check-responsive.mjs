@@ -4845,7 +4845,7 @@ check(
 
 check(
   "endo-fold-has-one-owner",
-  "N67",
+  "N68",
   "An act's endo record is read inside `lib/endo/` only — never `.endo.teeth` / `.endo?.session` in a component",
   "The endo record has rules a reader must not re-derive: a tooth is « bouché » only when every canal is closed " +
     "and one is filled, a carried act seeds from the last séance, and a canal list may be absent. `lib/endo/` " +
@@ -4865,7 +4865,7 @@ check(
 
 check(
   "endo-passes-through-whole",
-  "N68",
+  "N69",
   "The fiche reads an act's `endo` back whole and sends it through `endoToSave`, never as a rebuilt object",
   "`SetActs` replaces the whole act list, so the editor is what keeps the endo record alive. N36 asserts the key " +
     "travels both ways; this asserts it travels WHOLE: an `endo: { teeth: … }` literal on either side drops every " +

@@ -368,7 +368,7 @@ Route `/patients/<id>?addRecord=1&appointmentId=<id>`.
 
 | Id | T | Pre | Do | Expect | Defends |
 |---|---|---|---|---|---|
-| FICHE-45 | 0 | ∅ — « Traitement de canal » on 36 | Type MV 20,5 · ML 20,0 · D 21,5 (LT), pâte Ca(OH)₂, tick « non terminé » → save → reopen | Every canal value, the séance chips and « non terminé » are back | a typed length must reach the server and survive — `SetActs` replaces the whole list (N36, N68) |
+| FICHE-45 | 0 | ∅ — « Traitement de canal » on 36 | Type MV 20,5 · ML 20,0 · D 21,5 (LT), pâte Ca(OH)₂, tick « non terminé » → save → reopen | Every canal value, the séance chips and « non terminé » are back | a typed length must reach the server and survive — `SetActs` replaces the whole list (N36, N69) |
 | FICHE-46 | 0 | FICHE-45 | Reopen, change only the notes → save | The endo record is byte-for-byte unchanged (états, cônes, pâte) | a re-save rebuilt from a partial object drops fields with no error |
 | FICHE-47 | 1 | FICHE-45 | New fiche, same act on 36 | Canals seeded from the last séance (« Repris de la séance du … »), LT prefilled | `latestEndoSeed` — nobody re-types three lengths each séance |
 | FICHE-48 | 0 | FICHE-47 | Pick an obturation → save | Open canals become « Bouché »; 36 charts « Traitement de canal » | `fillOpenCanals` + `EndoCharting.ChartsCanalTreatment` |

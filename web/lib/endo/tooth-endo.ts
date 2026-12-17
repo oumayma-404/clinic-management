@@ -20,7 +20,7 @@ import {
   type PulpDiagnosis,
 } from "@/lib/endo/endo-vocabulary"
 
-/** The one fold over an act's endo record — history, seeding, saving (held by `check:responsive` N67). */
+/** The one fold over an act's endo record — history, seeding, saving (held by `check:responsive` N68). */
 
 /** The fields of an act these rules read — a fiche card and a stored act both have them. */
 export interface EndoActShape {
