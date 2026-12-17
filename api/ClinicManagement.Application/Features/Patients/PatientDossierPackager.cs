@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using ClinicManagement.Application.Common.Csv;
 using ClinicManagement.Domain.Entities;
+using ClinicManagement.Domain.Enums;
 
 namespace ClinicManagement.Application.Features.Patients;
 
@@ -234,7 +235,7 @@ public static class PatientDossierPackager
     private static CsvTable DentalRecords(IReadOnlyList<DentalRecord> records, IReadOnlyDictionary<Guid, string> names)
     {
         var table = CsvTable.Create(
-            "Date", "Praticien", "Acte", "Dents", "Faces", "État résultant", "Coût", "Notes");
+            "Date", "Praticien", "Acte", "Dents", "Faces", "État résultant", "Coût", "Notes", "Type");
 
         foreach (var record in records.OrderBy(r => r.InterventionDate))
         {
@@ -245,7 +246,8 @@ public static class PatientDossierPackager
                     CsvCell.Text(PractitionerName(record.DoctorId, null, names)),
                     CsvCell.Text(record.ProcedureType), CsvCell.Text(null), CsvCell.Text(null),
                     CsvCell.Text(null), CsvCell.Money(record.Cost),
-                    CsvCell.Text(string.Join(" · ", record.Notes)));
+                    CsvCell.Text(string.Join(" · ", record.Notes)),
+                    CsvCell.Text(KindLabel(record.Kind)));
                 continue;
             }
 
@@ -259,12 +261,21 @@ public static class PatientDossierPackager
                     CsvCell.Text(act.Surfaces),
                     CsvCell.Text(act.ResultingCondition?.ToString()),
                     CsvCell.Money(act.Cost),
-                    CsvCell.Text(act.Note));
+                    CsvCell.Text(act.Note),
+                    CsvCell.Text(KindLabel(record.Kind)));
             }
         }
 
         return table;
     }
+
+    /// <summary>The « Type » column, last so older readers of the file keep their columns; `SaisieLibreTests` fails on a kind with no label.</summary>
+    public static string KindLabel(DentalRecordKind kind) => kind switch
+    {
+        DentalRecordKind.Fiche => "Fiche de soins",
+        DentalRecordKind.Libre => "Saisie libre",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Type de fiche sans libellé."),
+    };
 
     private static CsvTable Odontogram(IReadOnlyList<ToothState> states)
     {

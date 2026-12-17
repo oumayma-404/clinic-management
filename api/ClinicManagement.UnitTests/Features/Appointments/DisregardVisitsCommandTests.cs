@@ -46,7 +46,31 @@ public class DisregardVisitsCommandTests
             .Setup(r => r.GetAppointmentLinksAsync(
                 It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<(Guid, Guid, string?, InvoiceStatus)>());
+
+        _appointments
+            .Setup(r => r.GetByClinicIdAsync(
+                It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<Appointment>());
     }
+
+    private static readonly Guid DoctorId = Guid.Parse("dddddddd-dddd-dddd-dddd-dddddddddddd");
+
+    private static Appointment AtOneOClock(int minutes, int offset = 0) =>
+        new(Guid.NewGuid(), ClinicId, Guid.NewGuid(), DoctorId,
+            new DateTime(2026, 11, 28, 12, offset, 0, DateTimeKind.Utc), TimeSpan.FromMinutes(minutes));
+
+    private void OnTheAgenda(params Appointment[] appointments) =>
+        _appointments
+            .Setup(r => r.GetByClinicIdAsync(
+                ClinicId, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(appointments);
+
+    private Task<Result<DisregardVisitsResultDto>> PutBack(params Guid[] ids) =>
+        Handler().Handle(
+            new DisregardVisitsCommand { AppointmentIds = ids.ToList(), Disregard = false },
+            CancellationToken.None);
 
     private static Appointment AppointmentIn(Guid clinicId) =>
         new(Guid.NewGuid(), clinicId, Guid.NewGuid(), doctorId: null,
@@ -189,6 +213,83 @@ public class DisregardVisitsCommandTests
         Assert.Equal(new[] { billed.Id }, result.Value.Refused);
         Assert.False(billed.IsDisregarded);
         Assert.True(phantom.IsDisregarded);
+    }
+
+    // Prod, 14/12: a block deleted « créé par erreur », then the slot booked twice, and « Remettre » refused three
+    // times with the booking-race sentence. Putting back always works; the clash is recorded as deliberate.
+    [Fact]
+    public async Task Putting_Back_Over_A_Slot_Booked_Since_Restores_It_As_A_Deliberate_Overlap()
+    {
+        var block = AtOneOClock(90);
+        block.Disregard(UserId, DateTime.UtcNow);
+        Existing(block);
+        OnTheAgenda(block, AtOneOClock(45), AtOneOClock(90, offset: 45));
+
+        var result = await PutBack(block.Id);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, result.Value!.Changed);
+        Assert.False(block.IsDisregarded);
+        Assert.True(block.BookedWithOverlap);
+    }
+
+    [Fact]
+    public async Task Putting_Back_Into_A_Free_Slot_Records_No_Overlap()
+    {
+        var visit = AtOneOClock(30);
+        visit.Disregard(UserId, DateTime.UtcNow);
+        Existing(visit);
+        OnTheAgenda(visit);
+
+        var result = await PutBack(visit.Id);
+
+        Assert.Equal(1, result.Value!.Changed);
+        Assert.False(visit.IsDisregarded);
+        Assert.False(visit.BookedWithOverlap);
+    }
+
+    // Both rows are still set aside in the database when the second is checked, so only the batch itself knows
+    // they now collide; the save would otherwise meet the exclusion constraint.
+    [Fact]
+    public async Task Two_Overlapping_Séances_Put_Back_Together_Do_Not_Collide_On_Save()
+    {
+        var first = AtOneOClock(60);
+        var second = AtOneOClock(60, offset: 30);
+        first.Disregard(UserId, DateTime.UtcNow);
+        second.Disregard(UserId, DateTime.UtcNow);
+        Existing(first);
+        Existing(second);
+
+        var result = await PutBack(first.Id, second.Id);
+
+        Assert.Equal(2, result.Value!.Changed);
+        Assert.False(first.IsDisregarded);
+        Assert.False(second.IsDisregarded);
+        Assert.False(first.BookedWithOverlap);
+        Assert.True(second.BookedWithOverlap);
+        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // A cancelled séance holds no slot, so it comes back without an overlap mark it does not need.
+    [Fact]
+    public async Task Putting_Back_A_Cancelled_Séance_Asks_Nothing_About_The_Slot()
+    {
+        var cancelled = AtOneOClock(90);
+        cancelled.Cancel("QA");
+        cancelled.Disregard(UserId, DateTime.UtcNow);
+        Existing(cancelled);
+        OnTheAgenda(cancelled, AtOneOClock(45));
+
+        var result = await PutBack(cancelled.Id);
+
+        Assert.Equal(1, result.Value!.Changed);
+        Assert.False(cancelled.IsDisregarded);
+        Assert.False(cancelled.BookedWithOverlap);
+        _appointments.Verify(
+            r => r.GetByClinicIdAsync(
+                It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     // Same outcome for « does not exist » and « belongs to another clinic », and neither is a refusal: a Refused id

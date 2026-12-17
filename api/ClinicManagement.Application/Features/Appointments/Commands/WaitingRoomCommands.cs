@@ -183,7 +183,7 @@ internal static class WaitingRoomSeating
     /// <summary>
     /// Put <paramref name="visit"/> in its chair. In a cabinet de groupe a visit naming no dentist first takes
     /// <paramref name="dentistId"/> (refused without one — C7). In a one-chair practice whoever sits in that chair has
-    /// finished; with « 2 fauteuils » (Q3) nobody is ended and a third patient is refused. Returns the refusal, or null.
+    /// finished; with « Plusieurs fauteuils » nobody is ended, and there is no limit. Returns the refusal, or null.
     /// </summary>
     public static async Task<Result<WaitingRoomChangeDto>?> SeatAsync(
         WaitingRoomDay day,
@@ -213,14 +213,7 @@ internal static class WaitingRoomSeating
 
         var chair = day.ChairOf(visit);
         var others = day.InChairOf(chair).Where(a => a.Id != visit.Id).ToList();
-        if (day.HasTwoChairs(chair))
-        {
-            if (others.Count >= 2)
-            {
-                return Result<WaitingRoomChangeDto>.Failure(WaitingRoomRefusals.ChairsFull, WaitingRoomRefusals.ChairsFullCode);
-            }
-        }
-        else
+        if (!day.HasTwoChairs(chair))
         {
             // One patient per chair: whoever sits in this visit's chair has finished.
             foreach (var seated in others)
@@ -1033,8 +1026,8 @@ public class SetWaitingRoomDentistCommandHandler : IRequestHandler<SetWaitingRoo
 }
 
 /// <summary>
-/// « 2 fauteuils » (round 2, Q3) — a dentist who leaves a patient in one chair while the anaesthesia works and takes
-/// the next in the other. The dentist sets it for himself; an administrator may set it for any dentist.
+/// « Plusieurs fauteuils » (round 2, Q3) — a dentist who leaves a patient in one chair while the anaesthesia works and
+/// takes the next in another, with no limit. The dentist sets it for himself; an administrator may set it for any dentist.
 /// </summary>
 public class SetDentistChairsCommand : IRequest<Result<WaitingRoomDentistDto>>
 {

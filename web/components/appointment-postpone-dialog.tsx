@@ -1,12 +1,17 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { addDays, format, parseISO, startOfDay } from "date-fns"
+import { format, parseISO } from "date-fns"
 import { fr } from "date-fns/locale"
-import { CalendarIcon } from "lucide-react"
 import { toast } from "sonner"
+import {
+  FreeDayPicker,
+  FreeDayTimes,
+  firstFreeDay,
+  hasNoHours,
+  offeredFreeDays,
+} from "@/components/free-slot-picker"
 import { Button } from "@/components/ui/button"
-import { Calendar } from "@/components/ui/calendar"
 import {
   Dialog,
   DialogBody,
@@ -19,55 +24,21 @@ import {
 import { FormErrorBanner } from "@/components/ui/form-error-banner"
 import { Label } from "@/components/ui/label"
 import { LoadFailureNotice } from "@/components/ui/load-failure"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { TimeField } from "@/components/ui/time-field"
 import { ApiError, ApiErrorCode } from "@/lib/api/client"
 import { appointmentsApi } from "@/lib/api/appointments"
 import { waitingListApi } from "@/lib/api/waiting-list"
-import type { AppointmentDto, FreeDayDto } from "@/lib/api/types"
+import type { AppointmentDto } from "@/lib/api/types"
 import { showErrorToast } from "@/lib/errors"
-import { todayLocalIso } from "@/lib/format"
 import { useAppointmentOverlap } from "@/lib/hooks/use-appointment-overlap"
 import { useConflict } from "@/lib/hooks/use-conflict"
 import { useFreeSlots } from "@/lib/hooks/use-free-slots"
-import { cn, parseDurationToMinutes } from "@/lib/utils"
+import { parseDurationToMinutes } from "@/lib/utils"
 
 export type PostponeOutcome = "moved" | "waiting-list"
 
 /** The motif a postponement with no date cancels the visit with — what tells it apart from an absence later. */
 export const POSTPONED_BY_PATIENT_REASON = "Reporté par le patient"
-
-/** Day chips before the calendar button. */
-const DAY_CHIPS = 5
-
-/** A free start from this time on is listed under « Après-midi ». */
-const AFTERNOON_FROM = "13:00"
-
-const isoDay = (day: Date) => format(day, "yyyy-MM-dd")
-
-function dayChipLabel(iso: string): string {
-  if (iso === todayLocalIso()) return "Aujourd'hui"
-  if (iso === isoDay(addDays(startOfDay(new Date()), 1))) return "Demain"
-  const text = format(parseISO(iso), "EEE d", { locale: fr })
-  return text.charAt(0).toUpperCase() + text.slice(1)
-}
-
-const dayLongLabel = (iso: string) => format(parseISO(iso), "EEEE d MMMM", { locale: fr })
-
-/** What a day chip says under its date. */
-function dayCount(day: FreeDayDto): string {
-  if (day.state === "Open") return day.starts.length === 1 ? "1 libre" : `${day.starts.length} libres`
-  if (day.state === "Leave") return "Congé"
-  if (day.state === "Full") return "Complet"
-  return "Fermé"
-}
-
-/** Why the chosen day offers no time — the server's own state, in words. */
-function noTimeSentence(state: FreeDayDto["state"]): string {
-  if (state === "Leave") return "Le praticien est en congé ce jour-là."
-  if (state === "Full") return "Aucune heure libre ce jour-là."
-  return "Le cabinet est fermé ce jour-là."
-}
 
 /** « Amine Trabelsi · prévue jeudi 29 oct. à 10:00 · 30 min » — what the visit is, before it moves. */
 export function postponeSubject(appointment: AppointmentDto): string {
@@ -99,21 +70,11 @@ export function PostponeForm({
   // The window starts at the clinic's today; a calendar pick past it reloads a window starting there.
   const [windowFrom, setWindowFrom] = useState<string | undefined>(undefined)
   const slots = useFreeSlots(appointment.id, windowFrom)
-  const unrestricted = slots.days?.some((d) => d.state === "Unrestricted") ?? false
-  const offered = useMemo(
-    () => (slots.days ?? []).filter((d) => d.state !== "Closed" && d.state !== "Unrestricted"),
-    [slots.days],
-  )
+  const unrestricted = hasNoHours(slots.days)
+  const offered = useMemo(() => offeredFreeDays(slots.days), [slots.days])
 
   const [pickedDay, setPickedDay] = useState<string | null>(null)
-  const day =
-    pickedDay ??
-    offered.find((d) => d.state === "Open")?.date ??
-    offered[0]?.date ??
-    isoDay(addDays(startOfDay(new Date()), 1))
-  const dayEntry = slots.days?.find((d) => d.date === day) ?? null
-  const chipDays = offered.slice(0, DAY_CHIPS)
-  const dayIsChip = chipDays.some((d) => d.date === day)
+  const day = pickedDay ?? firstFreeDay(offered)
 
   const [time, setTime] = useState<string | null>(null)
   // A listed time that went past while the list was on screen: cleared, and said so until another is picked.
@@ -124,7 +85,6 @@ export function PostponeForm({
   const [hour, setHour] = useState(() => format(booked, "HH"))
   const [minute, setMinute] = useState(() => format(booked, "mm"))
   const chosenTime = typed ? `${hour}:${minute}` : time
-  const [calendarOpen, setCalendarOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [reloading, setReloading] = useState(false)
   const conflict = useConflict()
@@ -269,71 +229,14 @@ export function PostponeForm({
           <LoadFailureNotice message="Les heures libres n'ont pas pu être chargées." onRetry={slots.reload} />
         )}
 
-        <div className="space-y-2">
-          <Label className="text-sm">Jour</Label>
-          {slots.loading && !slots.days ? (
-            <div className="h-11 animate-pulse rounded-md bg-muted" aria-hidden="true" />
-          ) : (
-            <div role="radiogroup" aria-label="Jour" className="flex flex-wrap items-center gap-1.5">
-              {!unrestricted &&
-                chipDays.map((d) => {
-                  const active = d.date === day
-                  return (
-                    <Button
-                      key={d.date}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      aria-label={`${dayChipLabel(d.date)}, ${dayLongLabel(d.date)} · ${dayCount(d)}`}
-                      variant={active ? "default" : "outline"}
-                      size="sm"
-                      className={cn(
-                        "h-auto min-h-11 flex-col items-start gap-0 px-2.5 py-1 leading-tight",
-                        !active && "bg-card",
-                        !active && d.state !== "Open" && "text-muted-foreground",
-                      )}
-                      disabled={saving}
-                      onClick={() => pickDay(d.date)}
-                    >
-                      <span className="text-sm font-medium">{dayChipLabel(d.date)}</span>
-                      <span className="text-2xs font-normal opacity-80">{dayCount(d)}</span>
-                    </Button>
-                  )
-                })}
-              <Popover open={calendarOpen} onOpenChange={setCalendarOpen} modal>
-                <PopoverTrigger asChild>
-                  <Button
-                    type="button"
-                    variant={!dayIsChip ? "default" : "outline"}
-                    size="sm"
-                    className={cn("min-h-11 px-2.5", dayIsChip && "bg-card")}
-                    disabled={saving}
-                    aria-label="Choisir une autre date"
-                  >
-                    <CalendarIcon className="size-4" aria-hidden="true" />
-                    {!dayIsChip && format(parseISO(day), "dd/MM/yyyy")}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar
-                    mode="single"
-                    selected={parseISO(day)}
-                    disabled={(candidate) => candidate < startOfDay(new Date())}
-                    onSelect={(picked) => {
-                      if (picked) {
-                        const iso = isoDay(picked)
-                        if (!slots.days?.some((d) => d.date === iso)) setWindowFrom(iso)
-                        pickDay(iso)
-                      }
-                      setCalendarOpen(false)
-                    }}
-                    initialFocus
-                  />
-                </PopoverContent>
-              </Popover>
-            </div>
-          )}
-        </div>
+        <FreeDayPicker
+          days={slots.days}
+          loading={slots.loading}
+          day={day}
+          onPick={pickDay}
+          onWindowFrom={setWindowFrom}
+          disabled={saving}
+        />
 
         {typed ? (
           <div className="space-y-2">
@@ -360,20 +263,16 @@ export function PostponeForm({
               <p className="text-sm text-muted-foreground">Aucun horaire n&apos;est enregistré pour ce cabinet.</p>
             )}
           </div>
-        ) : slots.loading && !dayEntry ? (
-          <div className="h-24 animate-pulse rounded-md bg-muted" aria-hidden="true" />
         ) : (
-          <div className="space-y-3">
-            <p className="text-sm font-medium">Heures libres · {dayLongLabel(day)}</p>
-            {dayEntry?.state === "Open" ? (
-              <FreeTimes starts={dayEntry.starts} value={time} onPick={pickTime} disabled={saving} />
-            ) : (
-              <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-                {offered.length === 0 && !pickedDay
-                  ? "Aucun jour ouvert dans les deux semaines qui viennent."
-                  : noTimeSentence(dayEntry?.state ?? "Closed")}
-              </p>
-            )}
+          <FreeDayTimes
+            days={slots.days}
+            loading={slots.loading}
+            day={day}
+            dayWasPicked={pickedDay !== null}
+            value={time}
+            onPick={pickTime}
+            disabled={saving}
+          >
             <Button
               type="button"
               variant="link"
@@ -386,7 +285,7 @@ export function PostponeForm({
             >
               Autre heure…
             </Button>
-          </div>
+          </FreeDayTimes>
         )}
 
         {typed && isPast && (
@@ -440,58 +339,6 @@ export function PostponeForm({
         </Button>
       </DialogFooter>
     </>
-  )
-}
-
-/** The chosen day's free starts, morning and afternoon apart. */
-function FreeTimes({
-  starts,
-  value,
-  onPick,
-  disabled,
-}: {
-  starts: string[]
-  value: string | null
-  onPick: (time: string) => void
-  disabled: boolean
-}) {
-  const groups = [
-    { label: "Matin", times: starts.filter((t) => t < AFTERNOON_FROM) },
-    { label: "Après-midi", times: starts.filter((t) => t >= AFTERNOON_FROM) },
-  ].filter((g) => g.times.length > 0)
-
-  return (
-    <div className="space-y-3">
-      {groups.map((group) => (
-        <div key={group.label} className="space-y-1.5">
-          <p className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">{group.label}</p>
-          <div
-            role="radiogroup"
-            aria-label={`Heures libres, ${group.label.toLowerCase()}`}
-            className="grid grid-cols-[repeat(auto-fill,minmax(4rem,1fr))] gap-1.5"
-          >
-            {group.times.map((t) => {
-              const active = t === value
-              return (
-                <Button
-                  key={t}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  variant={active ? "default" : "outline"}
-                  size="sm"
-                  className={cn("h-9 px-0 tabular-nums coarse:h-11", !active && "bg-card")}
-                  disabled={disabled}
-                  onClick={() => onPick(t)}
-                >
-                  {t}
-                </Button>
-              )
-            })}
-          </div>
-        </div>
-      ))}
-    </div>
   )
 }
 

@@ -21,6 +21,7 @@ public static class PatientMappingExtensions
         {
             Id = patient.Id,
             ClinicId = patient.ClinicId,
+            Number = patient.Number,
             FirstName = patient.FirstName,
             LastName = patient.LastName,
             DateOfBirth = patient.DateOfBirth,

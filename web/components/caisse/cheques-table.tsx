@@ -41,6 +41,7 @@ import { DEFAULT_PAGE_SIZE } from "@/lib/api/paging"
 import { cn } from "@/lib/utils"
 import { PatientNameLink } from "@/components/patient-name-link"
 import { showErrorToast } from "@/lib/errors"
+import { listSearchPlaceholder } from "@/lib/patient-search"
 
 const MONEY_CHIP = zoneChipClass(ZONES.money)
 
@@ -295,7 +296,7 @@ export function ChequesTable() {
                     id="cheques-search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="N° de chèque, banque, patient, référence…"
+                    placeholder={listSearchPlaceholder("N° de chèque", "banque", "référence")}
                   />
                 </div>
                 <ExportButton

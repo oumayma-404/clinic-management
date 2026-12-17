@@ -1,0 +1,405 @@
+{
+  "arranged": {
+    "patient": {
+      "id": "e4696dd5-8a5f-4657-aa4a-ec723b60394c",
+      "name": "QA Libre-mxp7raps"
+    },
+    "empty": {
+      "id": "06f6c55f-b7e3-4947-8b62-740a0d844fea",
+      "name": "QA Vide-mxp7raps"
+    },
+    "V1": "b9a6d559-fd3a-4d39-9f97-0a3ca2a85d7d",
+    "V2": "f2e87013-25c9-4560-927f-59678ff0a983",
+    "fiche": "47d57ddd-df2b-40b7-8f5a-e4ddd3f4f28b",
+    "L1": "32280595-d5fd-4d07-afe3-bdd4d752b14a",
+    "L2": "2e010d06-0b4e-4375-81bd-0bd7233b8d9c"
+  },
+  "results": [
+    {
+      "id": "B7",
+      "outcome": "pass",
+      "m": "a failed read says so, with no « Aucune séance »"
+    },
+    {
+      "id": "B7",
+      "outcome": "pass",
+      "m": "« Réessayer » loads the rows"
+    },
+    {
+      "id": "A1",
+      "outcome": "pass",
+      "m": "« 2 à compléter » in the band"
+    },
+    {
+      "id": "A1",
+      "outcome": "pass",
+      "m": "the fiche row shows 60,000 paid and « reste 40,000 »"
+    },
+    {
+      "id": "A1",
+      "outcome": "pass",
+      "m": "newest first: V1, V2, fiche"
+    },
+    {
+      "id": "D6",
+      "outcome": "pass",
+      "m": "Historique row → « Fiche de soins » modal"
+    },
+    {
+      "id": "D6",
+      "outcome": "pass",
+      "m": "Fiches tab pencil → « Fiche de soins » modal"
+    },
+    {
+      "id": "D6",
+      "outcome": "pass",
+      "m": "notes-strip pencil → « Fiche de soins » modal"
+    },
+    {
+      "id": "D6",
+      "outcome": "pass",
+      "m": "?editRecord=<fiche> → « Fiche de soins » modal"
+    },
+    {
+      "id": "D6",
+      "outcome": "pass",
+      "m": "?addRecord=1 → an empty fiche modal"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "the header button opens « Saisie libre »"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "a new saisie defaults to « Aucun » rendez-vous"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "the date defaults to today"
+    },
+    {
+      "id": "B1",
+      "outcome": "pass",
+      "m": "empty save is refused in the sheet: « Écrivez une note ou un montant. »"
+    },
+    {
+      "id": "B2",
+      "outcome": "pass",
+      "m": "« abc » is refused: « Montant invalide. »"
+    },
+    {
+      "id": "B3",
+      "outcome": "pass",
+      "m": "Annuler after typing asks « Abandonner les modifications ? »"
+    },
+    {
+      "id": "B3",
+      "outcome": "pass",
+      "m": "« Continuer la saisie » keeps the typed note"
+    },
+    {
+      "id": "B1-B3",
+      "outcome": "pass",
+      "m": "discarded: sheet closed, nothing written"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "the mode defaults to Espèces"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "saved: sheet closed with a toast"
+    },
+    {
+      "id": "A2",
+      "outcome": "pass",
+      "m": "the band row reads « Saisie libre · Acompte couronne · 50,000 DT »"
+    },
+    {
+      "id": "A3",
+      "outcome": "pass",
+      "m": "Kind Libre · cost 50 · paid 50 · no visit · no act"
+    },
+    {
+      "id": "A3",
+      "outcome": "pass",
+      "m": "one note of 50, collected 50"
+    },
+    {
+      "id": "D1",
+      "outcome": "pass",
+      "m": "billing summary: the patient still owes 40 (the fiche's), not more"
+    },
+    {
+      "id": "D1",
+      "outcome": "pass",
+      "m": "identity strip « Reste à payer » reads 40,000 DT"
+    },
+    {
+      "id": "D2",
+      "outcome": "pass",
+      "m": "la caisse today: one 50 DT movement for this patient"
+    },
+    {
+      "id": "C4",
+      "outcome": "pass",
+      "m": "reopens on its own sheet with note and amount"
+    },
+    {
+      "id": "C4",
+      "outcome": "pass",
+      "m": "unchanged save: no correction, same single note"
+    },
+    {
+      "id": "A7",
+      "outcome": "pass",
+      "m": "table row titled « Saisie libre » with its note"
+    },
+    {
+      "id": "A7",
+      "outcome": "pass",
+      "m": "its pencil opens the sheet, not the fiche modal"
+    },
+    {
+      "id": "A7",
+      "outcome": "pass",
+      "m": "card form (390) titled « Saisie libre »"
+    },
+    {
+      "id": "D10",
+      "outcome": "fail",
+      "m": "the notes strip names the libre's note without « Soins dentaires »",
+      "d": "15/12/2026Soins dentairesAcompte couronne"
+    },
+    {
+      "id": "D7",
+      "outcome": "pass",
+      "m": "notes-strip pencil on a libre → the sheet"
+    },
+    {
+      "id": "D7",
+      "outcome": "pass",
+      "m": "?editRecord=<libre> → the sheet"
+    },
+    {
+      "id": "A6",
+      "outcome": "pass",
+      "m": "the visit is fixed (read-only) and named"
+    },
+    {
+      "id": "A6",
+      "outcome": "pass",
+      "m": "the date is the visit's day"
+    },
+    {
+      "id": "A6",
+      "outcome": "pass",
+      "m": "an untouched sheet closes without a discard question"
+    },
+    {
+      "id": "A6",
+      "outcome": "pass",
+      "m": "nothing written for V2"
+    },
+    {
+      "id": "A4",
+      "outcome": "pass",
+      "m": "the fiche step offers « Saisie libre » beside « Remplir la fiche de soins »"
+    },
+    {
+      "id": "A4",
+      "outcome": "pass",
+      "m": "the sheet names the visit (V1)"
+    },
+    {
+      "id": "A4",
+      "outcome": "pass",
+      "m": "the date is the visit's day"
+    },
+    {
+      "id": "A4",
+      "outcome": "pass",
+      "m": "saved and closed"
+    },
+    {
+      "id": "A4",
+      "outcome": "pass",
+      "m": "V1 left « À clôturer », V2 is still there"
+    },
+    {
+      "id": "A5",
+      "outcome": "pass",
+      "m": "V1's record is a Libre with nothing paid"
+    },
+    {
+      "id": "A5",
+      "outcome": "pass",
+      "m": "no note for a 0 DT saisie"
+    },
+    {
+      "id": "D3",
+      "outcome": "pass",
+      "m": "« À encaisser » lists no séance of this patient"
+    },
+    {
+      "id": "D9",
+      "outcome": "pass",
+      "m": "lands on the fiche modal for V2"
+    },
+    {
+      "id": "D9",
+      "outcome": "pass",
+      "m": "closing it wrote nothing"
+    },
+    {
+      "id": "D11",
+      "outcome": "fail",
+      "m": "the summary titles the libres « Saisie libre », never « Soins dentaires »",
+      "d": "ive, 1 intervention Voir le schéma dentaire Actes dentaires Soins dentaires 15/12/2026 COÛT 50,000 DT PAYÉ 50,000 DT RESTE 0,000 DT NOT"
+    },
+    {
+      "id": "C5",
+      "outcome": "pass",
+      "m": "a stale save is refused with « Recharger »"
+    },
+    {
+      "id": "C5",
+      "outcome": "pass",
+      "m": "both changed the note: the colleague's wins and the part is named"
+    },
+    {
+      "id": "C5",
+      "outcome": "pass",
+      "m": "the save after « Recharger » goes through"
+    },
+    {
+      "id": "B6",
+      "outcome": "pass",
+      "m": "« Corriger la note … » is offered"
+    },
+    {
+      "id": "B6",
+      "outcome": "pass",
+      "m": "corrected: old note Cancelled, one live note collected 45"
+    },
+    {
+      "id": "B4",
+      "outcome": "pass",
+      "m": "« Compléter en fiche » hands over to the fiche modal"
+    },
+    {
+      "id": "B4",
+      "outcome": "pass",
+      "m": "the same record is now a Fiche with the act"
+    },
+    {
+      "id": "B4",
+      "outcome": "pass",
+      "m": "the Historique row now names the act"
+    },
+    {
+      "id": "B5",
+      "outcome": "pass",
+      "m": "the confirm names « Saisie libre du … »"
+    },
+    {
+      "id": "B5",
+      "outcome": "fail",
+      "m": "the confirm's TITLE names what it destroys (a saisie libre)",
+      "d": "Supprimer cette fiche de soins ?"
+    },
+    {
+      "id": "B5",
+      "outcome": "pass",
+      "m": "the row leaves Historique and V1 is « à compléter » again"
+    },
+    {
+      "id": "D4",
+      "outcome": "fail",
+      "m": "threw",
+      "d": "locator.click: Timeout 30000ms exceeded."
+    },
+    {
+      "id": "C1",
+      "outcome": "pass",
+      "m": "no sideways overflow of the page at 320"
+    },
+    {
+      "id": "C1",
+      "outcome": "pass",
+      "m": "the sheet's Enregistrer is inside the 320×640 viewport"
+    },
+    {
+      "id": "C1",
+      "outcome": "pass",
+      "m": "the sheet does not scroll sideways"
+    },
+    {
+      "id": "C2",
+      "outcome": "pass",
+      "m": "footer visible at 1536×730 with the Mode field shown"
+    },
+    {
+      "id": "D8",
+      "outcome": "fail",
+      "m": "Historique at 320: no overflow, no clipped control",
+      "d": "{\"bandOv\":0,\"ov\":0,\"clipped\":[\"HISTORIQUE\\n2\\n2 à compléter\"]}"
+    },
+    {
+      "id": "D8",
+      "outcome": "fail",
+      "m": "Historique at 390: no overflow, no clipped control",
+      "d": "{\"bandOv\":0,\"ov\":0,\"clipped\":[\"HISTORIQUE\\n2\\n2 à compléter\"]}"
+    },
+    {
+      "id": "D8",
+      "outcome": "pass",
+      "m": "Historique at 820: no overflow, no clipped control"
+    },
+    {
+      "id": "D8",
+      "outcome": "pass",
+      "m": "Historique at 1180: no overflow, no clipped control"
+    },
+    {
+      "id": "D8",
+      "outcome": "pass",
+      "m": "Historique at 1440: no overflow, no clipped control"
+    },
+    {
+      "id": "C3",
+      "outcome": "pass",
+      "m": "« Fiche de soins » answers a 44 px touch"
+    },
+    {
+      "id": "C3",
+      "outcome": "pass",
+      "m": "« Saisie libre » answers a 44 px touch"
+    },
+    {
+      "id": "C3",
+      "outcome": "pass",
+      "m": "« Saisie libre pour la séance du 14/12/2026 10:00 » answers a 44 px touch"
+    },
+    {
+      "id": "C3",
+      "outcome": "pass",
+      "m": "« Remplir la fiche de la séance du 14/12/2026 10:00 » answers a 44 px touch"
+    },
+    {
+      "id": "C6",
+      "outcome": "pass",
+      "m": "an empty band says « Aucune séance enregistrée. » and still offers both buttons"
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+  ]
+}

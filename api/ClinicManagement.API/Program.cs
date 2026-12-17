@@ -1559,6 +1559,20 @@ try
         RecurringJob.RemoveIfExists("review-messaging-allowances");
     }
 
+    // A paid period sold « avec rappels SMS » switches them on the day its cover begins (owner, 2026-12-15). Every
+    // 15 minutes, only where the vendor sells reminders AND subscriptions are dated; a mirror leaves it to the cloud.
+    if (profile.SellsVendorMessaging && profile.RequiresSubscription && profile.RunsClinicJobs)
+    {
+        RecurringJob.AddOrUpdate<ClinicManagement.API.BackgroundJobs.IncludedRemindersJob>(
+            "start-included-reminders",
+            job => job.StartDueReminders(),
+            "*/15 * * * *");
+    }
+    else
+    {
+        RecurringJob.RemoveIfExists("start-included-reminders");
+    }
+
     // The PC de secours watch (clinic-pc-copy AC-2.2, EC-9, EC-10) — minutely, on the cloud only: it reads the
     // heartbeats the cloud receives and keeps each cabinet's admin bell rows in step. A PC has no heartbeats to read.
     if (profile.PublishesChangeFeed)

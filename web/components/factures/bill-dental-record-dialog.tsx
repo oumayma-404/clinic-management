@@ -15,6 +15,7 @@ import { Loader2, Receipt } from "lucide-react"
 import { toast } from "sonner"
 import { invoicesApi } from "@/lib/api/invoices"
 import { getErrorMessage } from "@/lib/errors"
+import { recordTitle } from "@/lib/dental-records/libre"
 import { formatAmount, formatDT, formatDate, parseAmountInput, todayLocalIso } from "@/lib/format"
 import { useDirtyGuard } from "@/lib/hooks/use-dirty-guard"
 import { DiscardChangesDialog } from "@/components/ui/discard-changes-dialog"
@@ -167,7 +168,7 @@ export function BillDentalRecordDialog({
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-muted-foreground">{record?.procedureType}</p>
+              <p className="text-sm text-muted-foreground">{record ? recordTitle(record) : null}</p>
             )}
           </div>
 

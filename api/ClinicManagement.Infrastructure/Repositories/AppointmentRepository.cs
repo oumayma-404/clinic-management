@@ -244,6 +244,48 @@ public class AppointmentRepository : IAppointmentRepository
         return rows.ToDictionary(r => r.PatientId, r => r.Next);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, NextBooking>> GetNextBookingDetailsByPatientAsync(
+        Guid clinicId, IReadOnlyCollection<Guid> patientIds, DateTime fromUtc, CancellationToken cancellationToken = default)
+    {
+        if (patientIds.Count == 0)
+        {
+            return new Dictionary<Guid, NextBooking>();
+        }
+
+        // GetNextBookingByPatientAsync's predicate, row-shaped: the caller needs the visit's id, which a GROUP BY
+        // MIN cannot carry. Bounded by the patients of one page and their upcoming bookings only.
+        var rows = await _context.Appointments
+            .AsNoTracking()
+            .Where(a => a.ClinicId == clinicId
+                        && a.PatientId != null
+                        && patientIds.Contains(a.PatientId.Value)
+                        && a.AppointmentDateTime >= fromUtc
+                        && (a.Status == AppointmentStatus.Scheduled || a.Status == AppointmentStatus.Confirmed))
+            .Select(a => new { PatientId = a.PatientId!.Value, a.Id, a.AppointmentDateTime, a.DoctorId })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(r => r.PatientId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(r => r.AppointmentDateTime).ThenBy(r => r.Id)
+                      .Select(r => new NextBooking(r.Id, r.AppointmentDateTime, r.DoctorId))
+                      .First());
+    }
+
+    public async Task<IReadOnlyList<Appointment>> GetByIdsAsync(
+        Guid clinicId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0)
+        {
+            return Array.Empty<Appointment>();
+        }
+
+        return await _context.Appointments
+            .Where(a => a.ClinicId == clinicId && ids.Contains(a.Id))
+            .ToListAsync(cancellationToken);
+    }
+
     /// <summary>
     /// The bounded candidate set behind <see cref="GetRunningNotStartedAsync"/>, exposed so
     /// <c>AppointmentProgressQueryTranslationTests</c> compiles the <b>production</b> expression tree rather than
@@ -297,12 +339,13 @@ public class AppointmentRepository : IAppointmentRepository
                          || a.Status == AppointmentStatus.InProgress)
                         && a.AppointmentDateTime <= nowUtc
                         && a.AppointmentDateTime > earliestStart
-                        // Salle d'attente: a patient still waiting, or still in the chair, has not had his séance
-                        // « passée » — the slot ending says nothing while reception says he is here. Only on his own
-                        // day: tomorrow the leftovers are closed by the ordinary rule, with no invented time.
-                        // Round 2: « on the board » is an arrival OR a call — a patient seated straight from « À venir »
-                        // has no arrival, and this pass would otherwise close him the minute his slot ended (C1).
-                        && ((a.ArrivedAtUtc == null && a.CalledInAtUtc == null)
+                        // Salle d'attente: a patient still in the chair is not closed by the clock — he came, so this
+                        // pass would mark him « Terminé » while he is still being seen (C1: a call with no arrival
+                        // counts). Only on his own day: tomorrow the leftovers are closed by the ordinary rule.
+                        // ⚠️ A patient merely WAITING is not exempt (owner, 2026-12-07): he becomes « Séance passée »
+                        // when his slot ends like everyone else, and stays in « En salle d'attente » on the board,
+                        // whose lanes are read from the times. He used to stay « Prévu » until midnight.
+                        && (a.CalledInAtUtc == null
                             || a.LeftChairAtUtc != null
                             || a.AppointmentDateTime < startOfToday))
             .OrderBy(a => a.AppointmentDateTime)

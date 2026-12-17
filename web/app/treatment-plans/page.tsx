@@ -24,6 +24,7 @@ import { isClinicMember } from "@/lib/auth/can"
 import { formatDateFr, toLocalIso } from "@/lib/format"
 import { Search, X } from "lucide-react"
 import { replaceUrl } from "@/lib/history"
+import { listSearchPlaceholder } from "@/lib/patient-search"
 
 const ALL_STATUSES = "all"
 
@@ -294,7 +295,7 @@ export default function TreatmentPlansPage() {
               id="treatments-search"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Rechercher un patient (ou un n° de devis)…"
+              placeholder={listSearchPlaceholder("N° de devis")}
               className="ps-8"
             />
           </div>

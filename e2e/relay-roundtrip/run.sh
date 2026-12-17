@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # relay-roundtrip — clinic-pc-copy D26, FR-10: a cloud and its PC de secours, the cabinet's network cut, work on both
 # sides, the network back. Asserts the manual takeover (the cloud stays writable on silence, the PC waits for
-# « Travailler sur le PC de secours », then takes the saves), note numbers continuous, both copies equal, and
-# `reconcile-money` exit 0 on both. Then two endings a cut can have besides the return (review findings 9, 10):
+# « Travailler sur le PC de secours », then takes the saves), note numbers continuous, a « N° patient » both sides
+# gave during the cut settled, both copies equal, and `reconcile-money` exit 0 on both. Then two endings a cut can
+# have besides the return (review findings 9, 10):
 #   · the PC retired while it holds the cabinet's saves — the cloud takes them back first and the PC keeps the cut's
 #     work (erase, uninstall and re-pairing all refuse);
 #   · the PC restarting on an unreadable lease file after a returned cut — it lets that stale cut go by itself;
@@ -98,7 +99,7 @@ wait_for() { # wait_for <seconds> <description> <command…>
 # The copy's identity in a handful of tables a cut touches: patients, fiches, notes (number, status), payments,
 # dépenses. Each side computes it over its own rows; equal strings = equal copies of what the run wrote.
 DIGEST='SELECT md5(string_agg(x, '"'"'|'"'"' ORDER BY x)) FROM (
-  SELECT '"'"'P'"'"'||"Id" FROM "Patients"
+  SELECT '"'"'P'"'"'||"Id"||'"'"':'"'"'||"Number" FROM "Patients"
   UNION ALL SELECT '"'"'D'"'"'||"Id" FROM "DentalRecords"
   UNION ALL SELECT '"'"'I'"'"'||"Id"||'"'"':'"'"'||coalesce("Number",'"'"''"'"')||'"'"':'"'"'||"Status" FROM "Invoices"
   UNION ALL SELECT '"'"'Y'"'"'||"Id"||'"'"':'"'"'||"Amount"||'"'"':'"'"'||"IsVoided" FROM "Payments"
@@ -223,8 +224,14 @@ BEFORE="$OUT/probe-before.json" AFTER="$OUT/probe-after.json" node -e '
   console.log("  ✓ manual takeover: the cloud kept recording, the PC waited for the press, then took the saves")
 '
 
-step "work on the PC during the cut"
+# The cloud keeps recording while cut off, so both sides give the same next « N° patient »: the return must settle it.
+# The cloud also gives one more and deletes it, and the PC makes two: neither PC patient may take a number the cloud
+# ever gave, and the two come back in the order they were created.
+step "work on both sides during the cut"
+drive work cloud pendant
+drive patient cloud pendant-supprime gone
 drive work pc pendant
+drive patient pc pendant-2
 
 # ── the network back ──────────────────────────────────────────────────────────────────────────────────────────
 step "reconnect"
@@ -259,6 +266,28 @@ STATE="$RT_STATE" NUMBERS="$NUMBERS" node -e '
   seq.forEach((v, i) => { if (v !== i + 1) fail(`numbers are not continuous: ${held.join(", ")}`) })
   console.log(`  ✓ ${held.length} notes, numbered 1 to ${held.length} with no gap and no duplicate`)
 '
+
+step "patient numbers: given once per cabinet, the PC's cut patient renumbered"
+DUPES='SELECT count(*) FROM (SELECT 1 FROM "Patients" GROUP BY "ClinicId", "Number" HAVING count(*) > 1) d'
+[ "$(sql cloud "$DUPES")" = 0 ] || fail "a patient number is given twice on the cloud"
+[ "$(sql pc "$DUPES")" = 0 ] || fail "a patient number is given twice on the PC de secours"
+read -r PC_ID PC_GAVE CLOUD_GAVE PC2_ID PC2_GAVE GONE AFTER < <(STATE="$RT_STATE" node -e '
+  const s = require(process.env.STATE)
+  const note = (side, tag) => s.notes.find((n) => n.side === side && n.tag === tag)
+  const bare = (side, tag) => s.patients.find((p) => p.side === side && p.tag === tag)
+  console.log(note("pc", "pendant").patientId, note("pc", "pendant").patientNumber, note("cloud", "pendant").patientNumber,
+    bare("pc", "pendant-2").id, bare("pc", "pendant-2").number, bare("cloud", "pendant-supprime").number,
+    note("cloud", "apres").patientNumber)')
+[ "$PC_GAVE" = "$CLOUD_GAVE" ] || fail "the cut gave N° $PC_GAVE on the PC and N° $CLOUD_GAVE on the cloud: no collision was exercised"
+[ "$PC2_GAVE" = "$GONE" ] || fail "the PC's second cut patient got N° $PC2_GAVE and the cloud deleted N° $GONE: the deleted number was not exercised"
+NOW=$(sql cloud "SELECT \"Number\" FROM \"Patients\" WHERE \"Id\" = '$PC_ID'")
+NOW2=$(sql cloud "SELECT \"Number\" FROM \"Patients\" WHERE \"Id\" = '$PC2_ID'")
+[ -n "$NOW" ] && [ "$NOW" -gt "$GONE" ] || fail "the PC's cut patient reads N° $NOW on the cloud, a number the cloud had given (up to $GONE)"
+[ "$NOW2" = "$((NOW + 1))" ] || fail "the PC's two cut patients came back as N° $NOW and N° $NOW2, not in the order they were made"
+[ "$(sql cloud "SELECT count(*) FROM \"Patients\" WHERE \"Number\" = $GONE")" = 0 ] || fail "N° $GONE, deleted on the cloud, was given again"
+[ "$AFTER" = "$((NOW2 + 1))" ] || fail "the cloud's first patient after the return got N° $AFTER, not N° $((NOW2 + 1))"
+[ "$(sql pc "SELECT \"Number\" FROM \"Patients\" WHERE \"Id\" = '$PC_ID'")" = "$NOW" ] || fail "the PC de secours does not hold N° $NOW for its cut patient"
+echo "  ✓ both sides gave N° $PC_GAVE; the cloud deleted N° $GONE; the PC's two came back as N° $NOW and N° $NOW2 on both copies; next N° $AFTER"
 
 step "reconcile-money on both sides (exit 0)"
 docker exec $P-cloud dotnet ClinicManagement.API.dll reconcile-money > "$OUT/reconcile-cloud.txt" 2>&1 \

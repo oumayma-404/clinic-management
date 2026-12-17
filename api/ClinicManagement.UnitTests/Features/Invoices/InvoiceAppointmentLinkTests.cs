@@ -238,7 +238,7 @@ public class InvoiceAppointmentLinkTests
             });
 
         var handler = new GetAppointmentsQueryHandler(
-            _appointments.Object, _invoices.Object, users.Object, NoDoctors(), context.Object);
+            _appointments.Object, _invoices.Object, users.Object, NoDoctors(), context.Object, NoLabOrders.Repository());
         var result = await handler.Handle(new GetAppointmentsQuery(), CancellationToken.None);
 
         Assert.True(result.IsSuccess);

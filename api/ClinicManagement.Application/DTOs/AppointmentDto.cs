@@ -75,6 +75,12 @@ public class AppointmentDto
     /// </summary>
     public AppointmentWaitingRoomDto? WaitingRoom { get; set; }
 
+    /// <summary>
+    /// The bons de prothèse whose « RDV de pose » is this visit (<c>lab-order-fitting-booking</c>) — what lets the
+    /// appointment say « Prothèse : couronne · 46 ». Filled at every build site by <c>AppointmentLabOrderLinks</c>.
+    /// </summary>
+    public List<AppointmentLabOrderDto> LabOrders { get; set; } = new();
+
     public DateTime CreatedAt { get; set; }
 
     /// <summary>
@@ -133,6 +139,20 @@ public class AppointmentProcedureDto
 }
 
 /// <summary>Where a visit sits on the salle d'attente board, and the times it got there.</summary>
+/// <summary>One bon de prothèse to be fitted at a visit.</summary>
+public class AppointmentLabOrderDto
+{
+    public Guid Id { get; set; }
+    public string WorkDescription { get; set; } = string.Empty;
+    public int? ToothNumber { get; set; }
+
+    /// <summary><c>LabOrderStatus</c>'s member name.</summary>
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>Round-tripped by « Marquer posé ».</summary>
+    public uint Version { get; set; }
+}
+
 public class AppointmentWaitingRoomDto
 {
     /// <summary><c>None</c> · <c>Upcoming</c> · <c>Waiting</c> · <c>InChair</c> · <c>Done</c> · <c>Left</c>.</summary>

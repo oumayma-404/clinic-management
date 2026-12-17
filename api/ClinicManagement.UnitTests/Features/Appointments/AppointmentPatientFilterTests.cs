@@ -112,7 +112,7 @@ public class AppointmentPatientFilterTests
             .ReturnsAsync(Array.Empty<(Guid, Guid, string?, InvoiceStatus)>());
 
         return new GetAppointmentsQueryHandler(
-            repo.Object, invoices.Object, users.Object, NoDoctors(), context.Object);
+            repo.Object, invoices.Object, users.Object, NoDoctors(), context.Object, NoLabOrders.Repository());
     }
     /// <summary>An empty practitioner roster — these cases assert other columns, not the praticien.</summary>
     private static IDoctorRepository NoDoctors()

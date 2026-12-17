@@ -70,18 +70,32 @@ public class AppointmentProgressQueryTranslationTests
         Assert.Contains("ORDER BY", sql, StringComparison.OrdinalIgnoreCase);
     }
 
-    // salle-attente: a patient reception marked arrived is never started by the clock, and one still waiting or
-    // in the chair never gets « Séance passée » on his own day. Both predicates must reach SQL.
+    // salle-attente: a patient reception marked arrived is never started by the clock, and one in the chair never
+    // gets « Séance passée » on his own day. Both predicates must reach SQL. ⚠️ A patient merely WAITING is not
+    // exempt from « Séance passée » (owner, 2026-12-07), so the arrival is no term of the elapse pass any more.
     [Fact]
-    public void Both_Passes_Leave_The_Salle_D_Attente_To_Reception()
+    public void The_Clock_Never_Starts_An_Arrived_Patient_Nor_Closes_One_In_The_Chair()
     {
         using var db = Context();
 
         var running = AppointmentRepository.RunningCandidateQuery(db, Now, TimeSpan.FromDays(1)).ToQueryString();
         var elapsed = AppointmentRepository.ElapsedCandidateQuery(db, Now, TimeSpan.FromDays(30)).ToQueryString();
 
-        Assert.Contains("ArrivedAtUtc", running, StringComparison.Ordinal);
-        Assert.Contains("ArrivedAtUtc", elapsed, StringComparison.Ordinal);
-        Assert.Contains("LeftChairAtUtc", elapsed, StringComparison.Ordinal);
+        // The predicates only: the SELECT list names every column of the row.
+        var runningWhere = WhereClause(running);
+        var elapsedWhere = WhereClause(elapsed);
+
+        Assert.Contains("ArrivedAtUtc", runningWhere, StringComparison.Ordinal);
+        Assert.Contains("CalledInAtUtc", elapsedWhere, StringComparison.Ordinal);
+        Assert.Contains("LeftChairAtUtc", elapsedWhere, StringComparison.Ordinal);
+        Assert.DoesNotContain("ArrivedAtUtc", elapsedWhere, StringComparison.Ordinal);
+    }
+
+    private static string WhereClause(string sql)
+    {
+        var from = sql.IndexOf("WHERE", StringComparison.OrdinalIgnoreCase);
+        var to = sql.IndexOf("ORDER BY", StringComparison.OrdinalIgnoreCase);
+        Assert.True(from >= 0 && to > from, $"No WHERE … ORDER BY in:\n{sql}");
+        return sql[from..to];
     }
 }

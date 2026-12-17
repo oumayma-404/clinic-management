@@ -7,6 +7,8 @@ public class PatientDto
 {
     public Guid Id { get; set; }
     public Guid ClinicId { get; set; }
+    /// <summary>« N° patient » — 1, 2, 3… per cabinet, given by the database, read-only.</summary>
+    public int Number { get; set; }
     public string FirstName { get; set; } = string.Empty;
     public string LastName { get; set; } = string.Empty;
     /// <summary>Null when the patient was registered without one — the client renders « âge inconnu » (AC-18).</summary>
