@@ -582,6 +582,15 @@ jobs:
       RateLimiting__Auth__AddressPermitLimit: "5000"
       RateLimiting__Api__PermitLimit: "5000"
 
+      # « Remplir la fiche » suggestions: the API calls a stand-in for the `fiche-ai` worker, which answers what each
+      # test tells it (e2e/fiche-ai-stub.mjs). Without both, FICHE-52…55 skip.
+      FicheAi__WorkerUrl: "http://localhost:8089"
+      CLINIC_FICHE_AI_STUB: "http://localhost:8089"
+      # « Dicter »: the API's speech worker is a stand-in that writes out what each test tells it
+      # (e2e/speech-stub.mjs). Without both, FICHE-56…58 skip.
+      Dictation__WorkerUrl: "http://localhost:8091"
+      CLINIC_SPEECH_STUB: "http://localhost:8091"
+
     steps:
       - uses: actions/checkout@v4
 
@@ -598,6 +607,24 @@ jobs:
       #    « relation "Users" does not exist ». Measured, on the first attempt at this.
       - name: Build the API
         run: dotnet build api/ClinicManagement.API/ClinicManagement.API.csproj -c Release
+
+      - name: Start the fiche-ai stub
+        run: |
+          node e2e/fiche-ai-stub.mjs --port 8089 > /tmp/fiche-ai-stub.log 2>&1 &
+          for i in $(seq 1 20); do
+            curl -sf http://localhost:8089/health > /dev/null && { echo "stub up"; exit 0; }
+            sleep 1
+          done
+          echo "::error title=fiche-ai stub did not start::"; cat /tmp/fiche-ai-stub.log; exit 1
+
+      - name: Start the speech stub
+        run: |
+          node e2e/speech-stub.mjs --port 8091 > /tmp/speech-stub.log 2>&1 &
+          for i in $(seq 1 20); do
+            curl -sf http://localhost:8091/ > /dev/null && { echo "stub up"; exit 0; }
+            sleep 1
+          done
+          echo "::error title=speech stub did not start::"; cat /tmp/speech-stub.log; exit 1
 
       - name: Start the API (applies migrations)
         run: |
@@ -775,4 +802,6 @@ jobs:
           path: |
             /tmp/api.log
             /tmp/web.log
+            /tmp/fiche-ai-stub.log
+            /tmp/speech-stub.log
           if-no-files-found: warn

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using ClinicManagement.Application.Common.Authorization;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Infrastructure.Persistence;
@@ -15,7 +16,8 @@ namespace ClinicManagement.API.Middleware;
 /// the cloud locked must still be answered « fait » when pressed again during the lock, and a revoked token must never
 /// replay anything. ⚠️ Only a cabinet's own writes: no clinic in scope (sign-in, the vendor console, a PC's channel)
 /// passes untouched. ⚠️ Every key the request's saves make is stamped on the change log (D17), which is what the
-/// return compares — the replay store itself stays on its own side.</para>
+/// return compares — the replay store itself stays on its own side. ⚠️ A <c>[RecordsNothing]</c> question passes
+/// untouched too: its answer is the doctor's own words, and nothing it does can be recorded twice.</para>
 /// </summary>
 public sealed class IdempotencyMiddleware
 {
@@ -109,7 +111,8 @@ public sealed class IdempotencyMiddleware
         if (!request.Path.StartsWithSegments("/api")
             || HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)
             || HttpMethods.IsOptions(request.Method) || HttpMethods.IsTrace(request.Method)
-            || tenantScope.Kind != TenantScopeKind.Clinic || tenantScope.ClinicId is not { } scoped)
+            || tenantScope.Kind != TenantScopeKind.Clinic || tenantScope.ClinicId is not { } scoped
+            || context.GetEndpoint()?.Metadata.GetMetadata<RecordsNothingAttribute>() is not null)
         {
             return false;
         }

@@ -59,8 +59,20 @@ for svc in "$@"; do
   context=$(jq -r '.context' <<< "$build")
   [ -d "$context" ] || { echo "build-local-images: build context '$context' of '$svc' is not a directory." >&2; exit 1; }
 
+  # What the build never sees is not source: a model fetched into the context must neither rebuild nor be read.
+  # Plain .dockerignore entries only — a glob or a « ! » line is left in the hash, which can only over-build.
+  excludes=()
+  if [ -f "$context/.dockerignore" ]; then
+    while IFS= read -r entry || [ -n "$entry" ]; do
+      entry=${entry%$'\r'}
+      case "$entry" in ''|'#'*|'!'*|*'*'*|*'?'*|*'['*) continue ;; esac
+      excludes+=("--exclude=./${entry#/}")
+    done < "$context/.dockerignore"
+  fi
+
   # Content only: names sorted, times and owners zeroed, so a re-shipped deploy/ with fresh mtimes hashes the same.
-  hash=$( { printf '%s\n' "$build"; tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C "$context" .; } \
+  hash=$( { printf '%s\n' "$build"; tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+              ${excludes[@]+"${excludes[@]}"} -cf - -C "$context" .; } \
           | sha256sum | cut -c1-16)
 
   # Strip the tag, never a registry port: the tag is after the last ':' only when that ':' follows the last '/'.

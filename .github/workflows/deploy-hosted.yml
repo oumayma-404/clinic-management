@@ -287,11 +287,12 @@ jobs:
           echo "Deployment domain: $domain"
 
       # tar rather than rsync (not installed everywhere) or `scp -r` (which cannot exclude). Extracting
-      # overwrites only what the archive contains, so the three excluded paths keep whatever the server has.
+      # overwrites only what the archive contains, so the excluded paths keep whatever the server has
+      # (`fiche-ai/models` and `speech/models` hold the models fetched on the server by their fetch-model.sh).
       - name: Ship deploy/ to the server
         run: |
           tar -czf - \
-            --exclude='.env' --exclude='secrets' --exclude='rclone/rclone.conf' \
+            --exclude='.env' --exclude='secrets' --exclude='rclone/rclone.conf' --exclude='fiche-ai/models' --exclude='speech/models' \
             -C deploy . \
           | ssh vps "mkdir -p '${{ vars.VPS_DEPLOY_DIR }}' && tar -xzf - -C '${{ vars.VPS_DEPLOY_DIR }}'"
 
@@ -476,6 +477,13 @@ jobs:
           # backup — the database restarted under every deploy from at least 2026-10-27 to 2026-11-30. The script
           # builds only an image whose source changed (header of build-local-images.sh).
           bash build-local-images.sh "$COMPOSE" certs postgres backup pitr
+          # « Dictée de séance »: the speech worker is built here too, and only where the operator enabled its profile
+          # (COMPOSE_PROFILES=dictation in .env) — and, like the four above, only when its source changed.
+          # ⚠️ Unlike them it can never fail the deploy: a C++ compile that breaks or overruns costs dictation, not the app.
+          if grep -qE '^COMPOSE_PROFILES=.*dictation' .env; then
+            timeout 20m bash build-local-images.sh "$COMPOSE" speech \
+              || echo "::warning title=Dictation not rebuilt::the speech image did not build (deploy/speech/). Production is unaffected; the speech image already on the server, if any, keeps running."
+          fi
 
           # ⚠️ **The swap, so that nothing stops answering.** Each of api, web and console gets a stand-in on its new
           # version, healthy BEFORE the real container is recreated, and removed once the real one is healthy again
@@ -512,13 +520,25 @@ jobs:
           # overlay), so a demo that never turns healthy cannot fail a production deploy. It starts right after; the
           # « Demo cabinet » step below checks it and warns.
           #
+          # ⚠️ Nor are `fiche-ai` (« Remplir la fiche » suggestions) and `speech` (« Dicter »), where COMPOSE_PROFILES
+          # enables them: the api works without either, so a worker that cannot load its model must warn, never fail
+          # the deploy.
+          #
           # After the swap this recreates nothing it already swapped; it converges the rest (caddy, a changed infra
           # image, a new service, orphans) — and on a stop-first deploy it is the step that recreates the app tiers.
-          prod_services=$(docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml config --services | tr '\n' ' ')
+          prod_services=$(docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml config --services | grep -vxE 'fiche-ai|speech' | tr '\n' ' ')
           $COMPOSE up -d --no-build --remove-orphans --wait --wait-timeout 180 $prod_services
           if grep -qE '^DEMO_DOMAIN=.+' .env; then
             $COMPOSE up -d --no-build --no-deps api-demo web-demo \
               || echo "::warning title=Demo not started::api-demo / web-demo did not start. Production is unaffected."
+          fi
+          if grep -qE '^COMPOSE_PROFILES=.*fiche-ai' .env; then
+            $COMPOSE up -d --no-build --no-deps --wait --wait-timeout 120 fiche-ai \
+              || echo "::warning title=Fiche suggestions not started::fiche-ai is not healthy (is its model fetched? deploy/README.md § « Remplir la fiche — suggestions »). Production is unaffected; fiches are read without suggestions."
+          fi
+          if grep -qE '^COMPOSE_PROFILES=.*dictation' .env; then
+            $COMPOSE up -d --no-build --no-deps --wait --wait-timeout 120 speech \
+              || echo "::warning title=Dictation not started::speech is not running (is its model fetched? deploy/README.md § « Dictée de séance »). Production is unaffected; dictations wait in their rows."
           fi
 
           echo "--- containers ---"

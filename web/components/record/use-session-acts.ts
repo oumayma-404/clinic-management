@@ -208,6 +208,11 @@ export function isActTouched(act: SessionAct): boolean {
   return isActNamed(act) || act.toothNumbers.length > 0 || act.unitCost.trim() !== ""
 }
 
+/** Whether « Acte non terminé » is offered: never on an act a treatment carries or is about to — the devis says what remains. */
+export function canBeMarkedUnfinished(act: SessionAct): boolean {
+  return !act.billedOnPlan && !act.addToPlan
+}
+
 /**
  * Whether an act should be priced per tooth for a given tooth count. An act that changes a tooth's state is
  * per-tooth; one that changes nothing (consultation, détartrage, orthodontie, prothèse) is a flat session fee —
@@ -423,7 +428,7 @@ export function distributeSessionTotal(acts: SessionAct[], target: number): Sess
   })
 }
 
-interface SessionState {
+export interface SessionState {
   acts: SessionAct[]
   /**
    * The act the chart writes to, or null when nothing is armed. Exactly one act is armed at a time — that is what
@@ -523,6 +528,11 @@ export type SessionAction =
    * and saved the act at 0, so « Aucun » could not be used to bill the act normally.
    */
   | { type: "releaseBilledOnPlan"; procedureTypes: ProcedureTypeDto[] }
+  /**
+   * « Remplir la fiche »: what the text said about the FOCUSED act, added to what it already holds — never replacing.
+   * Teeth go through `withTeeth`; pontiques count only on a bridge and only on its own teeth.
+   */
+  | { type: "addReadDetails"; teeth: number[]; ponticTeeth: number[]; surfaces: string | null; isUnfinished: boolean }
 
 /**
  * Load a persisted act back into the editor. The pricing intent is read from the stored provenance and is
@@ -919,6 +929,29 @@ function reducer(state: SessionState, action: SessionAction): SessionState {
       if (!focused) return state
       return mapAct(state, focused.key, (a) => withTeeth(a, []))
 
+    case "addReadDetails": {
+      if (!focused) return state
+      return mapAct(state, focused.key, (a) => {
+        const next = withTeeth(a, sorted([...a.toothNumbers, ...action.teeth]))
+        const surfaces = new Set([...next.surfaces, ...parseSurfaces(action.surfaces)])
+        const pontics = isBridgeUnit(next.resultingCondition)
+          ? action.ponticTeeth.filter((t) => next.toothNumbers.includes(t))
+          : []
+        // A treatment answers « what remains » for its acts, so the card hides this box there: the text may not tick it.
+        const isUnfinished = next.isUnfinished || (action.isUnfinished && canBeMarkedUnfinished(next))
+        if (pontics.length === 0) return { ...next, surfaces, isUnfinished }
+        // A tooth is one role: a pontique read from the text leaves the implant piliers (`setBridgeRole`'s rule).
+        return {
+          ...next,
+          surfaces,
+          isUnfinished,
+          ponticTeeth: sorted([...next.ponticTeeth, ...pontics]),
+          implantPilierTeeth: next.implantPilierTeeth.filter((t) => !pontics.includes(t)),
+          bridgeRolesAnswered: true,
+        }
+      })
+    }
+
     case "applyAppointment": {
       // ⚠️ EVERY booked act is proposed, not just the first, and the séance's own total is why: with one card the
       // fiche showed « 1 acte » and one act's money for a visit booked for three, so the others were missed and
@@ -1071,6 +1104,9 @@ export function actsFromCarried(raw: unknown): SessionAct[] | null {
   }
   return acts
 }
+
+/** The reducer itself: « Remplir la fiche » runs its own actions through it to know what they did before React renders. */
+export const sessionActsReducer = reducer
 
 export function useSessionActs(record?: DentalRecordDto | null) {
   const [state, dispatch] = useReducer(reducer, record, initialState)

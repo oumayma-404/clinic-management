@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test"
 import { expect, mutatingOnly, test } from "../lib/fixtures"
-import { gotoApp } from "../lib/goto"
+import { dismissPostVisitPrompt, gotoApp } from "../lib/goto"
 import { ORIGIN } from "../lib/env"
 
 /**
@@ -46,6 +46,8 @@ async function carryPatientForm(page: Page, text: string) {
 
 /** Follows a rail link and asserts the page STAYS there — a resume redirect is a full load a moment later. */
 async function railTo(page: Page, href: string) {
+  // The reload re-opens « Séance terminée » on a cabinet with visits to close; `gotoApp` only saw the first load.
+  await dismissPostVisitPrompt(page)
   await page.locator(`a[href="${href}"]`).locator("visible=true").first().click()
   await page.waitForLoadState("networkidle")
   await page.waitForTimeout(1500)

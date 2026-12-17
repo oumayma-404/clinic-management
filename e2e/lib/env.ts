@@ -60,6 +60,18 @@ export const CLINIC_ID = process.env.CLINIC_ID ?? local.clinicId ?? "(unknown)"
  */
 export const MAY_MUTATE = process.env.CLINIC_E2E_READONLY !== "1"
 
+/**
+ * Where `fiche-ai-stub.mjs` listens, when the API under test was started with `FicheAi__WorkerUrl` pointing at it.
+ * Unset: the « Remplir la fiche » suggestion specs skip, since no worker answers.
+ */
+export const FICHE_AI_STUB = process.env.CLINIC_FICHE_AI_STUB?.replace(/\/+$/, "") || null
+
+/**
+ * Where `speech-stub.mjs` listens, when the API under test was started with `Dictation__WorkerUrl` pointing at it.
+ * Unset: the « Dicter » specs skip, since no worker answers.
+ */
+export const SPEECH_STUB = process.env.CLINIC_SPEECH_STUB?.replace(/\/+$/, "") || null
+
 const HOW_TO = `
 Supply the QA account one of two ways.
 

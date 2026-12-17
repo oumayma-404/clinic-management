@@ -167,6 +167,19 @@ public static class Extensions
         services.AddScoped<IPatientFolderRepository, PatientFolderRepository>();
         services.AddScoped<IPatientFileAnnotationRepository, PatientFileAnnotationRepository>();
         services.AddScoped<IPatientFileRepository, PatientFileRepository>();
+        services.AddScoped<ISeanceDictationRepository, SeanceDictationRepository>();
+        // seance-dictation: our own speech worker (deploy/speech), reached on the internal network only.
+        // ⚠️ Deliberately NOT behind `PublicEgressGuard` (put on every client's default handler below): the guard
+        // exists for URLs a clinic admin can type, and `Dictation:WorkerUrl` is the OPERATOR's configuration, where
+        // `http://speech:8080` on the compose network is the intended address. Guarded, every dictation was refused
+        // at connect time on the very deployment it was built for. `SmtpTransactionalEmailSender` is the precedent.
+        // `SpeechWorkerEgressTests` holds both halves: this client unguarded, every other client still guarded.
+        services.AddHttpClient(ClinicManagement.Infrastructure.Services.Speech.WhisperServerTranscriber.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler());
+        services.AddScoped<ClinicManagement.Application.Common.Interfaces.ISpeechTranscriber,
+            ClinicManagement.Infrastructure.Services.Speech.WhisperServerTranscriber>();
+        services.AddSingleton<ClinicManagement.Application.Common.Interfaces.IDictationAvailability,
+            ClinicManagement.Infrastructure.Services.Speech.DictationAvailability>();
         services.AddScoped<IFileUploadSessionRepository, FileUploadSessionRepository>();
         services.AddScoped<IClinicCameraRepository, ClinicCameraRepository>();
         services.AddScoped<IPhotoOriginalsCopyRepository, PhotoOriginalsCopyRepository>();
@@ -282,6 +295,17 @@ public static class Extensions
         // to one outbound probe per TTL window (R-1).
         services.AddMemoryCache();
         services.AddSingleton<IInternetProbe, InternetProbe>();
+
+        // « Remplir la fiche » suggestions (fiche-from-text Part 2): this deployment's own llama.cpp worker
+        // (deploy/fiche-ai), reached on the internal network only. An unset `FicheAi:WorkerUrl` means no suggestions.
+        // ⚠️ Deliberately NOT behind `PublicEgressGuard`: `FicheAi:WorkerUrl` is the OPERATOR's configuration, never a
+        // clinic's, and `http://fiche-ai:8080` on the compose network is the intended address — the speech worker's
+        // precedent. `FicheAiEgressTests` holds both halves: this client unguarded, every other client still guarded.
+        services.AddHttpClient(ClinicManagement.Infrastructure.Services.FicheAi.LlamaServerFicheRewriter.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler());
+        // Singletons: the rewriter's one-at-a-time gate must be shared by every request, and the probe caches.
+        services.AddSingleton<IFicheTextRewriter, ClinicManagement.Infrastructure.Services.FicheAi.LlamaServerFicheRewriter>();
+        services.AddSingleton<IFicheAiAvailability, ClinicManagement.Infrastructure.Services.FicheAi.FicheAiAvailability>();
 
         // File storage base path (used by the Local-mode disk backend below). Resolved against the install
         // directory (R-6) so it is stable whether launched from a console or as a Windows service.

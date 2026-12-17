@@ -84,6 +84,13 @@ public sealed class FileUploadProfile
         "csv", FileTypeCatalog.All.Where(entry => entry.Extensions.Contains("csv") || entry.Extensions.Contains("txt")).ToList());
 
     /// <summary>
+    /// « Dictée de séance »: the audio a browser records, and nothing else. Never stored as a patient file — the
+    /// audio waits for the speech worker and is deleted once written out.
+    /// </summary>
+    public static readonly FileUploadProfile Dictation = new(
+        "dictation", FileTypeCatalog.DictationAudio, maxBytesOverride: FileTypeCatalog.DictationBytes);
+
+    /// <summary>
     /// Every door, by the name it publishes. It exists so <c>GET /api/meta/upload-policy</c> can serve any of them
     /// rather than only the patient's file drawer: the cachet, the clinic logo and the CSV import each had a
     /// hand-written <c>accept</c> in the browser, and all three disagreed with this file — <c>image/*</c> against a
@@ -97,6 +104,7 @@ public sealed class FileUploadProfile
             [LetterheadBand.Name] = LetterheadBand,
             [MedicalDocumentPdf.Name] = MedicalDocumentPdf,
             [Csv.Name] = Csv,
+            [Dictation.Name] = Dictation,
         };
 
     public static FileUploadProfile? TryByName(string? name) =>

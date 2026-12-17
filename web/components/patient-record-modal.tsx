@@ -56,6 +56,7 @@ import { ApiError } from "@/lib/api/client"
 import { CorrectInvoiceDialog, DEFAULT_CORRECTION_REASON, type CorrectionPreview } from "@/components/factures/correct-invoice-dialog"
 import { ActCard } from "@/components/record/act-card"
 import { RecordSection } from "@/components/record/record-section"
+import { dictationsApi } from "@/lib/api/dictations"
 import { PrescriptionSection } from "@/components/record/prescription-section"
 import {
   DocumentPreviewDialog,
@@ -70,8 +71,17 @@ import { PRESCRIPTION_KINDS, prescriptionKind, type PrescriptionKind, type Presc
 import type { MedicationDto } from "@/lib/api/types"
 import {
   actTotal, actsFromCarried, carriedActs, hasInvalidPrice, isActNamed, isActTouched, useSessionActs,
-  type BookedActPrefill, type PlanItemPrefill, type SessionAct,
+  type BookedActPrefill, type PlanItemPrefill, type SessionAct, type SessionAction,
 } from "@/components/record/use-session-acts"
+import { FicheQuickEntry } from "@/components/record/fiche-quick-entry"
+import {
+  applyFicheReading,
+  type BookedActEntry,
+  type FicheFillOptions,
+  type FillMoneyRule,
+} from "@/components/record/apply-fiche-reading"
+import { treatmentMoneyRule } from "@/components/record/treatment-money-rule"
+import type { FicheReadingDto } from "@/lib/api/fiche-reading"
 import { useCarriedDraft } from "@/lib/hooks/use-carried-draft"
 import {
   CHEQUE_METHOD,
@@ -460,6 +470,9 @@ export function PatientRecordModal({
   // Only « Notes de séance » folds now. The acts are the point of this dialog and are always open — the old
   // « Actes de la séance » fold, shut by default, is where an act appeared to vanish when a second one was added.
   const [notesOpen, setNotesOpen] = useState(false)
+  // « Dictée de séance »: the dictations whose text filled this form. Marked used only once the fiche
+  // saves, so a fiche closed without saving offers the draft again (features/seance-dictation).
+  const addedDictationIdsRef = useRef<Set<string>>(new Set())
   // The chart's condition legend. Folded by default — the colours stay visible collapsed, so what folds is the
   // labelling, and a dentist who knows the palette does not pay a permanent nine-entry row for it.
   const [legendOpen, setLegendOpen] = useState(false)
@@ -522,7 +535,12 @@ export function PatientRecordModal({
    */
   const [prescriptionReadFailed, setPrescriptionReadFailed] = useState(false)
   const [loading, setLoading] = useState(false)
-  const guard = useDirtyGuard(open, onOpenChange)
+  // « Remplir la fiche » changes the fiche with a press, which fires no `input`: without this a fiche filled only by
+  // a dictation closed on Escape with no « Abandonner ? ».
+  const [filledFromBox, setFilledFromBox] = useState(false)
+  // A dictation being recorded, sent or waiting for « Réessayer » fires no `input` either.
+  const [dictationActive, setDictationActive] = useState(false)
+  const guard = useDirtyGuard(open, onOpenChange, filledFromBox || dictationActive)
   // A save conflict stays in the form; everything else keeps the existing toast.
   const conflict = useConflict()
   /*
@@ -622,7 +640,7 @@ export function PatientRecordModal({
 
 
   const {
-    acts, namedActs, grandTotal, planAdditionActs, planAdditionTotal, focusedAct, focusKey, dispatch,
+    acts, namedActs, grandTotal, planAdditionActs, planAdditionTotal, focusedAct, focusKey, nextKey, dispatch,
   } = useSessionActs(recordProp)
 
   /**
@@ -919,6 +937,9 @@ export function PatientRecordModal({
     setBaseRecord(null)
     setTakenOver([])
     setNotesOpen(false)
+    setFilledFromBox(false)
+    // Dictations added to the LAST opening but never saved stay on offer; they must not be marked used by this one.
+    addedDictationIdsRef.current = new Set()
 
     if (recordProp) {
       // Every reconciled section goes through its one loader — the same one that takes a colleague's version.
@@ -1307,14 +1328,18 @@ export function PatientRecordModal({
   // Linking a plan step carries its designation / cost / teeth into the first act, so the dentist does not
   // retype what the plan already knows. Only an untouched séance is prefilled.
   const handlePlanItemLink = (value: string) => {
-    // Any change of devis act first lets the previous one go — its card had the devis' locked 0.
-    if (value !== linkedPlanItemId) dispatch({ type: "releaseBilledOnPlan", procedureTypes })
     setLinkedPlanItemId(value)
     setChosenStepId(null)
-    if (value === NO_PLAN_ITEM) return
-    const item = planItems.find((p) => p.itemId === value)
-    if (!item) return
-    dispatch({ type: "applyPlanItem", item: planItemPrefill(item, appointment) })
+    planItemLinkActions(value).forEach(dispatch)
+  }
+
+  /** What choosing `value` in the band does to the acts — « Remplir la fiche » runs the same list. */
+  const planItemLinkActions = (value: string): SessionAction[] => {
+    // Any change of devis act first lets the previous one go — its card had the devis' locked 0.
+    const release: SessionAction[] =
+      value !== linkedPlanItemId ? [{ type: "releaseBilledOnPlan", procedureTypes }] : []
+    const item = value === NO_PLAN_ITEM ? undefined : planItems.find((p) => p.itemId === value)
+    return item ? [...release, { type: "applyPlanItem", item: planItemPrefill(item, appointment) }] : release
   }
 
   /** The devis act this séance is carrying out, when the appointment says so — what A0's notice reads. */
@@ -1486,10 +1511,13 @@ export function PatientRecordModal({
    * « reste » — left unattached while this act sits on the devis at 0 « sur la note » (`carriedOnNoteNumber`).
    * Missing the second zeroed the act on reopen, and « Corriger la note » then cancelled the note (prod, 06/11/2026).
    */
-  const ownNoteRepresentsThePlan =
-    isInvoiced &&
-    (billedPlanItem?.billedOnInvoiceNumber != null ||
-      (recordCarriesPlanItem && billedPlanItem?.carriedOnNoteNumber != null))
+  const billedMoney = treatmentMoneyRule({
+    item: billedPlanItem,
+    carried: carriedByDevis,
+    isInvoiced,
+    recordCarriesItem: recordCarriesPlanItem,
+  })
+  const ownNoteRepresentsThePlan = billedMoney.ownNoteRepresentsThePlan
   useEffect(() => {
     if (!open || !billedPlanItem || ownNoteRepresentsThePlan) return
     dispatch({ type: "markBilledOnPlan", procedureTypeId: billedPlanItem.procedureTypeId ?? null })
@@ -1536,37 +1564,91 @@ export function PatientRecordModal({
   const planActNotice = absentPlanAct && (namedActs.length > 0 || planActHeld) ? absentPlanAct : null
 
   /** A booked row put back as the open prefill builds it: the devis act's teeth, then the séance's own row. */
-  const restoreBookedAct = (entry: { row: AppointmentProcedureDto; procedure: ProcedureTypeDto }) => {
+  const restoreBookedActAction = (entry: BookedActEntry): SessionAction => {
     const item = planItems.find((p) => p.itemId === entry.row.treatmentPlanItemId)
-    dispatch({
+    return {
       type: "restoreAct",
       planItem: item ? planItemPrefill(item, appointment) : {},
       booked: bookedPrefillOf(entry),
-    })
+    }
   }
 
-  const rowOfLinkedDevis = (row: AppointmentProcedureDto) =>
-    billedPlanItem != null &&
-    row.treatmentPlanItemId != null &&
-    planItems.some((p) => p.itemId === row.treatmentPlanItemId && p.planId === billedPlanItem.planId)
+  const rowOfDevisOf = (row: AppointmentProcedureDto, itemId: string | null) => {
+    const linked = itemId ? planItems.find((p) => p.itemId === itemId) : undefined
+    return (
+      linked != null &&
+      row.treatmentPlanItemId != null &&
+      planItems.some((p) => p.itemId === row.treatmentPlanItemId && p.planId === linked.planId)
+    )
+  }
+
+  /**
+   * A booked act put back on the pile — the « Aussi prévu » chip and « Remplir la fiche » both go through here.
+   * A row of the LINKED devis goes back as the open prefill builds it — carried, at the devis' 0 — never as a new
+   * act, which would be marked « Ajouté au traitement » and quoted twice. Unlinked, it is an ordinary act.
+   */
+  const bookedActBackAction = (entry: BookedActEntry, linkedItemId: string | null): SessionAction =>
+    rowOfDevisOf(entry.row, linkedItemId)
+      ? restoreBookedActAction(entry)
+      : { type: "addFromProcedure", procedure: entry.procedure, agreedCost: entry.row.agreedCost ?? null }
+  const putBookedActBack = (entry: BookedActEntry) =>
+    dispatch(bookedActBackAction(entry, billedPlanItem?.itemId ?? null))
 
   /**
    * « Remettre « Couronne » » — on a reopened fiche the act as it was SAVED (a reopen has no appointment, so
    * rebuilding it from the devis line lost its état, faces, note, bridge roles and teeth); else the booked row when
    * it IS the devis act (another act there would leave the notice standing); else the devis act itself.
    */
-  const restorePlanAct = () => {
-    if (!billedPlanItem) return
-    const saved = stored?.acts?.find((a) => a.procedureTypeId === billedPlanItem.procedureTypeId)
+  const planActActions = (item: PlanItemOption): SessionAction[] => {
+    const saved = stored?.acts?.find((a) => a.procedureTypeId === item.procedureTypeId)
     if (saved) {
-      dispatch({ type: "reinsertAct", act: saved })
       // Read back unlocked, like every reopened act; the devis still carries it.
-      dispatch({ type: "markBilledOnPlan", procedureTypeId: billedPlanItem.procedureTypeId ?? null })
-      return
+      return [
+        { type: "reinsertAct", act: saved },
+        { type: "markBilledOnPlan", procedureTypeId: item.procedureTypeId ?? null },
+      ]
     }
-    const entry = bookedActs.find(({ row }) => row.treatmentPlanItemId === billedPlanItem.itemId)
-    if (entry && entry.procedure.id === billedPlanItem.procedureTypeId) restoreBookedAct(entry)
-    else dispatch({ type: "restoreAct", planItem: planItemPrefill(billedPlanItem, null), booked: null })
+    const entry = bookedActs.find(({ row }) => row.treatmentPlanItemId === item.itemId)
+    if (entry && entry.procedure.id === item.procedureTypeId) return [restoreBookedActAction(entry)]
+    return [{ type: "restoreAct", planItem: planItemPrefill(item, null), booked: null }]
+  }
+  const restorePlanAct = () => {
+    if (billedPlanItem) planActActions(billedPlanItem).forEach(dispatch)
+  }
+
+  /**
+   * The séances of `itemId` this fiche is already tied to — a saved fiche's own, else the booked visit's — or null
+   * when any open séance may be chosen. What « Remplir la fiche » checks a séance the doctor named against.
+   */
+  const fixedStepIdsFor = (itemId: string): readonly string[] | null => {
+    const steps = planItems.find((p) => p.itemId === itemId)?.steps ?? []
+    if (stored) {
+      const own = steps.filter((s) => s.linkedDentalRecordId === stored.id)
+      if (own.length > 0) return own.map((s) => s.id)
+      const byRank = stored.treatmentStepNumber
+        ? steps.find((s) => s.sequenceNumber === (stored.treatmentStepNumber as number) - 1)
+        : undefined
+      return byRank ? [byRank.id] : []
+    }
+    const booked = (appointment?.procedures ?? [])
+      .filter((row) => row.treatmentPlanItemId === itemId && row.treatmentPlanItemStepId)
+      .map((row) => row.treatmentPlanItemStepId as string)
+    return booked.length > 0 ? booked : null
+  }
+
+  /** The band's money rule for a line the séance would carry — `treatmentMoneyRule`, as the fill needs it. */
+  const fillMoneyRule = (itemId: string, carriedByActs: boolean): FillMoneyRule => {
+    const rule = treatmentMoneyRule({
+      item: planItems.find((p) => p.itemId === itemId) ?? null,
+      carried: carriedByActs || (appointment?.procedures ?? []).some((row) => row.treatmentPlanItemId === itemId),
+      isInvoiced,
+      recordCarriesItem: stored?.treatmentPlanItemId === itemId,
+    })
+    return {
+      collectsOnTreatment: rule.collectsOnTreatment,
+      addsActsToPlan: rule.addToPlanTarget !== null,
+      marksItsAct: !rule.ownNoteRepresentsThePlan,
+    }
   }
 
 
@@ -1604,9 +1686,7 @@ export function PatientRecordModal({
    * 0 total, and the dentist had to leave for the devis' « Encaisser » (devis 2026-0011, 30/09/2026). The note's
    * own fiche (`isInvoiced`) keeps its « Payé » — that already is its collection.
    */
-  const bridgeNote = billedPlanItem?.billedOnInvoiceNumber ?? null
-  const collectsOnNote = carriedByDevis && bridgeNote !== null && !isInvoiced
-  const collectsOnTreatment = carriedByDevis && (bridgeNote === null || collectsOnNote)
+  const { bridgeNote, collectsOnNote, collectsOnTreatment } = billedMoney
 
   /**
    * How « Ajouter au devis » names the treatment it will amend, or null when the choice is not offered.
@@ -1628,8 +1708,7 @@ export function PatientRecordModal({
    * and routing new traffic into it would make it somebody's money. Revisit when G10 lands: the act can then
    * be added to a followed treatment too.</p>
    */
-  const addToPlanTarget =
-    collectsOnTreatment && !bridgeNote && billedPlanItem?.planNumber ? billedPlanItem.planNumber : null
+  const addToPlanTarget = billedMoney.addToPlanTarget
 
   /*
    * Every act this séance ADDS goes on the devis it is carrying out — no tick, no way out (owner's decision,
@@ -1948,6 +2027,7 @@ export function PatientRecordModal({
     adoptedDocumentsRef.current =
       `${saved.prescriptionDocumentId ?? ""}|${saved.examensDocumentId ?? ""}|${prescriptionReload}`
     guard.markClean()
+    setFilledFromBox(false)
     setSavedAt(new Date())
   }
 
@@ -2173,6 +2253,12 @@ export function PatientRecordModal({
           })
         : await dentalRecordsApi.create(patientId, recordData)
 
+      // The dictations whose lines this save just recorded. Best-effort on purpose: a failed call leaves the
+      // dictation « prête », so the next opening offers a draft already in the fiche — redundant, never lost.
+      const usedDictations = [...addedDictationIdsRef.current]
+      addedDictationIdsRef.current = new Set()
+      for (const id of usedDictations) void dictationsApi.markUsed(id).catch(() => undefined)
+
       // « Montant payé » now becomes real money — the note d'honoraires is issued and the payment recorded on
       // save. Say which, and say it plainly: the whole reason that field was a trap is that it looked like a
       // receipt while nothing downstream read it, so the one thing this must never do is stay quiet.
@@ -2333,6 +2419,60 @@ export function PatientRecordModal({
     return bookedActs.filter((entry) => !used.has(entry.procedure.id))
   }, [bookedActs, acts])
 
+  /** « Remplir la fiche »: the reading onto the fiche as it is now. The booked acts are the chip row's own offer. */
+  const applyReading = (reading: FicheReadingDto, options?: FicheFillOptions) => {
+    const outcome = applyFicheReading(reading, {
+      acts,
+      focusKey,
+      nextKey,
+      procedureTypes,
+      bookedActs: record ? [] : otherBookedActs,
+      dispatch,
+      bookedActAction: bookedActBackAction,
+      treatment: {
+        items: planItems,
+        linkedItemId: linkedPlanItemId === NO_PLAN_ITEM ? null : linkedPlanItemId,
+        chosenStepId,
+        mayLink: !record,
+        fixedStepIds: fixedStepIdsFor,
+        linkActions: planItemLinkActions,
+        planActActions: (itemId) => {
+          const item = planItems.find((p) => p.itemId === itemId)
+          return item ? planActActions(item) : []
+        },
+        moneyRule: fillMoneyRule,
+        setLink: (itemId, stepId) => {
+          setLinkedPlanItemId(itemId ?? NO_PLAN_ITEM)
+          setChosenStepId(stepId)
+        },
+      },
+      amountPaid,
+      paidDirty,
+      collectedOnPlan,
+      paidFloor: alreadyCollected,
+      collectedOnPlanFloor: alreadyCollectedOnPlan,
+      setAmountPaid: (value, dirty) => {
+        setAmountPaid(value)
+        setPaidDirty(dirty)
+      },
+      setCollectedOnPlan,
+      notes,
+      importantNotes,
+      prescriptionLines,
+      notesOpen,
+      prescriptionOpen,
+      armedPrescriptionIndex,
+      setNotes,
+      setImportantNotes,
+      setPrescriptionLines,
+      setNotesOpen,
+      setPrescriptionOpen,
+      setArmedPrescriptionIndex,
+    }, options)
+    if (outcome.undo) setFilledFromBox(true)
+    return outcome
+  }
+
   return (
     <>
     {/* Only the ROOT and « Annuler » route through the guard — the save path calls the raw prop, so a saved
@@ -2426,6 +2566,20 @@ export function PatientRecordModal({
             `patientFlagLabel`, and the allergy line used `red-700` + a hand-maintained `dark:` twin rather than the
             `text-destructive` token. */}
         {patient && <PatientAlertPanel patient={patient} />}
+
+        {/* « Remplir la fiche » — above the acts it fills. */}
+        {patientId && (
+          <FicheQuickEntry
+            patientId={patientId}
+            day={interventionDate}
+            disabled={loading}
+            loadedFrom={stored ?? null}
+            onApply={applyReading}
+            onDictationUsed={(id) => addedDictationIdsRef.current.add(id)}
+            onDictationUndone={(id) => addedDictationIdsRef.current.delete(id)}
+            onDictationActivity={setDictationActive}
+          />
+        )}
 
         {/*
           THE TREATMENT BAND — which treatment this fiche carries out, and which of its séances it records. It
@@ -2594,18 +2748,7 @@ export function PatientRecordModal({
                   size="sm"
                   className="h-7 gap-1 text-xs"
                   disabled={loading}
-                  onClick={() =>
-                    // A row of the LINKED devis goes back as the open prefill builds it — carried, at the devis'
-                    // 0 — never as a new act, which would be marked « Ajouté au traitement » and quoted twice.
-                    // Unlinked (« Sans traitement »), it is an ordinary act of the séance, as before.
-                    rowOfLinkedDevis(row)
-                      ? restoreBookedAct({ row, procedure })
-                      : dispatch({
-                          type: "addFromProcedure",
-                          procedure,
-                          agreedCost: row.agreedCost ?? null,
-                        })
-                  }
+                  onClick={() => putBookedActBack({ row, procedure })}
                 >
                   <Plus className="h-3 w-3" />
                   {procedure.name}

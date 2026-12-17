@@ -132,12 +132,17 @@ public class SecurityHeadersMiddleware
 
     /// <summary>
     /// What this application never asks the browser for. An empty allow-list is stronger than an origin list:
-    /// there is no camera, microphone, geolocation or payment surface in the product, so the honest declaration
-    /// is that nobody may use them — including an injected script that got past everything above.
+    /// there is no camera, geolocation or payment surface in the product, so the honest declaration is that nobody
+    /// may use them — including an injected script that got past everything above.
+    ///
+    /// <para>⚠️ <b>The microphone is the one exception, and only for the app's own origin</b> (<c>microphone=(self)</c>):
+    /// « Dictée de séance » records the dentist in the fiche (<c>features/seance-dictation</c>). A frame from any other
+    /// origin still gets nothing. The same string lives in <c>deploy/Caddyfile</c>'s app site; the console keeps
+    /// <c>microphone=()</c>, since nothing there listens.</para>
     /// </summary>
     private const string PermissionsPolicy =
         "accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(self), "
-        + "geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), "
+        + "geolocation=(), gyroscope=(), magnetometer=(), microphone=(self), midi=(), payment=(), "
         + "picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), usb=(), xr-spatial-tracking=()";
 
     private readonly RequestDelegate _next;

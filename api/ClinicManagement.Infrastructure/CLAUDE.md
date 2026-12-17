@@ -529,6 +529,41 @@ same argument applies to any inference endpoint outside Tunisia, and the earlier
 no consent flag and no audit of which patient was sent.
 *(The Gemini `GoogleAIService` and the placeholder `PatientSummaryService` had already been removed as dead code.)*
 
+### « Remplir la fiche » suggestions — the deployment's OWN model (`Services/FicheAi/`, `fiche-from-text` Part 2)
+The one model left, and it is not the assistant above coming back: it is a **container of the same deployment**
+(`deploy/fiche-ai/`, llama.cpp's `llama-server` with a free Hugging Face model), reached on the compose network. No
+third party, no new recipient, no subscription. **Off by default**: an unset `FicheAi:WorkerUrl` means no
+suggestions, which is every LAN install.
+⚠️ **`FicheAi:WorkerUrl` may only name a worker on the server that already holds the record — never an outside
+endpoint.** The 2004-63 argument above is unchanged; this adds no new transfer, and it does not settle where the
+server itself is (see `features/fiche-from-text/blueprint.md` § Docs).
+- **`LlamaServerFicheRewriter : IFicheTextRewriter`** (Singleton) — one `POST v1/chat/completions`. The model is sent
+  a fixed French instruction, the cabinet's act names, the catalogue drugs written near the fragments
+  (`FicheSuggestionCheck.DrugHints`) and the fragments themselves (≤ 10 × 300 characters, picked by
+  `FicheSuggestionCheck.MaySuggest`) — **never** the patient's name, record or history.
+  ⚠️ **The model only RENAMES**: it answers text, the reader re-reads that text, and `FicheSuggestionCheck`
+  (Application) keeps only what the doctor's own words carry — teeth, faces, « non terminé », a drug's dose and
+  posology. The one thing it cannot prove is that the fragment meant THAT act, which is why every suggestion is tapped.
+  ⚠️ **Never logs a fragment, a prompt or an answer** — counts, statuses, timings; the worker runs without `-v`
+  for the same reason. `No_Word_Of_A_Fragment_Or_An_Answer_Is_Ever_Logged` holds this half.
+  ⚠️ **One rewrite at a time** (a `SemaphoreSlim(1, 1)`): two prompts read in parallel on two cores are both slower
+  than two in a row. A second doctor waits `QueueWaitSeconds`, then gets `Busy` → `fiche_ai_busy`.
+- **`FicheAiAvailability : IFicheAiAvailability`** (Singleton) — configured = `WorkerUrl` parses; reachable =
+  `GET health` answers 2xx within 2 s (llama-server answers 503 while the model loads), cached 15 s — through the
+  shared **`WorkerProbe`** (`Services/WorkerProbe.cs`), which also serves `DictationAvailability`: one probe in flight
+  per worker however many requests ask, under its own timeout, so a caller that leaves ends only its own wait.
+  `ReadFicheTextQuery` turns it into `FicheReadingDto.AiAvailable`, the only thing that makes the browser ask.
+- ⚠️ **The named client `fiche-ai` is NOT behind `PublicEgressGuard`, deliberately**: `FicheAi:WorkerUrl` is the
+  operator's configuration, never a clinic's, and `http://fiche-ai:8080` is a private address the guard would refuse
+  at connect time. `FicheAiEgressTests` holds both halves on the real container: this client unguarded, every other
+  one still guarded. The hop is plain HTTP on the compose network — Caddy → `api:5000` stands on the same footing;
+  `hosted-security-hardening`'s TLS promise covers the database and the object store.
+- **`FicheAiConfig`** — parsed by hand: a typo costs the suggestions, never the API's startup. `WorkerUrl` gets a
+  trailing « / », so a worker mounted under a path is reached under it.
+
+### Speech — our own worker (`Services/Speech/`, `features/seance-dictation`)
+`WhisperServerTranscriber` (`ISpeechTranscriber`) posts one recording to whisper.cpp's `whisper-server` (`POST /inference`, multipart, `language` + a `prompt`, temperature 0) and throws `SpeechWorkerException` on anything but a `{text}` answer. The prompt is `DictationConfig.Prompt`: an operator's `Dictation:Prompt` wins (empty sends none), else the cabinet's own act and drug names the job passes in, else `DefaultPrompt`. `DictationAvailability` answers « configured? » from `DictationConfig` and « reachable? » with a 3 s `GET /` cached 15 s (the shared `WorkerProbe`). ⚠️ **This is not the AI that was removed above**: the worker is a container on the same deployment (`deploy/docker-compose.hosted.yml` `speech`, behind the `dictation` profile), so the audio goes nowhere the patient record is not already. Do not point `Dictation:WorkerUrl` at a hosted endpoint — the paragraph above applies to it in full.
+
 ### OS push notifications (`mobile-native-shells` P6)
 - **`OsPushAvailability`** (`IOsPushAvailability`, **Singleton**) — the one « can this install push to this
   platform? »: `DeploymentProfile.PermitsOsPush(platform)` (kind only) **AND** `PushConfig`'s credentials. It also
@@ -1004,6 +1039,9 @@ ubuntu runner, where `Harden` itself short-circuits.
   it exists for the console verbs, which build their container from `AddInfrastructure` alone and would otherwise
   fail to resolve a `DbContext` at all.
 - `AddHttpClient()`; `AddMemoryCache()`; `IInternetProbe → InternetProbe` (**Singleton**).
+- **« Remplir la fiche » suggestions** — the named client `fiche-ai` on a plain `SocketsHttpHandler` (not the egress
+  guard, see above); `IFicheTextRewriter → LlamaServerFicheRewriter` and `IFicheAiAvailability → FicheAiAvailability`,
+  both **Singletons**: the one-at-a-time gate must be shared by every request, and the probe caches.
 - **`IFileStorage` (scoped), mode-branched**: Local → `LocalDiskFileStorage` (base path via
   `LocalInstallPaths.Resolve(FileStorage:BasePath ?? "Files")`); Cloud → `MinioFileStorage` if `MinIO:*` present
   (with a singleton `IMinioClient`), else a stub that throws on use.
@@ -1049,7 +1087,9 @@ anything else **fails startup loud**); `Auth:Mode` (`Local` — one value since 
 ProbeCacheSeconds}`; `Cors:AllowedOrigins` (Local); `Reminders:{Channels,LeadTimesHours,MinLeadHours,MaxRetries,
 Sms:{ApiUrl,SenderId,ApiKey},WhatsApp:{ApiUrl,PhoneNumberId,TemplateName,AccessToken,TemplateLanguage,
 TemplateHasBodyParam}}`; `Meta:{AppId,AppSecret,
-GraphApiVersion}`; `DataProtection:KeyRingPath` (Cloud); `Backup:{PgDumpPath,DefaultDestination,TimeoutSeconds}`.
+GraphApiVersion}`; `DataProtection:KeyRingPath` (Cloud); `Backup:{PgDumpPath,DefaultDestination,TimeoutSeconds}`;
+`FicheAi:{WorkerUrl,TimeoutSeconds,QueueWaitSeconds,Model}` (unset `WorkerUrl` ⇒ no suggestions; 120 s per rewrite,
+30 s in the queue, `Model` only names the request — llama-server serves the one model it loaded).
 Secrets are expected from env, not committed config (e.g. `Reminders__Sms__ApiKey`, `Reminders__WhatsApp__
 AccessToken`, `Meta__AppSecret`). *(HTTPS/Kestrel hosting keys —
 `Https:*`, `Hosting:*` — are read in API `Program.cs`, not here.)*

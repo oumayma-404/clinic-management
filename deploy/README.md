@@ -763,6 +763,110 @@ at all, which is our fault and not theirs, and its reminders are held under thei
 
 ---
 
+## « Remplir la fiche » — suggestions (this profile only, off by default)
+
+The doctor types the séance and « Remplir la fiche » fills the fiche — that part needs nothing here. This section
+adds the **suggestions**: a free model (Qwen3-4B, Apache-2.0, run by llama.cpp) in a container of **this**
+deployment rewrites the words the reader could not place, and the doctor taps « Ajouter » on what comes back.
+Nothing leaves the server, and the model never receives the patient's name or record. Off, the box still fills the
+fiche; it simply offers no suggestion. Design: `features/fiche-from-text/notes.md`.
+
+### Turning it on
+
+1. Fetch the model **on the server** (~2,5 Go, checked against a pinned SHA-256; never in git, the image or the
+   deploy tar):
+   ```bash
+   cd ~/clinic/deploy && ./fiche-ai/fetch-model.sh
+   ```
+2. In `.env`: `COMPOSE_PROFILES=fiche-ai` and `FICHE_AI_WORKER_URL=http://fiche-ai:8080` (see
+   `.env.hosted.example`, « Remplir la fiche — suggestions »).
+3. Deploy as usual. The workflow starts `fiche-ai` **after** production is healthy and only **warns** if it is not
+   (a missing model, say) — a worker that cannot start never fails a deploy.
+
+**Turning it off**: empty `FICHE_AI_WORKER_URL`, drop `fiche-ai` from `COMPOSE_PROFILES`, redeploy, then
+`docker rm -f clinic-fiche-ai-prod`. Fiches keep filling from the reader.
+
+### What to expect (measured 2026-12-03, 2 capped cores, Qwen3-4B Q4_K_M)
+
+| | |
+|---|---|
+| Model load at container start | ~22 s |
+| First suggestion after a start (the instruction and the act list are read once) | ~35–45 s |
+| Each later séance, 1–5 fragments | ~4–11 s |
+| Memory | ~3,5 Go (the model file itself is 2,5 Go), peak 3,55 Go — under the 4 Go cap |
+| A cabinet whose act list the worker has not just read (another cabinet asked last) | its first suggestion pays ~25–30 s more |
+| CPU | its 2 cores at 100 % while it writes, idle otherwise |
+
+- **One rewrite at a time.** A second doctor waits up to 30 s, then simply gets no suggestion — never an error.
+- **Caps** (`FICHE_AI_CPUS`, `FICHE_AI_MEMORY`, `FICHE_AI_THREADS`) keep it off the API, web and PostgreSQL. Raise
+  the cores only if the server has them to spare: on 2 cores most of the time is the model *reading*, so more
+  threads shorten it almost in proportion.
+- **No `ports:`.** Only the API reaches it, over the internal network, in plain HTTP — the same footing as
+  Caddy → `api:5000` (« Transit inside the perimeter »). The worker stores nothing and logs no prompt (no `-v`).
+
+### Checking it
+
+```bash
+docker exec clinic-fiche-ai-prod id          # uid=1654, never 0
+docker compose -f docker-compose.hosted.yml ps fiche-ai    # (healthy)
+docker exec clinic-api-prod curl -s http://fiche-ai:8080/health   # {"status":"ok"}
+```
+
+The API logs one line per rewrite — counts and milliseconds, never a word of the text:
+`Fiche AI: 2 fragments rewritten in 6412 ms`.
+
+## Dictée de séance (this profile only)
+
+« Dicter » in the fiche de soins: the dentist speaks, our own `speech` worker writes it out, and the text comes back as
+a draft the dentist adds to « Notes de séance » or ignores. **No audio and no text leaves the deployment** — the
+worker is whisper.cpp with OpenAI's free Whisper model (MIT), running in a container on this box. See
+`features/seance-dictation/`.
+
+**Off by default.** Deploying this file starts nothing: the worker sits behind the `dictation` compose profile and the
+api reads an empty `DICTATION_WORKER_URL` as « no dictation », so the button is not drawn.
+
+### Turning it on
+
+```bash
+cd "$DEPLOY_DIR"
+bash speech/fetch-model.sh          # ~190 Mo into speech/models/, refused unless its SHA-256 matches
+```
+
+Then in `.env`:
+
+```
+COMPOSE_PROFILES=dictation
+DICTATION_WORKER_URL=http://speech:8080
+```
+
+and build the worker once, then restart the api so it reads the URL:
+
+```bash
+COMPOSE="docker compose -f docker-compose.hosted.yml -f docker-compose.registry.yml"
+$COMPOSE build speech               # whisper.cpp from source, a few minutes, once
+$COMPOSE up -d --no-build speech api
+```
+
+The deploy workflow rebuilds `speech` only when its source changed, on every deploy where `.env` names the profile,
+and starts it **after** production is healthy: a worker that does not start (a missing model, say) only warns.
+
+### What to expect
+
+| | |
+|---|---|
+| Speed | `small` on 2 cores: ~3 min for 90 s of speech (measured). A 3-minute dictation is ready in ~6 min. |
+| One at a time | The api's « dictation » queue has one worker; others wait in their row and are sent in order. |
+| CPU | Capped at `SPEECH_CPUS` (2). It is CPU-bound and shares the box with every cabinet's agenda. |
+| Bigger models | `medium` and `large-v3-turbo` took over 15 min on 2 cores. Only with more cores: `fetch-model.sh medium`, then `SPEECH_MODEL_FILE=ggml-medium-q5_0.bin`. |
+| Audio | Deleted as soon as the text is written. Drafts are purged after 7 days and never enter a cabinet archive. |
+
+### Turning it off
+
+Remove the two lines from `.env`, then `$COMPOSE up -d --no-build api` and `docker rm -f clinic-speech-prod`. Waiting
+dictations are no longer shown and are purged after 7 days; nothing else is affected.
+
+---
+
 ## Watching a running install
 
 Nobody is looking at the console in a datacentre, and two of this product's failure modes are **silent**:

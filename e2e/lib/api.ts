@@ -254,6 +254,30 @@ export class ClinicApi {
 
   records = (patientId: string) => this.ok<any>("GET", `/patients/${patientId}/dental-records`)
 
+  // ── Dictée de séance ─────────────────────────────────────────────────────────────────────────────────────
+  /** Uploads a recording as the fiche's « Dicter » does; `audio` must carry a real WebM header (the door checks it). */
+  async uploadDictation(patientId: string, audio: Uint8Array, durationSeconds = 4) {
+    const form = new FormData()
+    form.append("audio", new Blob([audio], { type: "audio/webm" }), "dictee.webm")
+    form.append("durationSeconds", String(durationSeconds))
+    const res = await fetch(`${API}/patients/${patientId}/dictations`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.token}` },
+      body: form,
+    })
+    const raw = await res.text()
+    if (!res.ok) throw new Error(`arrange failed: POST /patients/${patientId}/dictations → HTTP ${res.status} ${raw.slice(0, 400)}`)
+    const parsed = JSON.parse(raw)
+    return (parsed?.value ?? parsed) as any
+  }
+
+  /** The patient's dictations still offered (queued, transcribing, ready, failed) — never used or discarded ones. */
+  dictations = (patientId: string) => this.ok<any[]>("GET", `/patients/${patientId}/dictations`)
+
+  /** « Remplir la fiche »: what the server reads from a typed séance — the oracle a browser test checks the screen against. */
+  readFicheText = (patientId: string, text: string, day?: string) =>
+    this.ok<any>("POST", `/patients/${patientId}/dental-records/read-text`, { text, day: day ?? null })
+
   // ── Odontogramme ─────────────────────────────────────────────────────────────────────────────────────────
   /**
    * ⚠️ **A bare array of tooth rows** — *not* `{ items }` and *not* `{ teeth }`, unlike almost every other read
