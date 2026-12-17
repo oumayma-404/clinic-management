@@ -209,6 +209,22 @@ public static class PlatformReadShape
         "MessagingMonth",
         "MessagingMonthLabel",
         "MessagingNearThresholdPercent",
+        // Owner, 2026-11-30: unused messages roll over (a count carried into the month) and reminders are an option the
+        // vendor switches on per cabinet (a boolean). Neither can reach a patient.
+        "RemindersIncluded",
+        "CarriedIn",
+        // Owner, 2026-11-30: WhatsApp is not offered for now — a deployment-wide boolean, nothing about a patient.
+        "WhatsAppOffered",
+        // Owner, 2026-12-02: the « rappels activés » announcement — the vendor's own message (when, how many addresses
+        // reached), never a patient. Its leaf names (SentAt, Recipients, Sent, Failed…) are the news history's.
+        "Announcement",
+        "AnnouncementId",
+        "AlreadySent",
+        // Owner, 2026-12-15: a paid period may include the reminders, which start on the day its cover begins — a
+        // boolean and two dates about the vendor's own period, nothing about a patient.
+        "IncludesReminders",
+        "RemindersStartOn",
+        "RemindersStartedAt",
         "Allowance",
         "Consumed",
         "Remaining",
@@ -298,6 +314,51 @@ public static class PlatformReadShape
         // ── PC de secours (clinic-pc-copy AC-9.1). A state key and its short French label, derived from a
         // heartbeat — never the PC's machine name, its addresses or anything it holds.
         "RelayState",
-        "RelayLabel"
+        "RelayLabel",
+
+        // ── Storage (features/camera-photo-import, phase 3): how many hosted bytes a cabinet stores and its ceiling —
+        // sizes, never which files. The deployment-wide total and the declared disk size feed the disk warning.
+        "StorageUsedBytes",
+        "StorageQuotaBytes",
+        "StorageQuotaIsCustom",
+        "HostedBytesTotal",
+        "ServerDiskBytes",
+        // ── « Retours » (guided-first-days E). A message WRITTEN BY A CLINIC USER TO THE VENDOR, never copied from a
+        // record: the form asks for no patient name and says so in the field (owner's answer 4, 2026-11-03). The
+        // author is a staff account — `AdminEmail`'s category — and `ContactEmail` is that account's address only
+        // when the person ticked « on peut me recontacter ». Ratings, areas and kinds are closed vocabularies;
+        // `LikedOther`/`HardOther` are the « Autre : … » lines beside the areas — the same free text as `Message`.
+        "FeedbackId",
+        "AuthorName",
+        "AuthorRoleLabel",
+        "Source",
+        "HelpRating",
+        "EaseRating",
+        "LikedAreas",
+        "HardAreas",
+        "LikedOther",
+        "HardOther",
+        "Message",
+        "FromScreen",
+        "ContactEmail",
+        // ── News (console-news-broadcast): vendor-written subject/items/HTML, counts, instants, cabinet names.
+        // `RecipientList` (owner's ask, 2026-11-09) carries the admin addresses a send reaches, reusing the portfolio's
+        // `ClinicName` / `AdminName` / `AdminEmail` — staff accounts, never anyone a practice treats.
+        "Recipients",
+        "RecipientList",
+        "ClinicsWithoutAdminEmail",
+        "SkippedClinics",
+        "NewsHtml",
+        "TestSentTo",
+        "BroadcastId",
+        "AlreadyQueued",
+        "InProgress",
+        "Subject",
+        "SentAt",
+        "SentByName",
+        "Sent",
+        "Failed",
+        "FailedClinics",
+        "VisibleInApp"
     };
 }

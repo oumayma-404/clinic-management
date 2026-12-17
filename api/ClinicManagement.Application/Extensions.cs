@@ -36,8 +36,17 @@ public static class Extensions
         // Here rather than in AddInfrastructure because it reads IHttpContextAccessor, exactly like ClinicContext
         // above; the console verbs need none of it, and they resolve ProcessAuditActorProvider instead.
         services.AddScoped<IPlatformSessionContext, PlatformSessionContext>();
+        // The console's news e-mails: the background job sends a recorded broadcast through it.
+        services.AddScoped<Features.Platform.IPlatformNewsDispatcher, Features.Platform.PlatformNewsDispatcher>();
+        // « Les rappels SMS sont activés » — staged by the console's switch and its « Envoyer l'annonce ».
+        services.AddScoped<Features.Platform.IRemindersAnnouncer, Features.Platform.RemindersAnnouncer>();
+        // The reminders a paid period includes, started on the day its cover begins — by the job, and at once by the
+        // console's « Enregistrer un paiement » when that day is today.
+        services.AddScoped<Features.Subscriptions.IIncludedRemindersStarter, Features.Subscriptions.IncludedRemindersStarter>();
         // Best-effort writer for the in-app staff notification feed (generated inline from command handlers).
         services.AddScoped<INotificationGenerator, NotificationGenerator>();
+        // sign-in-without-authenticator: the one place a clinic account is handed a session.
+        services.AddScoped<Features.Auth.Sessions.ISessionOpener, Features.Auth.Sessions.SessionOpener>();
         // demo-cabinet: which demo cabinet a visitor enters (read by the session mint and GET auth/mode).
         services.AddScoped<DemoCabinetLocator>();
         services.AddScoped<DemoCabinetRetirement>();
@@ -48,6 +57,10 @@ public static class Extensions
         // AC-P4.10 — draws an act's material list out of stock when its fiche is saved. Scoped and called
         // post-commit from the dental-record handlers, like the notification generator beside it.
         services.AddScoped<IStockConsumptionService, StockConsumptionService>();
+        // pointage-obligatoire: the facts behind « Pointez votre arrivée », read by the 423 gate and the lock screen.
+        services.AddScoped<Features.Team.AttendanceLockEvaluator>();
+        // The pointage's setup rows (« créez votre schéma », borne installée / non reçue, schéma bloqué), post-commit.
+        services.AddScoped<Features.Team.AttendanceNotifier>();
         // Fire-and-forget, connectivity-gated Google Calendar sync for appointment create/update.
         services.AddScoped<IAppointmentGoogleSyncDispatcher, AppointmentGoogleSyncDispatcher>();
         services.AddScoped<Features.Relay.IRelayReturnAftermath, Features.Relay.RelayReturnAftermath>();

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ClinicManagement.Domain.Common;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.ValueObjects;
@@ -7,6 +8,17 @@ namespace ClinicManagement.Domain.Entities;
 public class Patient : AggregateRoot<Guid>
 {
     public Guid ClinicId { get; private set; }
+
+    /// <summary>« N° patient » — 1, 2, 3… per cabinet, never changed, never given twice.</summary>
+    /// <remarks>⚠️ The database trigger <c>trg_patients_assign_number</c> gives it at insert, so every insert path
+    /// (form, import, archive restore, PC de secours) gets one; 0 until the first save. The one C# writer is
+    /// <see cref="AdoptImportedNumber"/>: the trigger keeps a number it is handed and moves the counter past it.</remarks>
+    public int Number { get; private set; }
+
+    /// <summary>The highest number <see cref="AdoptImportedNumber"/> takes — <c>SearchTerm</c> reads six digits, so a
+    /// bigger one could never be found by its N°.</summary>
+    public const int MaxImportedNumber = 999_999;
+
     public string FirstName { get; private set; }
     public string LastName { get; private set; }
     /// <summary>
@@ -116,6 +128,21 @@ public class Patient : AggregateRoot<Guid>
     /// <see cref="Doctor"/> could not record the ordinary case at all.
     /// </summary>
     public string? ReferredBy { get; private set; }
+
+    /// <summary>« Profession ». Optional free text.</summary>
+    public string? Occupation { get; private set; }
+
+    /// <summary>
+    /// « Situation familiale ». Optional, and the stored value is the French word itself (« Marié(e) »): the form
+    /// offers four, an imported one outside them is kept as written — so there is no key/label pair to mirror.
+    /// </summary>
+    public string? MaritalStatus { get; private set; }
+
+    /// <summary>
+    /// « Pays d'origine » — where the patient is FROM. Deliberately not <see cref="Address"/>'s country, which is
+    /// where they live: a patient from Guinée living in Sfax has both, and they differ.
+    /// </summary>
+    public string? CountryOfOrigin { get; private set; }
 
     /// <summary>
     /// When the Google Calendar import created this record from an event title alone. Non-null means <b>nobody has
@@ -263,6 +290,42 @@ public class Patient : AggregateRoot<Guid>
         PhoneNumber = phoneNumber;
         Address = address;
         CreatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// The day this patient's file was really opened, when that was before this product — a patient brought over
+    /// from the practice's previous software has been the cabinet's patient for years, and stamping the import day
+    /// would count them all as « nouveaux patients » of that month and sort them by the order they were imported.
+    ///
+    /// <para>⚠️ <b>It only ever moves the date EARLIER.</b> A later date would claim the patient joined after the
+    /// record existed. Called at creation only; the rule for what a valid day is lives in
+    /// <c>PatientRegistrationDate</c> (Application), which also chooses the instant.</para>
+    /// </summary>
+    public void RecordOriginalRegistration(DateTime registeredAtUtc)
+    {
+        if (registeredAtUtc < CreatedAt)
+        {
+            CreatedAt = registeredAtUtc;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the dossier number the practice's PREVIOUS software gave this patient, as his N° here — so the number
+    /// on the paper file and the one on the screen stay the same. Before the first save only: a saved N° never changes.
+    /// </summary>
+    public void AdoptImportedNumber(int number)
+    {
+        if (Number != 0)
+        {
+            throw new InvalidOperationException("A patient's N° is given once and never changed.");
+        }
+
+        if (number is < 1 or > MaxImportedNumber)
+        {
+            throw new ArgumentOutOfRangeException(nameof(number), number, $"A patient's N° runs from 1 to {MaxImportedNumber}.");
+        }
+
+        Number = number;
     }
 
     public void UpdatePersonalInfo(
@@ -514,6 +577,27 @@ public class Patient : AggregateRoot<Guid>
         UpdatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>Set (or clear, when blank) the profession. Own method, like <see cref="SetReferredBy"/>.</summary>
+    public void SetOccupation(string? occupation)
+    {
+        Occupation = string.IsNullOrWhiteSpace(occupation) ? null : occupation.Trim();
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>Set (or clear, when blank) the situation familiale.</summary>
+    public void SetMaritalStatus(string? maritalStatus)
+    {
+        MaritalStatus = string.IsNullOrWhiteSpace(maritalStatus) ? null : maritalStatus.Trim();
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>Set (or clear, when blank) the pays d'origine.</summary>
+    public void SetCountryOfOrigin(string? countryOfOrigin)
+    {
+        CountryOfOrigin = string.IsNullOrWhiteSpace(countryOfOrigin) ? null : countryOfOrigin.Trim();
+        UpdatedAt = DateTime.UtcNow;
+    }
+
     /// <summary>
     /// Set (or clear, when blank) the patient-level notes. Both are resolved by the caller, so each can be cleared
     /// independently — the pair travels together because they are edited together in one form section.
@@ -702,5 +786,22 @@ public class Patient : AggregateRoot<Guid>
     }
 
     public string GetFullName() => $"{FirstName} {LastName}";
+
+    /// <summary>
+    /// The number an SMS reminder goes to: the primary when it is a Tunisian mobile, else the first extra number that
+    /// is, else <c>null</c>. A landline primary with a mobile beside it is the ordinary case this exists for.
+    /// </summary>
+    public string? SmsNumberE164()
+    {
+        if (ValueObjects.PhoneNumber.IsTunisianMobile(PhoneNumber?.E164))
+        {
+            return PhoneNumber!.E164;
+        }
+
+        return _additionalPhoneNumbers
+            .OrderBy(p => p.SortOrder)
+            .Select(p => p.E164)
+            .FirstOrDefault(ValueObjects.PhoneNumber.IsTunisianMobile);
+    }
 }
 

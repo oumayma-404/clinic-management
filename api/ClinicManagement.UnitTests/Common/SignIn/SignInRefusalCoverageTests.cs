@@ -18,6 +18,16 @@ public class SignInRefusalCoverageTests
         ["ChangePasswordCommand"] = "the caller is signed in and confirms their current password",
         ["StepUpCommand"] = "the caller is signed in and confirms a sensitive action",
         ["ChangePlatformPasswordCommand"] = "the console account is signed in and changes its own password",
+        ["SetMyAttendanceSchemaCommand"] = "the caller is signed in and confirms her password to change her schéma",
+    };
+
+    // Pointage: the borne reuses the password hasher for a schéma, and opens no session. Its tries and its lock are
+    // AttendanceRules' own; a wrong schéma is not somebody trying to get into an account.
+    private static readonly Dictionary<string, string> NotSignIns = new(StringComparer.Ordinal)
+    {
+        ["PunchCommand"] = "a tap at the borne: the schéma proves who clocks in, and no session is opened",
+        ["RegisterAttendanceTerminalCommand"] = "declared beside PunchCommand; checks no password itself",
+        ["ClaimBorneCommand"] = "declared beside PunchCommand; checks no password itself",
     };
 
     private static readonly Regex RequestDeclaration = new(
@@ -28,8 +38,8 @@ public class SignInRefusalCoverageTests
     {
         var checkers = PasswordCheckingRequests().ToList();
 
-        // Six doors and three re-checks today: a scan that finds fewer is reading nothing, not finding nothing wrong.
-        Assert.True(checkers.Count >= 9, $"The scan found {checkers.Count} requests checking a password.");
+        // Six doors, four re-checks and the borne today: a scan that finds fewer is reading nothing, not finding nothing wrong.
+        Assert.True(checkers.Count >= 13, $"The scan found {checkers.Count} requests checking a password.");
         Assert.Empty(Unrecorded(checkers));
     }
 
@@ -39,6 +49,7 @@ public class SignInRefusalCoverageTests
         var checkers = PasswordCheckingRequests().ToHashSet();
 
         Assert.All(AuthenticatedRechecks.Keys, name => Assert.Contains(name, checkers));
+        Assert.All(NotSignIns.Keys, name => Assert.Contains(name, checkers));
     }
 
     // The other direction: a marker on a request that checks nothing would be a door that does not exist.
@@ -70,7 +81,7 @@ public class SignInRefusalCoverageTests
     }
 
     private static IEnumerable<string> Unrecorded(IEnumerable<string> requestNames) =>
-        requestNames.Where(name => !AuthenticatedRechecks.ContainsKey(name) && !IsCredentialDoor(name));
+        requestNames.Where(name => !AuthenticatedRechecks.ContainsKey(name) && !NotSignIns.ContainsKey(name) && !IsCredentialDoor(name));
 
     // A name the assembly does not know is flagged too: the guard must fail rather than pass on what it cannot check.
     private static bool IsCredentialDoor(string requestName) =>

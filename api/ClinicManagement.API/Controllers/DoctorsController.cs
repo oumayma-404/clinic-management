@@ -1,5 +1,6 @@
 using ClinicManagement.API.Models;
 using ClinicManagement.Application.DTOs;
+using ClinicManagement.Application.Features.Doctors;
 using ClinicManagement.Application.Features.Doctors.Commands;
 using ClinicManagement.Application.Features.Doctors.Queries;
 using ClinicManagement.Application.Features.DoctorLeaves.Commands;
@@ -64,7 +65,7 @@ public class DoctorsController : ApiControllerBase
     [RequestSizeLimit(FileTypeCatalog.ProfileImageBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = FileTypeCatalog.ProfileImageBytes)]
     [HttpPut("{id:guid}")]
-    [Authorize(Policy = AuthorizationPolicies.AdminOrDoctor)]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
     public async Task<IActionResult> UpdateProfile(Guid id, [FromForm] UpdateDoctorProfileRequest request, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(ToCommand(id, request), cancellationToken);
@@ -98,12 +99,33 @@ public class DoctorsController : ApiControllerBase
     /// <summary>Set a dentist's per-practitioner working hours (AC-3.3). An empty list clears the override.</summary>
     [HttpPut("{id:guid}/working-hours")]
     // Reading the hours is what the agenda does for everyone; deciding them is the practitioner's own call.
-    [Authorize(Policy = AuthorizationPolicies.AdminOrDoctor)]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
     public async Task<ActionResult<IEnumerable<WorkingDayDto>>> SetWorkingHours(Guid id, [FromBody] SetDoctorWorkingHoursCommand command, CancellationToken cancellationToken)
     {
         command.DoctorId = id;
         var result = await _mediator.Send(command, cancellationToken);
         return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
+    }
+
+    /// <summary>The colours a practitioner may wear on the agenda, in default order.</summary>
+    [HttpGet("agenda-colors")]
+    public async Task<ActionResult<IReadOnlyList<string>>> GetAgendaColorChoices(CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new GetDoctorAgendaColorChoicesQuery(), cancellationToken);
+        return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
+    }
+
+    /// <summary>A practitioner's agenda colour; null resets it to automatic. Its own door — never the roster save.</summary>
+    [HttpPut("{id:guid}/agenda-color")]
+    [Authorize(Policy = AuthorizationPolicies.AdminDoctorOrManager)]
+    public async Task<ActionResult<DoctorAgendaColorDto>> SetAgendaColor(
+        Guid id, [FromBody] SetDoctorAgendaColorRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new SetDoctorAgendaColorCommand { DoctorId = id, ColorHex = request.ColorHex }, cancellationToken);
+        if (result.IsSuccess) return Ok(result.Value);
+        var status = result.Code is DoctorAgendaColor.TakenCode ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest;
+        return HandleFailure(result, status);
     }
 
     /// <summary>The cabinet's congés touching the inclusive day window — what the agenda draws.</summary>

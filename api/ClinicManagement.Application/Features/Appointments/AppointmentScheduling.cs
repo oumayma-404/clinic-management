@@ -165,10 +165,16 @@ public static class AppointmentScheduling
     /// message reaches. No new parameter, so every existing call site keeps working.
     /// </para>
     /// </summary>
-    public static string SlotTakenMessage(Appointment collision) =>
-        (collision.DoctorId.HasValue
-            ? "Ce créneau est déjà réservé pour ce praticien "
-            : "Ce créneau est déjà occupé au cabinet ")
+    /// <remarks>
+    /// ⚠️ The candidate's dentist matters too: a « Tout le cabinet » block (no dentist) hitting Dr A's visit is not
+    /// « réservé pour ce praticien » — no praticien was chosen. <c>use-appointment-overlap.ts</c> words the same three cases.
+    /// </remarks>
+    public static string SlotTakenMessage(Appointment collision, Guid? candidateDoctorId) =>
+        (!collision.DoctorId.HasValue
+            ? "Ce créneau est déjà occupé au cabinet "
+            : candidateDoctorId.HasValue
+                ? "Ce créneau est déjà réservé pour ce praticien "
+                : "Un praticien a déjà un rendez-vous sur ce créneau ")
         + $"({ClinicClock.ToClinicLocal(collision.AppointmentDateTime):dd/MM HH\\:mm}"
         + $"–{ClinicClock.ToClinicLocal(collision.AppointmentDateTime + collision.Duration):HH\\:mm}).";
 

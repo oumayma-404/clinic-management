@@ -28,6 +28,8 @@ export const patientsApi = {
     limit?: number;
     createdFrom?: string;
     createdTo?: string;
+    /** Archived patients too — the old-software check, where an archived patient is still an imported one. */
+    includeArchived?: boolean;
   }): Promise<PatientDto[]> => {
     return unwrapPaged(await apiGet<PagedResponse<PatientDto>>('/patients', params));
   },
@@ -41,6 +43,12 @@ export const patientsApi = {
       searchTerm?: string;
       createdFrom?: string;
       createdTo?: string;
+      /**
+       * The « Date de création » filter as two Tunisian days (`AAAA-MM-JJ`). Sent as DAYS, never turned into
+       * instants here: the server knows Tunis is UTC+1, the workstation's midnight does not (`PatientCreatedWindow`).
+       */
+      createdFromDay?: string;
+      createdToDay?: string;
       /**
        * Include archived patients. Only `/patients`' « Afficher les patients archivés » sets this — the header
        * lookup and every picker leave it off, because archiving means "stop offering this person".
@@ -142,6 +150,10 @@ export const patientsApi = {
     emergencyContactPhone?: string;
     /** « Adressé par » — the referring practitioner, free text. */
     referredBy?: string;
+    /** « Profession », « Situation familiale », « Pays d'origine » — free text. */
+    occupation?: string;
+    maritalStatus?: string;
+    countryOfOrigin?: string;
     /**
      * The patient's answer about automated reminders. Omit at registration when nobody asked — the server then
      * stores « non renseigné » with no date, rather than an answer that was never given.

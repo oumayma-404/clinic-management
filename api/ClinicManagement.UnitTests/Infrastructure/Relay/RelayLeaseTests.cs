@@ -516,6 +516,46 @@ public sealed class RelayLeaseTests : IDisposable
         Assert.True(Lease().IsHolding);
     }
 
+    // 2026-11-16: a file held for a moment at service start (an antivirus) read as « holding since 1970 » for 13 days.
+    [Fact]
+    public async Task A_Lease_File_Held_For_A_Moment_Is_Read_Again_Rather_Than_Taken_For_A_Cut()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, RelayLease.FileName);
+        File.WriteAllText(path, "{}");
+        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(100);
+            held.Dispose();
+        });
+
+        var lease = Lease();
+        await release;
+
+        Assert.False(lease.IsHolding);
+    }
+
+    // Letting a cut go happens only from « handing back », under its own id — never from a cut still taking saves.
+    [Fact]
+    public async Task A_Stale_Cut_Is_Let_Go_Only_From_Its_Own_Handback()
+    {
+        var lease = await ArmedThenCutAsync();
+        lease.TakeOver();
+
+        lease.DropStaleCut(Guid.NewGuid());
+        Assert.True(lease.IsHolding);
+
+        var id = lease.BeginHandback();
+        lease.DropStaleCut(Guid.NewGuid());
+        Assert.True(lease.IsHolding);
+
+        lease.DropStaleCut(id);
+        Assert.False(lease.IsHolding);
+        Assert.False(lease.HoldsUnreturnedWork);
+        Assert.False(Lease().IsHolding);
+    }
+
     [Fact]
     public void A_Fresh_Pc_Holds_Nothing()
     {

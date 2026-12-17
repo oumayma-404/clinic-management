@@ -37,6 +37,7 @@ namespace ClinicManagement.API.Controllers;
 // change-password is authenticated, clinic-scoped and non-GET, i.e. genuinely refused without this.
 [AllowsWithoutSubscription("AC-4.7, EC-2 — a cabinet locked out of its own account cannot even read its records.")]
 [AllowedWhileCloudFenced("FR-11 — signing in and a person's own credentials stay on the cloud during a cut.")]
+[AllowsBeforeClockIn("Signing in and out, and keeping a session alive, is not clinic work.")]
 public class AuthController : ApiControllerBase
 {
     private readonly IMediator _mediator;
@@ -44,6 +45,7 @@ public class AuthController : ApiControllerBase
 
     private readonly DeploymentProfile _deployment;
     private readonly ISubscriptionPolicy _subscriptionPolicy;
+    private readonly ISubscriptionPricing _subscriptionPricing;
     private readonly DemoCabinetBuilds _demoBuilds;
 
     public AuthController(
@@ -51,12 +53,14 @@ public class AuthController : ApiControllerBase
         IConfiguration configuration,
         DeploymentProfile deployment,
         ISubscriptionPolicy subscriptionPolicy,
+        ISubscriptionPricing subscriptionPricing,
         DemoCabinetBuilds demoBuilds)
     {
         _mediator = mediator;
         _configuration = configuration;
         _deployment = deployment;
         _subscriptionPolicy = subscriptionPolicy;
+        _subscriptionPricing = subscriptionPricing;
         _demoBuilds = demoBuilds;
     }
 
@@ -100,6 +104,9 @@ public class AuthController : ApiControllerBase
             // screen has no way to tell a LAN install (no SMTP, no self-service) from a hosted one. Served here so
             // the screen cannot offer a door the endpoint below would 404.
             passwordResetEnabled = deployment.AllowsPasswordResetByEmail,
+            // guided-first-days C. « Inviter » and its e-mailed first-password link, or the temporary password a
+            // cabinet's own PC keeps — the users screen picks its branch from here, never from AUTH_MODE.
+            invitesStaffByLink = deployment.InvitesStaffByLink,
             // clinic-subscription Part C. The client mounts the « Abonnement » entry and (Part D) the banner from
             // this flag, never from probing the endpoint: a network failure and a genuine 404 are indistinguishable
             // to a probe, and EC-13 requires a failed read to be retryable rather than read as « aucun abonnement ».
@@ -122,6 +129,10 @@ public class AuthController : ApiControllerBase
             // clinic-pc-copy: whether this server can have a PC de secours, and whether it IS one.
             relayFeedEnabled = deployment.PublishesChangeFeed,
             isClinicRelay = deployment.MirrorsCloudClinic,
+            // Who rescues an account whose authenticator AND recovery codes are gone, named on the recovery
+            // screen: the vendor's console where one is served, the server PC's `reset-user-totp` verb otherwise.
+            vendorResetsSecondFactor = deployment.ServesPlatformConsole,
+            supportPhone = deployment.ServesPlatformConsole ? _subscriptionPricing.ContactPhone : null,
             // demo-cabinet: the web shows the band, the refusal notice and the entry page from this one flag.
             isDemo = deployment.RefusesWrites,
             demoSignupUrl = deployment.RefusesWrites ? DemoSignupUrl : null,
@@ -211,9 +222,8 @@ public class AuthController : ApiControllerBase
     /// <summary>
     /// Consumes a verification token and provisions the clinic + its first admin.
     ///
-    /// <para><b>Returns no session</b> — no access token, no cookie (AC-12). Receiving the email is not the same
-    /// as knowing the password, and the password is the credential the visitor already chose; they sign in at
-    /// <c>/login</c> with it.</para>
+    /// <para>Returns the new administrator's session (<c>sign-in-without-authenticator</c>, reversing AC-12): the BFF
+    /// writes it as the cookie, so the visitor lands in the cabinet.</para>
     /// </summary>
     [AllowAnonymous]
     [EnableRateLimiting(RateLimiting.AnonymousAuthPolicy)]
@@ -226,7 +236,13 @@ public class AuthController : ApiControllerBase
             return NotFound();
         }
 
-        var result = await _mediator.Send(new VerifyClinicSignUpCommand { Token = request.Token });
+        var result = await _mediator.Send(new VerifyClinicSignUpCommand
+        {
+            Token = request.Token,
+            TrustDevice = request.TrustDevice,
+            DeviceLabel = request.DeviceLabel,
+            ClientSurface = request.ClientSurface,
+        });
 
         return result.IsSuccess ? Ok(result.Value) : HandleFailure(result);
     }
@@ -271,10 +287,9 @@ public class AuthController : ApiControllerBase
     /// <summary>
     /// Spends a reset link and sets the new password.
     ///
-    /// <para><b>Returns no session</b> — no access token, no cookie. Receiving the e-mail is not the same as
-    /// holding the second factor, and handing out a session here would let anybody who reaches a mailbox past the
-    /// TOTP gate. The person signs in at <c>/login</c> with the password they just chose and their six-digit code,
-    /// which is the whole reason a mailbox is allowed to reset a password at all.</para>
+    /// <para>Answers <c>{ session }</c>: the session when the account holds no second factor (the BFF writes it as the
+    /// cookie), null when it does — that person signs in at <c>/login</c> with the new password and the code, which
+    /// is why a mailbox may reset a password at all (<c>sign-in-without-authenticator</c>).</para>
     ///
     /// <para>⚠️ A spent, expired or unknown link is <b>410 Gone</b>, not 400: nothing about the request was
     /// malformed, and the client branches on <c>code</c> to offer « demander un nouveau lien » rather than
@@ -295,17 +310,86 @@ public class AuthController : ApiControllerBase
         {
             Token = request.Token,
             NewPassword = request.NewPassword,
+            TrustDevice = request.TrustDevice,
+            DeviceLabel = request.DeviceLabel,
+            ClientSurface = request.ClientSurface,
         });
 
         if (result.IsSuccess)
         {
-            return Ok(new { });
+            return Ok(result.Value);
         }
 
         return result.Code == CompletePasswordResetCommandHandler.InvalidTokenCode
             ? HandleFailure(result, StatusCodes.Status410Gone)
             : HandleFailure(result);
     }
+
+    /// <summary>
+    /// The invitation page's greeting (<c>guided-first-days</c> C): first name, identifiant, cabinet. A POST so the
+    /// token never lands in a URL; a used, expired, re-armed or unknown link is <b>410</b> with
+    /// <c>invitation_invalid</c>, the password reset's shape.
+    /// </summary>
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimiting.AnonymousAuthPolicy)]
+    [OnlineOnly("guided-first-days C — an invitation lives on the cloud only; it is never carried to the PC de secours.")]
+    [HttpPost("invitation/preview")]
+    public async Task<IActionResult> PreviewInvitation([FromBody] InvitationTokenRequest request)
+    {
+        if (!Deployment.InvitesStaffByLink)
+        {
+            return NotFound();
+        }
+
+        var result = await _mediator.Send(new PreviewStaffInvitationQuery { Token = request.Token });
+        if (result.IsSuccess)
+        {
+            return Ok(result.Value);
+        }
+
+        return result.Code == Application.Features.Users.StaffInvitations.InvalidCode
+            ? HandleFailure(result, StatusCodes.Status410Gone)
+            : HandleFailure(result);
+    }
+
+    /// <summary>
+    /// The colleague chooses her password from the invitation (<c>guided-first-days</c> C) and gets <c>{ session }</c>
+    /// back (<c>sign-in-without-authenticator</c>): the BFF writes it as the cookie, so she lands signed in.
+    /// </summary>
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimiting.AnonymousAuthPolicy)]
+    [OnlineOnly("FR-5 — a password changes on the cloud only: it keeps signing people in during a cut (FR-11).")]
+    [HttpPost("invitation/accept")]
+    public async Task<IActionResult> AcceptInvitation([FromBody] InvitationAcceptRequest request)
+    {
+        if (!Deployment.InvitesStaffByLink)
+        {
+            return NotFound();
+        }
+
+        var result = await _mediator.Send(new AcceptStaffInvitationCommand
+        {
+            Token = request.Token,
+            Password = request.Password,
+            TrustDevice = request.TrustDevice,
+            DeviceLabel = request.DeviceLabel,
+            ClientSurface = request.ClientSurface,
+        });
+
+        if (result.IsSuccess)
+        {
+            return Ok(result.Value);
+        }
+
+        return result.Code == Application.Features.Users.StaffInvitations.InvalidCode
+            ? HandleFailure(result, StatusCodes.Status410Gone)
+            : HandleFailure(result);
+    }
+
+    public sealed record InvitationTokenRequest(string Token);
+
+    public sealed record InvitationAcceptRequest(
+        string Token, string Password, bool? TrustDevice = null, string? DeviceLabel = null, string? ClientSurface = null);
 
     /// <summary>
     /// Local-mode login: email + password → signed JWT. Returns 401 on any failure.
@@ -330,7 +414,8 @@ public class AuthController : ApiControllerBase
             Password = request.Password,
             TotpCode = request.TotpCode,
             TrustDevice = request.TrustDevice,
-            DeviceLabel = request.DeviceLabel
+            DeviceLabel = request.DeviceLabel,
+            ClientSurface = request.ClientSurface
         };
 
         var result = await _mediator.Send(command);
@@ -451,7 +536,8 @@ public class AuthController : ApiControllerBase
         {
             Email = request.Email,
             Password = request.Password,
-            RecoveryCode = request.RecoveryCode
+            RecoveryCode = request.RecoveryCode,
+            ClientSurface = request.ClientSurface
         });
 
         return result.IsSuccess ? Ok(result) : RefuseAuth(result);
@@ -515,13 +601,13 @@ public class AuthController : ApiControllerBase
     /// Removes the second factor. Refused for an administrator <b>where the deployment requires one</b> — never
     /// on the role alone, which would strand a voluntarily-enrolled admin on the other two profiles.
     /// </summary>
-    // A POST and not a DELETE: it carries a body (the current code, which is what authorises it), and DELETE
-    // with a body is unevenly supported end to end — `apiDelete` in the web client sends none at all.
+    // No code since 2026-11-29 (« he just opts out »). Still a POST: a browser on the previous bundle posts
+    // `{ totpCode }` here during a deploy, and the action ignores that body rather than refusing it.
     [OnlineOnly("FR-5 — an authenticator changes on the cloud only: it keeps signing people in during a cut (FR-11).")]
     [HttpPost("totp/disable")]
-    public async Task<IActionResult> DisableTotp([FromBody] TotpCodeRequest request)
+    public async Task<IActionResult> DisableTotp()
     {
-        var result = await _mediator.Send(new DisableTotpCommand { TotpCode = request.TotpCode });
+        var result = await _mediator.Send(new DisableTotpCommand());
         return result.IsSuccess ? Ok(new { }) : HandleFailure(result);
     }
 

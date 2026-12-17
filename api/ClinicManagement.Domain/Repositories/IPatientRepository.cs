@@ -47,12 +47,13 @@ public sealed record PatientLinkedDataCounts(
     int FamilyHistoryEntries,
     int LabOrders,
     int WaitingListEntries,
-    int Notifications)
+    int Notifications,
+    int LegacyHistoryEntries)
 {
     public int Total =>
         Appointments + Invoices + TreatmentPlans + DentalRecords + ToothStates + MedicalDocuments
         + Files + Folders + RecurringAppointments + MedicalHistoryEntries + FamilyHistoryEntries
-        + LabOrders + WaitingListEntries + Notifications;
+        + LabOrders + WaitingListEntries + Notifications + LegacyHistoryEntries;
 
     public bool Any => Total > 0;
 }
@@ -124,6 +125,14 @@ public interface IPatientRepository
     Task<IReadOnlyDictionary<Guid, Patient>> GetByIdsAsync(
         Guid clinicId,
         IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default);
+    /// <summary>
+    /// The ids of this clinic's patients a free-text term finds — the patients page's rule (name either order, any phone,
+    /// N°). Archived patients included: a list row of theirs must still be findable.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetIdsMatchingSearchAsync(
+        Guid clinicId,
+        string searchTerm,
         CancellationToken cancellationToken = default);
     Task<Patient?> GetByIdWithAppointmentsAsync(Guid id, CancellationToken cancellationToken = default);
     Task<IEnumerable<Patient>> GetAllAsync(CancellationToken cancellationToken = default);
@@ -258,6 +267,9 @@ public interface IPatientRepository
     /// <summary>Unpaid balance and upcoming visits — the two things archiving must not hide.</summary>
     Task<PatientArchiveBlockers> GetArchiveBlockersAsync(Guid patientId, DateTime asOfUtc, CancellationToken cancellationToken = default);
     Task<int> CountByClinicIdAsync(Guid clinicId, CancellationToken cancellationToken = default);
+
+    /// <summary>Whether a patient of this clinic — archived ones included — already holds this N°.</summary>
+    Task<bool> NumberTakenAsync(Guid clinicId, int number, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// How many patients the clinic registered in <c>[from, toInclusive]</c> — the dashboard's « Nouveaux

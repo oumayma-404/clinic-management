@@ -65,8 +65,8 @@ public class GoogleSyncAnnouncesTheLinkTests
     }
 
     private GoogleCalendarSyncService Service() => new(
-        _google.Object, _appointments.Object, _patients.Object, _clinics.Object, _uow.Object,
-        _protector.Object, _realtime.Object, NullLogger<GoogleCalendarSyncService>.Instance);
+        _google.Object, _appointments.Object, _patients.Object, _clinics.Object, new Mock<IDoctorRepository>().Object,
+        _uow.Object, _protector.Object, _realtime.Object, NullLogger<GoogleCalendarSyncService>.Instance);
 
     [Fact]
     public async Task Creating_The_Link_Broadcasts_So_The_Badge_Clears_Without_A_Reload()

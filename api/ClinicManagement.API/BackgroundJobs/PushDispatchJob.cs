@@ -167,6 +167,16 @@ public class PushDispatchJob
             return;
         }
 
+        // « Séance terminée » too (cabinet-de-groupe C2): a visit cancelled, marked absent or « retirée » after the
+        // banner was queued must not ring — by any door, including the ones that never withdraw it.
+        if (delivery.Category == NotificationCategory.PostVisitReview
+            && delivery.AppointmentId is Guid visitId
+            && !await IsVisitStillToDocumentAsync(visitId))
+        {
+            await FailAsync(delivery, "Visite annulée, absente ou retirée — notification non envoyée");
+            return;
+        }
+
         // staff-chat Part 7: the push waited its grace period so a message read on another screen is not pushed too.
         string? conversation = null;
         if (delivery.Category == NotificationCategory.StaffChatMessage)
@@ -264,6 +274,21 @@ public class PushDispatchJob
         var appointment = await _appointments.GetByIdAsync(appointmentId);
 
         return appointment != null
+               && appointment.Status != AppointmentStatus.Cancelled
+               && appointment.Status != AppointmentStatus.NoShow;
+    }
+
+    /// <summary>
+    /// Does the visit this end-of-visit banner speaks for still call for one? The bell's own rule
+    /// (<c>StaffNotificationRepository.NotAReviewOfAVisitThatDidNotHappen</c>): gone, cancelled, absent or disregarded
+    /// is not a visit to document.
+    /// </summary>
+    private async Task<bool> IsVisitStillToDocumentAsync(Guid appointmentId)
+    {
+        var appointment = await _appointments.GetByIdAsync(appointmentId);
+
+        return appointment != null
+               && !appointment.IsDisregarded
                && appointment.Status != AppointmentStatus.Cancelled
                && appointment.Status != AppointmentStatus.NoShow;
     }

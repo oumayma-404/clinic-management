@@ -3,7 +3,7 @@
 import { Fragment, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { CalendarClock, Check, ClipboardCheck, EyeOff, FileText, MoreHorizontal, Receipt, Undo2, UserCheck, UserX } from "lucide-react"
+import { CalendarClock, Check, ClipboardCheck, EyeOff, FileText, MoreHorizontal, NotebookPen, Receipt, Undo2, UserCheck, UserX } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -26,9 +26,12 @@ import { ZONES, zoneChipClass, zoneForPath, type ZoneKey } from "@/lib/zones"
 import { cn } from "@/lib/utils"
 import { NothingToBillDialog } from "./nothing-to-bill-dialog"
 import { DisregardVisitsDialog } from "./disregard-visits-dialog"
+import { useSeanceCollection } from "./use-seance-collection"
 import { visitClosureDayGroups, type VisitClosureDayGroup } from "./visit-closure-days"
 import { PatientNameLink } from "@/components/patient-name-link"
 import { visitActsLine } from "@/components/appointment-labels"
+import { ficheHref } from "@/lib/visits/fiche-door"
+import { SaisieLibreForVisit } from "@/components/record/saisie-libre-for-visit"
 
 /**
  * « À clôturer » — the séances still owing a presence, a fiche or a money document.
@@ -91,6 +94,14 @@ export function VisitClosureList({
   /** The séance(s) « Retirer de la liste » is being asked about — one row, or every row on screen. */
   const [disregarding, setDisregarding] = useState<VisitToCloseDto[] | null>(null)
   const [billing, setBilling] = useState<{ record: DentalRecordDto; patientName: string } | null>(null)
+  // A séance whose note is still a draft: « Encaisser » bills its fiche and replaces the draft — through the resolver
+  // « À encaisser » uses, so the two cannot differ (the fiche makes the note — owner's review, 2026-11-19).
+  const collection = useSeanceCollection(onChanged)
+  const isBusy = (id: string) => busyId === id || collection.opening === id
+  const billDraft = (visit: VisitToCloseDto) =>
+    visit.patientId
+      ? collection.billFiche(visit.patientId, visit.dentalRecordId, visit.patientName, visit.appointmentId, visit.invoiceId)
+      : undefined
   const [postponing, setPostponing] = useState<VisitToCloseDto | null>(null)
 
   /** « Venu » / « Absent ». The two legal answers to the presence question, and an ordinary status update. */
@@ -150,11 +161,14 @@ export function VisitClosureList({
    */
   const openFiche = (visit: VisitToCloseDto) => {
     if (!visit.patientId) return
-    router.push(
-      `/patients/${encodeURIComponent(visit.patientId)}?addRecord=1&appointmentId=${encodeURIComponent(
-        visit.appointmentId,
-      )}`,
-    )
+    router.push(ficheHref(visit.patientId, visit.appointmentId))
+  }
+
+  /** « Saisie libre » — opened here, on the list: the row leaves on save and the place in the list is kept. */
+  const [libreVisit, setLibreVisit] = useState<VisitToCloseDto | null>(null)
+  const openLibre = (visit: VisitToCloseDto) => {
+    if (!visit.patientId) return
+    setLibreVisit(visit)
   }
 
   /**
@@ -318,12 +332,14 @@ export function VisitClosureList({
                           <div className="flex flex-wrap justify-end gap-2">
                             <RowActions
                               visit={visit}
-                              busy={busyId === visit.appointmentId}
+                              busy={isBusy(visit.appointmentId)}
                               onPresence={answerPresence}
                               onLate={answerLate}
                               onPostpone={setPostponing}
                               onFiche={openFiche}
+                              onLibre={openLibre}
                               onBilling={openBilling}
+                              onBillDraft={billDraft}
                               onNothingToBill={setNothingToBillFor}
                               onDisregard={(v) => setDisregarding([v])}
                               onRestore={restoreToWorklist}
@@ -373,12 +389,14 @@ export function VisitClosureList({
                       <div className="flex flex-wrap gap-2">
                         <RowActions
                           visit={v}
-                          busy={busyId === v.appointmentId}
+                          busy={isBusy(v.appointmentId)}
                           onPresence={answerPresence}
                           onLate={answerLate}
                           onPostpone={setPostponing}
                           onFiche={openFiche}
+                          onLibre={openLibre}
                           onBilling={openBilling}
+                          onBillDraft={billDraft}
                           onNothingToBill={setNothingToBillFor}
                           onDisregard={(v) => setDisregarding([v])}
                           onRestore={restoreToWorklist}
@@ -422,6 +440,14 @@ export function VisitClosureList({
         {footer}
       </div>
 
+      <SaisieLibreForVisit
+        visit={libreVisit}
+        onClose={() => setLibreVisit(null)}
+        onSaved={() => {
+          setLibreVisit(null)
+          onChanged()
+        }}
+      />
       <DisregardVisitsDialog
         visits={disregarding}
         onOpenChange={(open) => !open && setDisregarding(null)}
@@ -449,6 +475,8 @@ export function VisitClosureList({
           onChanged()
         }}
       />
+
+      {collection.dialogs}
 
       <PostponeAppointmentDialog
         appointmentId={postponing?.appointmentId ?? null}
@@ -656,7 +684,9 @@ function RowActions({
   onLate,
   onPostpone,
   onFiche,
+  onLibre,
   onBilling,
+  onBillDraft,
   onNothingToBill,
   onDisregard,
   onRestore,
@@ -668,7 +698,9 @@ function RowActions({
   onLate: (visit: VisitToCloseDto, minutes: number) => void | Promise<void>
   onPostpone: (visit: VisitToCloseDto) => void
   onFiche: (visit: VisitToCloseDto) => void
+  onLibre: (visit: VisitToCloseDto) => void
   onBilling: (visit: VisitToCloseDto) => void | Promise<void>
+  onBillDraft: (visit: VisitToCloseDto) => void | Promise<void>
   onNothingToBill: (visit: VisitToCloseDto) => void
   onDisregard: (visit: VisitToCloseDto) => void
   onRestore: (visit: VisitToCloseDto) => void | Promise<void>
@@ -768,6 +800,34 @@ function RowActions({
         >
           <FileText aria-hidden="true" className="me-1.5 size-4" />
           Remplir la fiche de soins
+        </Button>
+        {visit.patientId && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => onLibre(visit)}
+            aria-label={`Saisie libre pour la séance de ${visit.patientName}`}
+            // Teal pastel: saisie libre's colour in Historique and its sheet, so the second way is noticed.
+            className="border-teal-600/30 bg-teal-50 font-semibold text-teal-800 hover:bg-teal-100 hover:text-teal-900 dark:border-teal-400/30 dark:bg-teal-400/10 dark:text-teal-200 dark:hover:bg-teal-400/20"
+          >
+            <NotebookPen aria-hidden="true" className="me-1.5 size-4" />
+            Saisie libre
+          </Button>
+        )}
+        {setAside}
+      </>
+    )
+  }
+
+  // A séance whose note is still a draft (`seance-au-fauteuil`): « Encaisser » bills the fiche and replaces the draft,
+  // said in the dialog first. No « Rien à facturer » beside it — a note was already started for this séance.
+  if (visit.invoiceId && !visit.invoiceNumber && visit.patientId) {
+    return (
+      <>
+        <Button size="sm" disabled={busy} onClick={() => void onBillDraft(visit)}>
+          <Receipt aria-hidden="true" className="me-1.5 size-4" />
+          Encaisser
         </Button>
         {setAside}
       </>

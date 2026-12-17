@@ -1,6 +1,7 @@
 using ClinicManagement.Application.Common;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Services;
+using ClinicManagement.Application.Features.Appointments;
 using ClinicManagement.Domain.Repositories;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
@@ -29,6 +30,7 @@ public class GoogleCalendarSyncService : IGoogleCalendarSyncService
     private readonly IAppointmentRepository _appointmentRepository;
     private readonly IPatientRepository _patientRepository;
     private readonly IClinicRepository _clinicRepository;
+    private readonly IDoctorRepository _doctorRepository;
     private readonly IUnitOfWork _unitOfWork;
 
     private readonly IGoogleTokenProtector _googleTokenProtector;
@@ -40,11 +42,13 @@ public class GoogleCalendarSyncService : IGoogleCalendarSyncService
         IAppointmentRepository appointmentRepository,
         IPatientRepository patientRepository,
         IClinicRepository clinicRepository,
+        IDoctorRepository doctorRepository,
         IUnitOfWork unitOfWork,
         IGoogleTokenProtector googleTokenProtector,
         IRealtimeNotifier realtimeNotifier,
         ILogger<GoogleCalendarSyncService> logger)
     {
+        _doctorRepository = doctorRepository;
         _googleTokenProtector = googleTokenProtector;
         _googleCalendarService = googleCalendarService;
         _appointmentRepository = appointmentRepository;
@@ -174,7 +178,13 @@ public class GoogleCalendarSyncService : IGoogleCalendarSyncService
                 patient = patientFromDb;
             }
             var summary = $"Appointment: {patient.GetFullName()}";
-            var description = BuildAppointmentDescription(appointment);
+            // The practitioner from the RECORD (cabinet-de-groupe C4): `DoctorName` is a snapshot no booking fills,
+            // so every event named nobody — and re-read on each sync, so a reassignment rewrites the event.
+            var doctorName = AppointmentDoctorNames.For(
+                appointment.DoctorId,
+                appointment.DoctorName,
+                await AppointmentDoctorNames.ResolveRosterAsync(_doctorRepository, appointment.ClinicId, cancellationToken));
+            var description = BuildAppointmentDescription(appointment, doctorName);
             
             // Normalize dates to UTC
             var startDateTime = appointment.AppointmentDateTime;
@@ -197,7 +207,7 @@ public class GoogleCalendarSyncService : IGoogleCalendarSyncService
                 endDateTime = endDateTime.ToUniversalTime();
             }
             
-            var location = appointment.DoctorName != null ? $"Doctor: {appointment.DoctorName}" : null;
+            var location = doctorName != null ? $"Doctor: {doctorName}" : null;
             
             // ⚠️ `summary` is `$"Appointment: {patient.GetFullName()}"` (built above), so it is a patient name
             // wearing a neutral placeholder name. FR-4.4 applies to the VALUE, not to what the placeholder is
@@ -303,13 +313,13 @@ public class GoogleCalendarSyncService : IGoogleCalendarSyncService
     private const string NotesLabel = "Notes: ";
     private const string StatusLabel = "Status: ";
 
-    private string BuildAppointmentDescription(Appointment appointment)
+    private string BuildAppointmentDescription(Appointment appointment, string? doctorName)
     {
         var parts = new List<string>();
 
-        if (!string.IsNullOrEmpty(appointment.DoctorName))
+        if (!string.IsNullOrEmpty(doctorName))
         {
-            parts.Add($"Doctor: {appointment.DoctorName}");
+            parts.Add($"Doctor: {doctorName}");
         }
 
         if (!string.IsNullOrEmpty(appointment.Notes))

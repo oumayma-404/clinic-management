@@ -61,7 +61,8 @@ what was on screen.
 invisible on the wire.
 `CAT-02` `CAT-14` · `BOOK-30` `BOOK-31` `BOOK-32` `BOOK-33` `BOOK-37` `BOOK-38` `BOOK-43` `BOOK-47` ·
 `FICHE-05` `FICHE-12` `FICHE-13` `FICHE-16` `FICHE-17` `FICHE-20` `FICHE-22` `FICHE-23` `FICHE-24` `FICHE-25`
-`FICHE-28` · `FEDIT-12` `FEDIT-13` · `PLAN-02` `PLAN-03` · `CONT-08` `CONT-09` · `DONE-04`
+`FICHE-28` · `FEDIT-12` `FEDIT-13` · `PLAN-02` `PLAN-03` · `CONT-08` `CONT-09` · `DONE-04` · `SEAT-11` `SEAT-12` ·
+`LIBRE-01` `LIBRE-02` `LIBRE-03` `LIBRE-04` `LIBRE-05`
 
 **3 · A client-side guard against a duplicate, or a refusal that re-enters the save.** Each advisory prompt
 re-runs `performCreate` **from the top**; the refs that stop it duplicating live only in the dialog.
@@ -87,7 +88,7 @@ wrong; `PLAN-01` is the proof (`tsc`, `check:responsive` and `next build` were a
 
 **7 · The staff chat's own surfaces.** The badge, the frozen quick-message order and the arrival row's three
 states are decided in the browser from what the server sends.
-`CHAT-01` `CHAT-02` `CHAT-04` `CHAT-05` `CHAT-06` `CHAT-07`
+`CHAT-01` `CHAT-02` `CHAT-04` `CHAT-05` `CHAT-06` `CHAT-07` `CHAT-09`
 
 **8 · Where the page sends the browser.** A carried form's resume is page state between two loads; nothing reaches
 the server.
@@ -239,6 +240,9 @@ Route `/appointments` → `button[data-size="sm"]:has-text('Nouveau')`.
 | BOOK-48 | 1 | ∅ | Edit an act's price inside « Actes du devis » | It saves to the **treatment**; the échéancier re-spreads server-side | the act is priced once |
 | BOOK-49 | 0 | a fiche billed on a note, partly paid | « Continuer un traitement » → the past séance's « Continuer » card (or « Suite d'une séance précédente… ») → « Prix du reste » → **Annuler** the booking | **No devis**, no appointment, and the séance is still offered as continuable | the devis is minted by the SAVE (`materialiseTreatments`), never by the dialog's own press |
 | BOOK-50 | 0 | BOOK-49's arrange | Same, but **save** the booking | Exactly one devis, numbered + `Accepted`, and the appointment carries its id | `planIdByItem` merged from the materialiser, else « Le plan de traitement est requis pour lier l'acte. » |
+| BOOK-51 | 1 | a cabinet with 2+ active dentists | Book a patient with no « Praticien » | Refused: « Choisissez le praticien de ce rendez-vous… » (`practitioner_required`) — in the dialog **before** the request, and by the server | cabinet-de-groupe US-1: an RDV with no dentist blocks every chair, can't announce « Patient arrivé » and credits a secretary's fiche to nobody |
+| BOOK-52 | 1 | ∅ | « Créneau occupé » → Praticien « Tout le cabinet » → save | Booked with **no** dentist, blocking every chair | the dialog pre-picks a dentist, so « Tout le cabinet » is the way back to a cabinet-wide block |
+| BOOK-53 | 1 | a cabinet with ONE active dentist | A secretary books a patient | The dentist is filled in — by the dialog, and by the server for any surface that sends none | 90 of 121 secretary RDV on prod named no dentist |
 
 ---
 
@@ -554,7 +558,7 @@ next section to derive.
 | HIST-03 | 1 | a mixed séance | — | Both acts listed with their own money | — |
 | HIST-04 | 1 | a patient with a live treatment | Open the patient file | The treatment is **at the head** of the file | `49743aba` |
 | HIST-05 | 1 | ∅ | Read « Actes du devis » and the patient plans strip | Same acts, same statuses as the workspace | — |
-| HIST-06 | 1 | an undocumented visit | Read the patient file | Listed under « visites non documentées » | `patient-undocumented-visits` |
+| HIST-06 | 1 | an undocumented visit | Read the patient file | Listed in « Historique » as « à compléter », with « Remplir la fiche » and « Saisie libre » | `patient-history` |
 | HIST-07 | 1 | a visit with a fiche | Read « À clôturer » | It has left the worklist | `VisitClosure` |
 | HIST-08 | 2 | the actions column at tablet width | — | Present; a strikethrough means **one** thing | `59b5392e` |
 
@@ -712,6 +716,7 @@ would end it. Who rings, « Je m'en occupe » and « Vu par » are held by the d
 |---|---|---|---|---|---|
 | CHAT-01 | 1 | a secretary account | « Messages » → her conversation → write and send | The bubble shows; the server's conversation holds it; the sender's own badge does **not** move | an own message counted as unread |
 | CHAT-02 | 1 | a second dentist's visit today | The RDV window's « Signaler l'arrivée » button (on the agenda: the bell on today's waiting block) | Toast names the dentist; the admin↔dentist conversation holds « Patient arrivé » with the patient and the RDV as **links**; the button then reads « Signalé à HH:mm par … » and a second press asks first | US-3; EC-5 |
+| CHAT-09 | 1 | CHAT-02's shape | The RDV window's « Signaler l'arrivée », then type a note and « Enregistrer » in the same window | Saved and closed; the note is stored and the visit stays « En salle d'attente ». Never « modifié par quelqu'un d'autre » — the arrival writes the visit, so the window re-reads it | prod 2026-12-07 and 12-09: 4 refused saves at one cabinet, each ~2 s after the arrival |
 | CHAT-03 | 1 | CHAT-02's shape | Send the arrival twice over the wire, then once with `resend` | 201 · **409** `staffchat-arrival-already-sent` naming who and when · 201. A secretary's goes to `desk:{dentist}` (domain tests) | AC-3.3 |
 | CHAT-04 | 2 | a secretary conversation | Press the last « secrétariat » quick message until the server ranks it first | The bar does **not** reorder while the thread is open; reopened, it leads | AC-2.2 — a send never moves the next button under the finger |
 | CHAT-05 | 2 | a visit whose dentist's account is deactivated | Open the RDV window | « Signaler l'arrivée » is **present, disabled**, with the server's reason | AC-3.4, EC-6 — never hidden |
@@ -748,6 +753,101 @@ different protocol shapes, and `« B2-Test-Protocole »` is a test row.
 
 ---
 
+# HP-20 · La séance au fauteuil (`features/seance-au-fauteuil`)
+
+The dentist writes the fiche **during** the séance and leaves « Payé » empty; the desk takes the money from
+« À encaisser ». Every visit is booked to be **running** now — the rule is « a save mid-séance leaves it alone ».
+
+| Id | T | Pre | Do | Expect | Defends |
+|---|---|---|---|---|---|
+| SEAT-01 | 0 | a running visit | Save its fiche with « Payé » empty | The visit stays « En cours »; billing `NotCollected`; **no note** | the first save completed the visit while the patient was in the chair, and the « Payé » mirror recorded money nobody took |
+| SEAT-02 | 0 | SEAT-01 | Re-save with `finishSeance` | The visit is « Terminé » | `FicheVisitCompletion.ShouldComplete` |
+| SEAT-03 | 0 | SEAT-01 | `GET /appointments/to-collect` | The séance is listed `Unbilled`, at the fiche's total, with its fiche id | « À encaisser » is the desk's only door to that money |
+| SEAT-04 | 0 | SEAT-03 | The desk bills it by **cheque** | The note is issued and paid; the payment keeps n° and bank; the séance leaves the list | « Facturer cette intervention » had no cheque fields — a cheque became anonymous money |
+| SEAT-05 | 0 | SEAT-04 | Reopen the fiche (list read), re-save unchanged | `collectedOnNote` = the desk's amount; billing `AlreadyBilled`; still **one** payment | the reopened fiche read « Payé 0 » and a re-save then took the money a second time |
+| SEAT-06 | 0 | SEAT-01 + a **draft** note on the visit (the RDV window used to raise one) | Bill the fiche | Refused `seance_has_note`; no second note | two notes for one séance |
+| SEAT-07 | 0 | SEAT-04 + the act's price raised | « Corriger la note » | Old note cancelled; the **same cheque** carried onto the replacement; the difference owed | the correction voided the desk's cheque and re-billed it as cash |
+| SEAT-08 | 0 | SEAT-04 with the cheque **deposited** | Correct to « Payé » 0 | Refused `dental_record_payment_banked`; nothing written | un-receiving money the bank statement says arrived |
+| SEAT-09 | 0 | an accepted devis with a **late agreed** échéance, its séance today, the fiche saved | « À encaisser » → the desk pays the échéance with the fiche's id | Listed `Treatment` at the late amount; the fiche's `collectedOnTreatment` = what the desk took | a desk payment the fiche could not see was taken again on its re-save |
+| SEAT-10 | 1 | SEAT-04 | A secretary corrects the note from the fiche | Refused `correction_requires_doctor` | the fiche is open to reception, the note's « Corriger » is not — unit: `DentalRecordCorrectionTests` |
+| SEAT-11 | 0 | a running visit | Open its fiche | « Payé » is **empty**; « Tout payé » fills the total | the mirror — a browser rule, the wire cannot see a default |
+| SEAT-13 | 0 | SEAT-06 | « Encaisser » naming that draft (`?replacesDraft=`) | The **fiche** is billed — its total, not the draft's; the draft is gone; **one** note on the séance, paid | a booking draft billed its own typed amount and blocked the fiche's « Payé » — the fiche makes the note (owner, 2026-11-19) |
+| SEAT-12 | 0 | a running visit | « Enregistrer » twice | The fiche stays open (« Enregistré à … »), **one** fiche, the visit not « Terminé » | the in-place save — `SaveMode` `stay` lives in `.tsx` |
+
+---
+
+# HP-21 · La salle d'attente (`features/salle-attente`)
+
+Reception marks who arrived, the dentist calls « Patient suivant », the desk is rung, and the payment frees the chair.
+The state lives on the appointment (`ArrivedAtUtc` · `CalledInAtUtc` · `LeftChairAtUtc` · `IsWalkIn`) and the lane is
+derived. Every test names its visit — earlier runs leave patients waiting on the same day. The desk's call banner and
+the toast's « Annuler » are client-side and need a second signed-in person: held by `features/salle-attente/qa/walk.mjs`
+(A10, A13), not by this suite.
+
+| Id | T | Pre | Do | Expect | Defends |
+|---|---|---|---|---|---|
+| WAIT-01 | 0 | a visit later today | « Arrivé » (`POST …/waiting-room` `Waiting`) | The board lists it waiting with an `arrivedAtUtc`; the agenda's `AppointmentDto.waitingRoom.lane` says the same | the four DTO fill sites — a fifth that forgets `WaitingRoom` reads everyone as not arrived |
+| WAIT-02 | 0 | a patient with no RDV today | « Sans RDV » with a dentist | A real appointment of today, `isWalkIn`, waiting, on the agenda; a second « Sans RDV » for him is **409** | a walk-in nobody can find in the agenda; the same person queued twice |
+| WAIT-03 | 0 | two arrived visits | « Patient suivant » on the first, then on the second | First seated; then second seated and first **Completed**; a stale second press is **409**, never the next patient | a double tap calling two patients; a chair never freed |
+| WAIT-04 | 0 | an early arrival for a later slot + a patient due now | Both arrive | The one due now is ahead in the queue | the queue's one owner (`WaitingRoomOrder`) — first-come would seat a 45-min-early patient first |
+| WAIT-05 | 0 | a visit marked arrived | Post the action's own change to `restore` | Back to « À venir », `arrivedAtUtc` null | « all actions reversible » — a mis-click with no way back |
+| WAIT-06 | 1 | an arrived visit whose slot has started | `AppointmentProgressJob` runs | It stays waiting — never « En cours » nor « Séance passée » while he sits there. Held by `AppointmentProgressQueryTranslationTests` / `AppointmentProgressJobTests` (a minute's wait is not worth the suite's time) | the job writing « Séance passée » on someone still in the waiting room |
+| WAIT-07 | 0 | an arrived visit | « Parti sans être vu », then back to the waiting room | `Cancelled` with lane `Left`; then waiting again, no longer cancelled | a cancellation that cannot be taken back |
+| WAIT-08 | 0 | a patient in the chair, his fiche saved mid-séance | The desk bills the fiche | The visit is **Completed** and leaves the chair | `WaitingRoomPaymentInterceptor` — the payment is the visit's end the desk already records |
+
+---
+
+# HP-22 · Se connecter (`features/sign-in-without-authenticator`)
+
+E-mail + password; the second factor is optional and off by default (owner, 2026-11-28). Tier 1 because none of these
+touches money or a clinical fact, and because three of them need a mail catcher (Mailpit) to read the link — held by
+the feature's browser QA plan until the suite gains one.
+
+| Id | T | Pre | Do | Expect | Defends |
+|---|---|---|---|---|---|
+| SIGN-01 | 1 | an admin account that never turned 2FA on | Sign in with e-mail + password | The dashboard, no code asked, no enrolment step, `TokenVersion` unchanged | the old forced enrolment surviving on one path (login, the middleware, the PC de secours pairing) |
+| SIGN-02 | 1 | an invitation link | Choose a password on `/invitation` | Lands signed in on her screen — no second login | the invitation opening no session |
+| SIGN-03 | 1 | a password-reset link, account **without** 2FA | Set a new password | Lands signed in; other devices signed out | the reset opening no session, or forgetting `TokenVersion` |
+| SIGN-04 | 1 | a pending sign-up | Click « Ouvrir mon cabinet » in the e-mail | The new cabinet's dashboard; a second click → « déjà prêt », no session | the verification opening no session, or opening two |
+| SIGN-05 | 1 | an account that turned 2FA on | Sign in; then reset its password from the e-mail link | Sign-in asks the code; the reset opens **no** session and sends it to `/login`, where the code is asked | a mailbox becoming a way past a second factor its owner chose |
+
+---
+
+# HP-23 · Le RDV de pose d'une prothèse (`features/lab-order-fitting-booking`)
+
+A bon « Reçu » is booked through the ordinary booking dialog; the link is `LabWorkOrder.AppointmentId` and the state
+(`ToSchedule · Booked · Passed · Fitted`) is derived on every read. Tier 1: « Posé » is a clinical fact but it is only
+ever written by a human press, never by this flow. Held by `features/lab-order-fitting-booking/qa/walk.mjs` and by
+`LabOrderFittingCoverageTests` until the suite gains a lab fixture.
+
+| Id | T | Pre | Do | Expect | Defends |
+|---|---|---|---|---|---|
+| LAB-01 | 1 | a bon « Envoyé » with a patient | Set it « Reçu » on `/lab-orders`, press the toast's « Planifier la pose », pick a listed time, « Créer le rendez-vous » | One visit; the bon's `appointmentId` is it; the row reads « Pose le … à HH:MM »; the visit's window reads « Prothèse : … (Reçu) » | the link written in the same transaction as the visit — a booking that leaves the bon « À planifier » |
+| LAB-02 | 1 | LAB-01 | Book a second future visit naming the same bon | **Refused** `lab_order_already_booked`, no visit written | two live poses for one crown |
+| LAB-03 | 1 | LAB-01 | Cancel the visit | The bon is « À planifier » again — read from the visit's status, never a stored flag | a cancelled pose still announced as booked |
+| LAB-04 | 1 | a bon linked to a visit whose slot has started | « Marquer posé » (lab page or the RDV window) | Status « Posé »; nothing marked it before the press | an automatic « Posé » — a false clinical claim |
+| LAB-05 | 1 | a booked bon | « Modifier » it on `/lab-orders` and save | `appointmentId` unchanged; a form opened **before** the booking gets a 409 | `UpdateLabWorkOrderCommand` echoing a stale `AppointmentId` |
+| LAB-06 | 2 | three bons: booked, to schedule, posé | « Pose à planifier » toggle and the CSV export | Only the one to schedule, on screen, after F5 and in the CSV | the paged SQL twin of `LabOrderFitting.StateOf` disagreeing with the rule |
+
+---
+
+# HP-24 · La saisie libre (`features/saisie-libre`)
+
+A séance recorded as a date, a note and what was cashed — no act. It is a fiche de soins with `kind: "Libre"`, so it
+closes a visit, raises a note when money was taken, and is deleted with its money like any fiche.
+
+| Id | T | Pre | Do | Expect | Defends |
+|---|---|---|---|---|---|
+| LIBRE-01 | 0 | a patient | Patient page → « + Saisie libre », 80 DT espèces | One libre (total 80, no act, no visit); one paid note that never prints the typed note; la caisse +80 today; nothing owed | the amount the desk typed never reaching the server, or reaching it as a debt |
+| LIBRE-02 | 0 | a past visit in « À clôturer » | « Saisie libre » on its row (opens on the list), save a note | The libre names the visit; the row leaves « À clôturer »; no note; still on « À clôturer » | the free version not resolving the line a fiche would |
+| LIBRE-03 | 0 | an accepted devis | « Saisie libre », 150, « Pour » → the devis | The devis took 150; no note; the libre's « Payé » stays 0 | money on a treatment folded into the séance's note — counted twice |
+| LIBRE-04 | 0 | a past visit today | « + Saisie libre »: today's visit is proposed; pick « Aucun » | The libre has no visit; the séance stays in « À clôturer » | a saisie silently closing a visit nobody named |
+| LIBRE-05 | 0 | an unbilled libre · a billed libre | « Compléter en fiche » + an act · the same as doctor with a correction | The SAME record becomes a fiche with its act · a billed one is refused until corrected; the note is replaced and the 50 DT carried | a second record for one séance; the desk's money re-asked |
+| LIBRE-06 | 0 | a libre with 80 DT | Delete it | The note is cancelled, its number kept; nothing left in la caisse | a deleted libre keeping its money |
+| LIBRE-07 | 0 | a past visit | A 0 DT libre on it | The séance leaves « À clôturer »; no note | a zero-amount note for a visit with nothing to bill |
+
+---
+
 ## Coverage count
 
 | Path | Scenarios | T0 |
@@ -765,7 +865,12 @@ different protocol shapes, and `« B2-Test-Protocole »` is a test row.
 | HP-11 Odontogramme | 8 | 2 |
 | HP-12 Historique | 8 | 2 |
 | HP-13 Transversal | 9 | 5 |
-| **Total** | **268** | **125** |
+| HP-20 Séance au fauteuil | 12 | 11 |
+| HP-21 Salle d'attente | 8 | 7 |
+| HP-22 Se connecter | 5 | 0 |
+| HP-23 RDV de pose | 6 | 0 |
+| HP-24 Saisie libre | 7 | 7 |
+| **Total** | **306** | **150** |
 
 
 ---

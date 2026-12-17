@@ -98,7 +98,7 @@ function SecurityContent() {
   const disable = async () => {
     setBusy('disable')
     try {
-      await securityApi.disableTotp(code)
+      await securityApi.disableTotp()
       setCode('')
       toast.success('Second facteur désactivé.')
       await load()
@@ -200,7 +200,7 @@ function SecurityContent() {
                        beside it and not to this one, so « Activer le second facteur » navigated away and returned
                        home having done nothing. It is why no praticien could enrol voluntarily by any route. */
                     <Button asChild className="min-h-11">
-                      <a href="/login?enrol=1" onClick={refuseLeaving}>Activer maintenant</a>
+                      <a href="/login?enrol=1&from=securite" onClick={refuseLeaving}>Activer maintenant</a>
                     </Button>
                   }
                 />
@@ -257,7 +257,7 @@ function SecurityContent() {
                   value={code}
                   onChange={setCode}
                   disabled={busy !== null}
-                  hint="Requis pour régénérer vos codes ou désactiver le second facteur."
+                  hint="Requis pour régénérer vos codes de récupération."
                 />
 
                 <div className="flex flex-col gap-2 sm:flex-row">
@@ -276,7 +276,7 @@ function SecurityContent() {
                     <Button
                       variant="outline"
                       onClick={disable}
-                      disabled={busy !== null || code.length === 0}
+                      disabled={busy !== null}
                       className="min-h-11"
                     >
                       {busy === 'disable' ? 'Désactivation…' : 'Désactiver le second facteur'}
@@ -290,7 +290,7 @@ function SecurityContent() {
                 <p className="text-sm text-muted-foreground">
                   {state.isRequired
                     ? "Le second facteur est obligatoire pour les administrateurs de cette installation : il ne peut pas être désactivé. Pour le remplacer, demandez à un autre administrateur de le réinitialiser."
-                    : "Cette installation n'impose pas le second facteur : vous pouvez le désactiver en saisissant un code ci-dessus. Votre compte ne sera alors protégé que par son mot de passe."}
+                    : "Vous pouvez désactiver le second facteur à tout moment. Votre compte ne sera alors protégé que par son mot de passe."}
                 </p>
               </CardContent>
             </Card>

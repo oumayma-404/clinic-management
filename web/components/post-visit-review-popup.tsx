@@ -14,6 +14,8 @@ import {
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
 import { useMediaQuery } from "@/lib/hooks/use-media-query"
+import { FEEDBACK_CARD_OPEN_ATTR, VISIT_REVIEW_WAITING_EVENT } from "@/lib/feedback"
+import { GUIDE_RUNNING_ATTR } from "@/lib/guides"
 import { useSession } from "@/lib/auth/session"
 import { useDemo } from "@/lib/demo/demo-context"
 import { notificationsApi } from "@/lib/api/notifications"
@@ -25,6 +27,7 @@ import { RealtimeResource } from "@/lib/realtime/clinic-hub"
 import { normalizeStatus } from "@/components/appointment-labels"
 import { LateArrivalChips } from "@/components/appointment-late-arrival-chips"
 import { PostponeAppointmentDialog, PostponeForm, postponeSubject } from "@/components/appointment-postpone-dialog"
+import { ficheHref } from "@/lib/visits/fiche-door"
 
 // How often to poll for due reviews (deferred-visibility means one can become due while the app is open).
 const POLL_INTERVAL_MS = 60_000
@@ -209,7 +212,10 @@ function PendingReviewPrompt() {
   useEffect(() => {
     const bump = () => setBusyTick((n) => n + 1)
     const observer = new MutationObserver(bump)
-    observer.observe(document.body, { attributes: true, attributeFilter: ["data-sheet-open", "data-scroll-locked"] })
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["data-sheet-open", "data-scroll-locked", FEEDBACK_CARD_OPEN_ATTR, GUIDE_RUNNING_ATTR],
+    })
     return () => observer.disconnect()
   }, [])
 
@@ -396,7 +402,7 @@ function PendingReviewPrompt() {
         // to disappear, or it lingers over the page transition.
         setDismissed(true)
         snoozeAll()
-        router.push(`/patients/${patientId}?addRecord=1&appointmentId=${encodeURIComponent(appointmentId)}`)
+        router.push(ficheHref(patientId, appointmentId))
       } catch {
         // Keep it pending rather than navigate to a dead page; the poll will offer it again.
       } finally {
@@ -489,9 +495,15 @@ function PendingReviewPrompt() {
       return
     }
     if (mayPrompt) return
-    const somethingElseIsOpen =
-      document.body.hasAttribute("data-sheet-open") || document.body.hasAttribute("data-scroll-locked")
-    if (!somethingElseIsOpen) setMayPrompt(true)
+    const busyElsewhere =
+      document.body.hasAttribute("data-sheet-open") ||
+      document.body.hasAttribute("data-scroll-locked") ||
+      // A « Me guider » walk is on: a question over it would break the click it is asking for.
+      document.body.hasAttribute(GUIDE_RUNNING_ATTR)
+    // The week-one card is up: two questions at once is one too many, so the visit — real work — asks it to step aside.
+    const feedbackCardUp = document.body.hasAttribute(FEEDBACK_CARD_OPEN_ATTR)
+    if (!busyElsewhere && feedbackCardUp) window.dispatchEvent(new Event(VISIT_REVIEW_WAITING_EVENT))
+    if (!busyElsewhere && !feedbackCardUp) setMayPrompt(true)
   }, [active, dismissed, mayPrompt, busyTick])
 
   /**

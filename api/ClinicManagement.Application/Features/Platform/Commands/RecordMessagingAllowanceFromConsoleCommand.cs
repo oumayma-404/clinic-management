@@ -57,6 +57,9 @@ public class RecordMessagingAllowanceFromConsoleCommand : IRequest<Result<Platfo
     /// <summary>A one-off addition to <see cref="AppliesToMonth"/> alone.</summary>
     public int? TopUpMessages { get; set; }
 
+    /// <summary>« Ajouter chaque mois »: N more every month, added to the standing figure by the server.</summary>
+    public int? AddPerMonth { get; set; }
+
     /// <summary>The <c>AAAA-MM</c> month a top-up applies to — current or future only (AC-6.5).</summary>
     public string? AppliesToMonth { get; set; }
 
@@ -161,7 +164,8 @@ public class RecordMessagingAllowanceFromConsoleCommandHandler
                 request.AppliesToMonth,
                 request.AmountDt,
                 ledger,
-                currentMonth);
+                currentMonth,
+                request.AddPerMonth);
 
             if (planned.IsFailure)
             {
@@ -185,7 +189,7 @@ public class RecordMessagingAllowanceFromConsoleCommandHandler
                 request.AmountDt,
                 method,
                 request.Reference,
-                request.Note,
+                plan.NoteWith(request.Note),
                 // `console|{accountId}` through AuditActor's own constant, never a retyped literal — it is also the
                 // prefix the counter pass's AC-2.2 exclusion reads, so a grant does not make a dormant cabinet look
                 // busy the next morning.

@@ -18,7 +18,7 @@ public class ReminderSettingsMappingsTests
     {
         ClinicReminderSettings? settings = null;
 
-        var dto = settings.ToDto(vendorManagedWhatsApp: false);
+        var dto = settings.ToDto(vendorManagedMessaging: false, whatsAppOffered: true);
 
         Assert.Equal("NotConnected", dto.WhatsAppConnectionStatus);
         Assert.Null(dto.WhatsAppBusinessAccountId);
@@ -34,7 +34,7 @@ public class ReminderSettingsMappingsTests
         settings.ApplyWhatsAppConnection("WABA-1", "PN-99");
         settings.SetWhatsAppAccessTokenEncrypted("enc-token");
 
-        var dto = settings.ToDto(vendorManagedWhatsApp: false);
+        var dto = settings.ToDto(vendorManagedMessaging: false, whatsAppOffered: true);
 
         Assert.Equal("Connected", dto.WhatsAppConnectionStatus);
         Assert.Equal("WABA-1", dto.WhatsAppBusinessAccountId);
@@ -52,6 +52,17 @@ public class ReminderSettingsMappingsTests
     {
         var settings = new ClinicReminderSettings(ClinicId);
 
-        Assert.Equal(vendorManaged, settings.ToDto(vendorManaged).WhatsAppVendorManaged);
+        Assert.Equal(vendorManaged, settings.ToDto(vendorManaged, whatsAppOffered: false).WhatsAppVendorManaged);
+    }
+
+    // Owner, 2026-11-30: WhatsApp is not offered for now. The flag is the deployment's, so the screens can hide it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ToDto_Reports_Whether_WhatsApp_Is_Offered(bool offered)
+    {
+        var settings = new ClinicReminderSettings(ClinicId);
+
+        Assert.Equal(offered, settings.ToDto(vendorManagedMessaging: true, whatsAppOffered: offered).WhatsAppOffered);
     }
 }

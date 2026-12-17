@@ -1,4 +1,4 @@
-import { apiGet, apiPost } from './client';
+import { ApiError, apiGet, apiPost } from './client';
 
 /**
  * What `GET /api/auth/mode` answers about this deployment. Anonymous — it is read before anyone has a session.
@@ -109,10 +109,33 @@ export interface AuthModeDto {
   relayFeedEnabled?: boolean;
   /** clinic-pc-copy: this server IS a PC de secours (`=== true`). */
   isClinicRelay?: boolean;
+  /**
+   * guided-first-days C: an admin adds a colleague by e-mail — the colleague chooses her own password behind a
+   * one-time link — instead of being handed a temporary password. Online version only; read `=== true`.
+   */
+  invitesStaffByLink?: boolean;
+  /**
+   * Whether the vendor's console can clear a lost second factor here — the way back for a sole administrator
+   * whose authenticator and recovery codes are both gone. `false` means the server PC's `reset-user-totp` verb is.
+   *
+   * ⚠️ **Three-valued on the client**: absent (an older API) must show only the sentence true everywhere, never
+   * the LAN one, which would send a hosted dentist to a command on a PC they do not have.
+   */
+  vendorResetsSecondFactor?: boolean;
+  /** The vendor's support number, served only where `vendorResetsSecondFactor` is true. */
+  supportPhone?: string | null;
   /** demo-cabinet: this is the public demo — nothing is saved, and a band says so on every screen (`=== true`). */
   isDemo?: boolean;
   /** demo-cabinet: where a demo visitor creates a real cabinet; set only on the demo. */
   demoSignupUrl?: string | null;
+}
+
+/** What the invitation page greets with (`POST /api/auth/invitation/preview`). */
+export interface StaffInvitationPreviewDto {
+  /** As the admin typed it (« Dr Ross Geller ») — the e-mail greets with the same name. May be empty. */
+  fullName: string;
+  email: string;
+  clinicName: string;
 }
 
 /** What `POST /api/auth/signup` requests. Mirrors the backend `ClinicSignUpRequest`. */
@@ -151,10 +174,49 @@ export interface ClinicSignUpResultDto {
   message: string;
 }
 
-/** The 200 body of a successful verification. Carries **no** token and sets no cookie — the visitor signs in. */
+/**
+ * What the sign-up link's verification answers once it went through `/bff/auth/signup/verify`.
+ * `signedIn` is true when the session cookies were written; false means the cabinet exists and the visitor signs in.
+ */
 export interface ClinicSignUpVerificationDto {
   message: string;
   clinicName: string;
+  signedIn: boolean;
+}
+
+/** The device facts every session-opening door sends, the way the login screen sends them. */
+export interface SessionDeviceFields {
+  deviceLabel?: string;
+  clientSurface?: string;
+}
+
+/**
+ * Posts to one of the `/bff/auth/*` doors that open a session (sign-up link, invitation, reset) — same-origin, so
+ * the route can write the HttpOnly cookies (`sign-in-without-authenticator`). A refusal is thrown as an `ApiError`
+ * carrying the server's status, sentence and `code`, so the pages keep branching on 410 exactly as before.
+ */
+async function postSessionDoor<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ ...body, trustDevice: true }),
+    });
+  } catch (err) {
+    throw new ApiError(0, 'Impossible de joindre le serveur du cabinet. Vérifiez votre connexion.', err);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ApiError(
+      res.status,
+      (typeof data?.error === 'string' && data.error) || 'La demande n’a pas abouti. Veuillez réessayer.',
+      undefined,
+      typeof data?.code === 'string' ? data.code : undefined,
+    );
+  }
+  return data as T;
 }
 
 /**
@@ -177,26 +239,43 @@ export const authApi = {
   signUp: async (request: ClinicSignUpRequest): Promise<ClinicSignUpResultDto> =>
     apiPost<ClinicSignUpResultDto>('/auth/signup', request, null),
 
-  verifySignUp: async (token: string): Promise<ClinicSignUpVerificationDto> =>
-    apiPost<ClinicSignUpVerificationDto>('/auth/signup/verify', { token }, null),
+  /** Spends the sign-up link and, on success, opens the cabinet in this browser (through the BFF: it writes cookies). */
+  verifySignUp: async (token: string, device: SessionDeviceFields = {}): Promise<ClinicSignUpVerificationDto> =>
+    postSessionDoor<ClinicSignUpVerificationDto>('/bff/auth/signup/verify', { token, ...device }),
 
   /**
    * Asks for a reset link. Anonymous by definition — whoever calls this cannot sign in.
    *
-   * ⚠️ **Goes straight to the API, not through a `/bff/auth/*` route**, following `signUp`/`verifySignUp` beside
-   * it. The BFF routes exist for the calls that write the session cookies; this pair writes none, because a reset
-   * is not a sign-in. Adding a passthrough route would only add a hop that could drop the `Retry-After` header the
-   * rate limiter sends.
+   * ⚠️ **Goes straight to the API, not through a `/bff/auth/*` route**: it writes no cookie. Its sibling
+   * `completePasswordReset` does go through one, because spending the link now opens the session.
    */
   requestPasswordReset: async (email: string): Promise<PasswordResetRequestedDto> =>
     apiPost<PasswordResetRequestedDto>('/auth/password-reset', { email }, null),
 
   /**
-   * Spends the link and sets the new password. Returns no session and sets no cookie: holding the e-mail is not
-   * holding the second factor, so the person signs in afterwards with the password they just chose **and** their
-   * six-digit code.
+   * Spends the link, sets the new password and opens the session in this browser. `signedIn` is false for an
+   * account holding a second factor: holding the e-mail is not holding the code, so that person signs in at
+   * `/login`, where the code is asked.
    */
-  completePasswordReset: async (token: string, newPassword: string): Promise<void> => {
-    await apiPost<Record<string, never>>('/auth/password-reset/complete', { token, newPassword }, null);
-  },
+  completePasswordReset: async (
+    token: string,
+    newPassword: string,
+    device: SessionDeviceFields = {},
+  ): Promise<{ signedIn: boolean }> =>
+    postSessionDoor<{ signedIn: boolean }>('/bff/auth/password-reset/complete', { token, newPassword, ...device }),
+
+  /**
+   * guided-first-days C: who the invitation is for. A POST so the token never sits in a URL; a used, expired,
+   * re-sent or unknown link is a 410 carrying the server's one sentence.
+   */
+  previewInvitation: async (token: string): Promise<StaffInvitationPreviewDto> =>
+    apiPost<StaffInvitationPreviewDto>('/auth/invitation/preview', { token }, null),
+
+  /** Sets the colleague's first password, spends the link and opens her session in this browser. */
+  acceptInvitation: async (
+    token: string,
+    password: string,
+    device: SessionDeviceFields = {},
+  ): Promise<{ signedIn: boolean }> =>
+    postSessionDoor<{ signedIn: boolean }>('/bff/auth/invitation/accept', { token, password, ...device }),
 };

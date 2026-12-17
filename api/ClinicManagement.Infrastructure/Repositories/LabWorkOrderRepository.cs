@@ -31,6 +31,7 @@ public class LabWorkOrderRepository : ILabWorkOrderRepository
         string? searchTerm = null,
         Guid? supplierId = null,
         bool orderByExpectedDate = false,
+        IReadOnlyCollection<AppointmentStatus>? toScheduleUnlessLinkedIn = null,
         PageRequest? paging = null,
         CancellationToken cancellationToken = default)
     {
@@ -59,9 +60,21 @@ public class LabWorkOrderRepository : ILabWorkOrderRepository
             query = query.Where(o => o.SupplierId == supplierId.Value);
         }
 
+        // « À planifier »: LabOrderFitting.StateOf == ToSchedule, in SQL because the list is paged. A subquery, not
+        // a navigation — the FK has no navigation property on the bon.
+        if (toScheduleUnlessLinkedIn is not null)
+        {
+            var live = toScheduleUnlessLinkedIn.ToList();
+            query = query.Where(o =>
+                o.Status != LabOrderStatus.Fitted &&
+                (o.AppointmentId == null ||
+                 !_context.Appointments.Any(a => a.Id == o.AppointmentId && live.Contains(a.Status))));
+        }
+
         var pattern = SearchTerm.ToLikePattern(searchTerm);
         if (pattern is not null)
         {
+            var patientIds = PatientRepository.MatchingIds(_context.Patients, searchTerm);
             query = query.Where(o =>
                 EF.Functions.ILike(SqlSearch.Unaccent(o.Prosthetist)!, pattern, SqlSearch.EscapeString) ||
                 EF.Functions.ILike(SqlSearch.Unaccent(o.WorkDescription)!, pattern, SqlSearch.EscapeString) ||
@@ -74,9 +87,8 @@ public class LabWorkOrderRepository : ILabWorkOrderRepository
                 _context.Suppliers.Any(sp =>
                     sp.Id == o.SupplierId &&
                     EF.Functions.ILike(SqlSearch.Unaccent(sp.Name)!, pattern, SqlSearch.EscapeString)) ||
-                // BOTH name orders: the app renders « Nom Prénom » — see `PatientRepository.ApplySearch`.
-                EF.Functions.ILike(SqlSearch.Unaccent(o.Patient!.FirstName + " " + o.Patient.LastName)!, pattern, SqlSearch.EscapeString) ||
-                EF.Functions.ILike(SqlSearch.Unaccent(o.Patient!.LastName + " " + o.Patient.FirstName)!, pattern, SqlSearch.EscapeString));
+                // The patients page's own rule (name either order, any phone, N°).
+                patientIds.Contains(o.PatientId));
         }
 
         // Nulls last in both orders: a bon with no date agreed is not "due first", and `ThenBy(Id)` is the unique
@@ -87,6 +99,21 @@ public class LabWorkOrderRepository : ILabWorkOrderRepository
             : query.OrderByDescending(o => o.CreatedAt).ThenBy(o => o.Id);
 
         return await query.ToPagedResultAsync(paging, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<LabWorkOrder>> GetByAppointmentIdsAsync(
+        Guid clinicId, IReadOnlyCollection<Guid> appointmentIds, CancellationToken cancellationToken = default)
+    {
+        if (appointmentIds.Count == 0)
+        {
+            return Array.Empty<LabWorkOrder>();
+        }
+
+        return await _context.LabWorkOrders
+            .AsNoTracking()
+            .Where(o => o.ClinicId == clinicId && o.AppointmentId != null && appointmentIds.Contains(o.AppointmentId.Value))
+            .OrderBy(o => o.CreatedAt).ThenBy(o => o.Id)
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<int> CountOverdueAsync(Guid clinicId, DateTime asOfUtc, CancellationToken cancellationToken = default)

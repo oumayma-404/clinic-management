@@ -49,6 +49,27 @@ public sealed class RelayFollowerStateStoreTests : IDisposable
         Assert.NotNull(store.Load().StoppedReason);
     }
 
+    // A file held for a moment (an antivirus at service start) is read again, never taken for unreadable: « stopped »
+    // would be saved and the copy would wait for a human (the trap that froze a lease file 13 days, 2026-11-16).
+    [Fact]
+    public async Task A_File_Held_For_A_Moment_Is_Read_Again_Rather_Than_Stopping_The_Copy()
+    {
+        var store = new RelayFollowerStateStore(_dir);
+        store.Save(new RelayFollowerState { Epoch = "e1", AppliedSeq = 42 });
+        var held = new FileStream(store.FilePath, FileMode.Open, FileAccess.Read, FileShare.None);
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(100);
+            held.Dispose();
+        });
+
+        var loaded = store.Load();
+        await release;
+
+        Assert.Null(loaded.StoppedReason);
+        Assert.Equal(42, loaded.AppliedSeq);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_dir))

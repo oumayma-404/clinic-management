@@ -1,9 +1,10 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
-import { actSolidStyle, actTintStyle } from "@/lib/dashboard/act-colour"
+import { actTintStyle } from "@/lib/dashboard/act-colour"
+import { useAppointmentHue, type DentistKeyEntry } from "@/lib/agenda/appointment-hue"
 import {
   formatClock,
   formatDuration,
@@ -12,7 +13,7 @@ import {
   type DaySlot,
   type DaySummary,
 } from "@/lib/dashboard/day-summary"
-import { appointmentActsSummary } from "@/components/appointment-labels"
+import { appointmentActsSummary, isBusySlot } from "@/components/appointment-labels"
 import { todayLocalIso } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -54,6 +55,22 @@ const GAP_SHORT_MIN_PX = 52
  */
 export function DayRibbon({ summary, nowMinutes }: DayRibbonProps) {
   const { trackRef, width } = useTrackWidth()
+  const hue = useAppointmentHue()
+  // At 2+ dentists the blocks wear the dentist's colour, so the key names the dentists on the ribbon.
+  const dentists = useMemo(() => {
+    if (!hue.byDentist) return []
+    const appointments = summary.slots.map((s) => s.appointment)
+    const count = new Map<string | null, number>()
+    for (const a of appointments) {
+      if (isBusySlot(a)) continue
+      const key = a.doctorId ?? null
+      count.set(key, (count.get(key) ?? 0) + 1)
+    }
+    return hue
+      .keyFor(appointments)
+      .filter((e) => count.has(e.doctorId))
+      .map((e) => ({ ...e, count: count.get(e.doctorId) ?? 0 }))
+  }, [hue, summary.slots])
   const span = Math.max(1, summary.windowTo - summary.windowFrom)
   const pct = (minutes: number) => ((minutes - summary.windowFrom) / span) * 100
   const pxFor = (minutes: number) => (minutes / span) * width
@@ -104,9 +121,9 @@ export function DayRibbon({ summary, nowMinutes }: DayRibbonProps) {
 
         <Axis from={summary.windowFrom} to={summary.windowTo} />
 
-        <GapChips gaps={summary.gaps} />
+        <GapChips gaps={summary.bookableGaps} />
 
-        {summary.acts.length > 0 && <Legend summary={summary} />}
+        {(summary.acts.length > 0 || dentists.length > 0) && <Legend summary={summary} dentists={dentists} />}
 
         <Facts summary={summary} />
       </CardContent>
@@ -152,19 +169,25 @@ function GapChips({ gaps }: { gaps: DayGap[] }) {
       <span className="text-muted-foreground">Plages libres à combler :</span>
       {offerable.map((gap) => (
         <Link
-          key={`gap-chip-${gap.startMinutes}`}
-          href={`/waiting-list?slotDate=${slotDate}&slotTime=${encodeURIComponent(formatClock(gap.startMinutes))}&slotMinutes=${gap.minutes}`}
+          key={`gap-chip-${gap.doctorId ?? "all"}-${gap.startMinutes}`}
+          // A cabinet de groupe's gap is one dentist's free time, so the booking it opens carries that dentist.
+          href={`/waiting-list?slotDate=${slotDate}&slotTime=${encodeURIComponent(formatClock(gap.startMinutes))}&slotMinutes=${gap.minutes}${
+            gap.doctorId ? `&slotDoctorId=${encodeURIComponent(gap.doctorId)}` : ""
+          }`}
           // In a row, so the box grows on a coarse pointer rather than overlaying a hit area that would
           // overhang its neighbours and steal their taps (§ 2).
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-full border border-dashed border-foreground/25 px-2.5 py-1",
+            "inline-flex max-w-full items-center gap-1.5 rounded-full border border-dashed border-foreground/25 px-2.5 py-1",
             "coarse:min-h-11 coarse:px-3 font-mono text-2xs text-foreground",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             "hover-hover:hover:border-foreground/50 hover-hover:hover:bg-muted",
           )}
-          aria-label={`Combler la plage libre de ${formatDuration(gap.minutes)} à partir de ${formatClock(gap.startMinutes)} depuis la liste d'attente`}
+          aria-label={`Combler la plage libre de ${formatDuration(gap.minutes)} à partir de ${formatClock(gap.startMinutes)}${
+            gap.doctorName ? ` avec ${gap.doctorName}` : ""
+          } depuis la liste d'attente`}
         >
           {formatClock(gap.startMinutes)} · {formatDuration(gap.minutes)}
+          {gap.doctorName && <span className="min-w-0 font-sans text-muted-foreground [overflow-wrap:anywhere]">· {gap.doctorName}</span>}
         </Link>
       ))}
     </div>
@@ -307,22 +330,43 @@ function Axis({ from, to }: { from: number; to: number }) {
  * `flex-wrap` on the list never gets the chance to help and the text is painted straight out through the card's
  * edge. `max-w-full` + `min-w-0` on the name is what caps the row at the card and lets the words fall to a second
  * line instead. The swatch and the count keep `shrink-0` so the key itself never collapses.</p>
+ *
+ * <p>At 2+ dentists the blocks wear the dentist's colour, so the swatches key the dentists; the act mix stays,
+ * counted, without a swatch that would no longer match any block.</p>
  */
-function Legend({ summary }: { summary: DaySummary }) {
+function Legend({ summary, dentists }: { summary: DaySummary; dentists: Array<DentistKeyEntry & { count: number }> }) {
+  const byDentist = dentists.length > 0
   return (
-    <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-2 border-t pt-4">
-      {summary.acts.map((act) => (
-        <li key={act.key} className="flex min-w-0 max-w-full items-start gap-2 text-sm">
-          <span
-            aria-hidden="true"
-            className="mt-[0.3rem] size-2.5 shrink-0 rounded-[4px]"
-            style={actTintStyle(act.colorHex)}
-          />
-          <span className="shrink-0 font-semibold tabular-nums text-foreground">{act.count}</span>
-          <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{act.name}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="mt-4 space-y-2 border-t pt-4">
+      {byDentist && (
+        <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Rendez-vous par praticien">
+          {dentists.map((d) => (
+            <li key={d.doctorId ?? "none"} className="flex min-w-0 max-w-full items-start gap-2 text-sm">
+              <span aria-hidden="true" className="mt-[0.3rem] size-2.5 shrink-0 rounded-[4px]" style={actTintStyle(d.hex)} />
+              <span className="shrink-0 font-semibold tabular-nums text-foreground">{d.count}</span>
+              <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{d.name}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {summary.acts.length > 0 && (
+        <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label={byDentist ? "Actes prévus" : undefined}>
+          {summary.acts.map((act) => (
+            <li key={act.key} className="flex min-w-0 max-w-full items-start gap-2 text-sm">
+              {!byDentist && (
+                <span
+                  aria-hidden="true"
+                  className="mt-[0.3rem] size-2.5 shrink-0 rounded-[4px]"
+                  style={actTintStyle(act.colorHex)}
+                />
+              )}
+              <span className="shrink-0 font-semibold tabular-nums text-foreground">{act.count}</span>
+              <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{act.name}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -396,10 +440,13 @@ function useTrackWidth() {
 function ribbonLabel(summary: DaySummary): string {
   const window = `de ${formatClock(summary.windowFrom)} à ${formatClock(summary.windowTo)}`
   const gaps =
-    summary.gaps.length === 0
+    summary.bookableGaps.length === 0
       ? "aucune plage libre"
-      : summary.gaps
-          .map((g) => `${formatDuration(g.minutes)} libre à partir de ${formatClock(g.startMinutes)}`)
+      : summary.bookableGaps
+          .map(
+            (g) =>
+              `${formatDuration(g.minutes)} libre à partir de ${formatClock(g.startMinutes)}${g.doctorName ? ` pour ${g.doctorName}` : ""}`,
+          )
           .join(", ")
   // A screen reader is told about the blocked slots too — they are drawn on the ribbon it is describing.
   const blocked =

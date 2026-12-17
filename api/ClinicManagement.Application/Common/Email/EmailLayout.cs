@@ -153,7 +153,7 @@ public static class EmailLayout
               <img src="cid:{LogoContentId}" width="140" height="42" alt="APEXA"
                    style="display:block;height:42px;max-width:140px;border:0;outline:none;text-decoration:none;font-family:{Font};font-size:22px;font-weight:700;letter-spacing:-0.01em;color:{BrandDeep};">
             </td></tr>
-            <tr><td class="px" style="padding:20px 32px 0 32px;">
+            {Kicker(content.Kicker)}<tr><td class="px" style="padding:{(string.IsNullOrWhiteSpace(content.Kicker) ? 20 : 8)}px 32px 0 32px;">
               <h1 class="h1" style="margin:0;font-family:{Font};font-size:28px;line-height:1.22;font-weight:700;color:{Ink};">{Escape(content.Title)}</h1>
             </td></tr>
             <tr><td class="px" style="padding:20px 32px 0 32px;">
@@ -174,6 +174,11 @@ public static class EmailLayout
             sb.Append(Paragraph(paragraph, top: 14));
         }
 
+        if (content.Bullets.Count > 0)
+        {
+            sb.Append(BulletList(content.Bullets));
+        }
+
         if (content.Details.Count > 0)
         {
             sb.Append(DetailPanel(content.Details));
@@ -187,6 +192,11 @@ public static class EmailLayout
         if (content.Steps.Count > 0)
         {
             sb.Append(StepList(content.StepsTitle, content.Steps));
+        }
+
+        if (content.Contact is { } contact)
+        {
+            sb.Append(ContactBlock(contact));
         }
 
         foreach (var paragraph in content.Outro)
@@ -248,6 +258,11 @@ public static class EmailLayout
     {
         var sb = new StringBuilder(1024);
 
+        if (!string.IsNullOrWhiteSpace(content.Kicker))
+        {
+            sb.Append(content.Kicker).Append("\n\n");
+        }
+
         sb.Append(content.Title).Append('\n');
         sb.Append(new string('=', Math.Min(content.Title.Length, 60))).Append("\n\n");
 
@@ -259,6 +274,27 @@ public static class EmailLayout
         foreach (var paragraph in content.Intro)
         {
             sb.Append(paragraph).Append("\n\n");
+        }
+
+        for (var i = 0; i < content.Bullets.Count; i++)
+        {
+            var bullet = content.Bullets[i];
+            sb.Append(bullet.Marker).Append(' ').Append(bullet.Text).Append('\n');
+
+            // A guide sits under its line, indented; a blank line then separates it from the next bullet.
+            if (HasGuide(bullet))
+            {
+                AppendGuideText(sb, bullet);
+                if (i < content.Bullets.Count - 1)
+                {
+                    sb.Append('\n');
+                }
+            }
+        }
+
+        if (content.Bullets.Count > 0)
+        {
+            sb.Append('\n');
         }
 
         foreach (var detail in content.Details)
@@ -297,6 +333,14 @@ public static class EmailLayout
             sb.Append('\n');
         }
 
+        // The link on its own line, unpunctuated — the action's rule, for the same auto-linking reason.
+        if (content.Contact is { } contact)
+        {
+            sb.Append(contact.Prompt).Append('\n')
+              .Append(contact.Label).Append(" :\n")
+              .Append(contact.Url).Append("\n\n");
+        }
+
         foreach (var paragraph in content.Outro)
         {
             sb.Append(paragraph).Append("\n\n");
@@ -315,6 +359,143 @@ public static class EmailLayout
 
         return sb.ToString();
     }
+
+    /// <summary>The line above the heading; empty when there is none, so a mail without one is unchanged.</summary>
+    private static string Kicker(string? kicker) =>
+        string.IsNullOrWhiteSpace(kicker)
+            ? string.Empty
+            : $"""
+              <tr><td class="px" style="padding:22px 32px 0 32px;">
+                <p style="margin:0;font-family:{Font};font-size:14px;line-height:1.4;font-weight:700;letter-spacing:0.02em;color:{BrandDeep};">{Escape(kicker)}</p>
+              </td></tr>
+
+              """;
+
+    /// <summary>
+    /// The marker list, in a panel. A table, not a <c>&lt;ul&gt;</c>, for <see cref="StepList"/>'s Outlook reason;
+    /// the marker cell is fixed-width so a two-line item stays aligned under itself.
+    /// </summary>
+    private static string BulletList(IReadOnlyList<EmailBullet> bullets)
+    {
+        var rows = new StringBuilder();
+
+        for (var i = 0; i < bullets.Count; i++)
+        {
+            var top = i == 0 ? 0 : 12;
+            rows.Append(
+                $"""
+                <tr>
+                  <td width="34" valign="top" style="width:34px;padding:{top}px 0 0 0;font-family:{Font};font-size:20px;line-height:1.3;">{Escape(bullets[i].Marker)}</td>
+                  <td valign="top" style="padding:{top}px 0 0 0;">
+                    <p style="margin:0;font-family:{Font};font-size:15px;line-height:1.55;color:{Ink};word-break:break-word;">{Escape(bullets[i].Text)}</p>{BulletGuide(bullets[i])}
+                  </td>
+                </tr>
+
+                """);
+        }
+
+        return $"""
+            <tr><td class="px" style="padding:20px 32px 0 32px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:{Panel};border:1px solid {Hairline};border-radius:10px;">
+                <tr><td style="padding:18px 18px;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            {rows}      </table>
+                </td></tr>
+              </table>
+            </td></tr>
+
+            """;
+    }
+
+    private static bool HasGuide(EmailBullet bullet) =>
+        !string.IsNullOrWhiteSpace(bullet.Description) || bullet.Steps is { Count: > 0 };
+
+    /// <summary>
+    /// What sits under a bullet's line: its paragraph, then its numbered steps under their heading.
+    ///
+    /// <para>⚠️ <b>Empty for a bullet with no guide, and that is load-bearing</b>: it is spliced in right after the
+    /// line's <c>&lt;/p&gt;</c>, so a guide-less bullet produces the very bytes it always did (news spec AC-10).
+    /// The steps are a table with a fixed number cell, not an <c>&lt;ol&gt;</c>, for <see cref="StepList"/>'s
+    /// Outlook reason — and plain « 1. » rather than that list's brand discs, since they sit inside a panel row.</para>
+    /// </summary>
+    private static string BulletGuide(EmailBullet bullet)
+    {
+        if (!HasGuide(bullet))
+        {
+            return string.Empty;
+        }
+
+        var guide = new StringBuilder();
+
+        if (!string.IsNullOrWhiteSpace(bullet.Description))
+        {
+            guide.Append(
+                $"\n                    <p style=\"margin:6px 0 0 0;font-family:{Font};font-size:14px;line-height:1.55;color:{InkMuted};word-break:break-word;\">{Escape(bullet.Description)}</p>");
+        }
+
+        var steps = bullet.Steps ?? [];
+        if (steps.Count > 0)
+        {
+            if (!string.IsNullOrWhiteSpace(bullet.StepsTitle))
+            {
+                guide.Append(
+                    $"\n                    <p style=\"margin:10px 0 0 0;font-family:{Font};font-size:13px;line-height:1.5;font-weight:700;color:{Ink};\">{Escape(bullet.StepsTitle)}</p>");
+            }
+
+            guide.Append(
+                "\n                    <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">");
+            for (var i = 0; i < steps.Count; i++)
+            {
+                guide.Append(
+                    $"\n                      <tr><td width=\"22\" valign=\"top\" style=\"width:22px;padding:4px 0 0 0;font-family:{Font};font-size:14px;line-height:1.5;font-weight:700;color:{BrandDeep};\">{i + 1}.</td><td valign=\"top\" style=\"padding:4px 0 0 0;font-family:{Font};font-size:14px;line-height:1.5;color:{Ink};word-break:break-word;\">{Escape(steps[i])}</td></tr>");
+            }
+
+            guide.Append("\n                    </table>");
+        }
+
+        return guide.ToString();
+    }
+
+    /// <summary>The plain-text twin of <see cref="BulletGuide"/>, indented under its line like a step's detail.</summary>
+    private static void AppendGuideText(StringBuilder sb, EmailBullet bullet)
+    {
+        if (!string.IsNullOrWhiteSpace(bullet.Description))
+        {
+            sb.Append("   ").Append(bullet.Description).Append('\n');
+        }
+
+        var steps = bullet.Steps ?? [];
+        if (steps.Count == 0)
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(bullet.StepsTitle))
+        {
+            sb.Append("   ").Append(bullet.StepsTitle).Append('\n');
+        }
+
+        for (var i = 0; i < steps.Count; i++)
+        {
+            sb.Append("   ").Append(i + 1).Append(". ").Append(steps[i]).Append('\n');
+        }
+    }
+
+    /// <summary>
+    /// The closing « write to us » line: a hairline, the sentence, then the link as text — <b>not</b> a second
+    /// button, which <see cref="EmailContent.Action"/> forbids. Underlined brand ink, like the footer's address.
+    /// </summary>
+    private static string ContactBlock(EmailContact contact) =>
+        $"""
+        <tr><td class="px" style="padding:24px 32px 0 32px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+            <td height="1" bgcolor="{Hairline}" style="height:1px;font-size:0;line-height:0;mso-line-height-rule:exactly;background-color:{Hairline};">&#8203;</td>
+          </tr></table>
+          <p style="margin:16px 0 0 0;font-family:{Font};font-size:15px;line-height:1.55;font-weight:600;color:{Ink};">{Escape(contact.Prompt)}</p>
+          <p style="margin:6px 0 0 0;font-family:{Font};font-size:15px;line-height:1.55;"><a href="{Escape(contact.Url)}" style="color:{BrandDeep};font-weight:600;text-decoration:underline;">{Escape(contact.Label)}</a></p>
+        </td></tr>
+
+        """;
 
     private static string Paragraph(string text, int top, string weight = "400") =>
         $"""

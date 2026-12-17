@@ -1382,8 +1382,8 @@ public class SchemaVerificationServiceTests
         Assert.False(IsDrift(finding));
         Assert.Contains("not applicable", finding.Detail, StringComparison.OrdinalIgnoreCase);
 
-        // ...and the other two still run there: the tables exist and their rows can still drift.
-        Assert.Equal(3, report.Findings.Count(f => f.Scope == "Messaging allowances"));
+        // ...and the other three still run there: the tables exist and their rows can still drift.
+        Assert.Equal(4, report.Findings.Count(f => f.Scope == "Messaging allowances"));
     }
 
     [Fact]
@@ -1422,15 +1422,69 @@ public class SchemaVerificationServiceTests
         Assert.True(IsDrift(Finding(report, "messaging-allowance-entry-has-one-form")));
     }
 
+    // ------------------------------------------------------------------ roll-over (owner, 2026-11-30)
+
+    private static MessagingAllowanceFacts ChainFacts(int? currentCarriedIn, int? lastCarriedIn = 0, int lastConsumed = 50)
+    {
+        var current = ClinicClock.CurrentMonthKey();
+        var last = ClinicClock.PrecedingMonthKeys(current, 1)[0];
+        var ledger = new[] { StandingEntry(200) };
+        var months = new[]
+        {
+            new StoredMessagingMonth(last, 200, lastConsumed, lastCarriedIn),
+            new StoredMessagingMonth(current, 200, 0, currentCarriedIn),
+        };
+
+        return new MessagingAllowanceFacts(
+            current, true, new[] { new ClinicMessagingLedgerFact(MessagingCabinet, ledger, months) },
+            CarriedInPresent: true);
+    }
+
     [Fact]
-    public async Task The_Three_Messaging_Checks_Read_Not_Applicable_Before_The_Tables_Exist()
+    public async Task A_Month_Carrying_What_The_Last_One_Left_Is_Not_Drift()
+    {
+        Arrange(messagingAllowances: ChainFacts(currentCarriedIn: 150));
+
+        Assert.False(IsDrift(Finding(await CreateService().RunAsync(), "carried-in-matches-chain")));
+    }
+
+    // The daily pass reconciles today's row, so a wrong one is something a run can repair: drift.
+    [Fact]
+    public async Task This_Month_Carrying_The_Wrong_Balance_Is_Drift()
+    {
+        Arrange(messagingAllowances: ChainFacts(currentCarriedIn: 999));
+
+        Assert.True(IsDrift(Finding(await CreateService().RunAsync(), "carried-in-matches-chain")));
+    }
+
+    // A pre-roll-over predecessor carries nothing, and a pre-roll-over row is never compared.
+    [Fact]
+    public async Task Rows_Written_Before_Roll_Over_Are_Not_Compared()
+    {
+        Arrange(messagingAllowances: ChainFacts(currentCarriedIn: 0, lastCarriedIn: null));
+
+        Assert.False(IsDrift(Finding(await CreateService().RunAsync(), "carried-in-matches-chain")));
+    }
+
+    [Fact]
+    public async Task Before_The_Roll_Over_Migration_The_Chain_Check_Does_Not_Apply()
+    {
+        Arrange(messagingAllowances: AgreeingMessaging());
+
+        var finding = Finding(await CreateService().RunAsync(), "carried-in-matches-chain");
+        Assert.False(IsDrift(finding));
+        Assert.Contains("not applicable", finding.Detail, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Every_Messaging_Check_Reads_Not_Applicable_Before_The_Tables_Exist()
     {
         Arrange(messagingTablesExist: false);
 
         var report = await CreateService().RunAsync();
 
         var messaging = report.Findings.Where(f => f.Scope == "Messaging allowances").ToList();
-        Assert.Equal(3, messaging.Count);
+        Assert.Equal(4, messaging.Count);
         Assert.All(messaging, f => Assert.False(IsDrift(f)));
         Assert.All(messaging, f =>
             Assert.Contains("not applicable", f.Detail, StringComparison.OrdinalIgnoreCase));

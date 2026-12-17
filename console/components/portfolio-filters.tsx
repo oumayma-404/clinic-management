@@ -23,6 +23,8 @@ const SORTS: Array<{ value: string; label: string }> = [
   { value: "createdAt", label: "Création" },
   { value: "activity", label: "Activité" },
   { value: "endsOn", label: "Date de fin" },
+  // features/camera-photo-import phase 3: the cabinets storing the most first — who is about to call.
+  { value: "storage", label: "Stockage" },
   { value: "name", label: "Nom" },
 ];
 
@@ -151,7 +153,7 @@ export function PortfolioFilters({
       </fieldset>
 
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-sm font-medium">Rappels WhatsApp</legend>
+        <legend className="mb-1.5 text-sm font-medium">Rappels</legend>
         <div className="flex flex-wrap gap-2">
           {messagingFilters.map((filter) => {
             const active = query.messaging === filter.value;

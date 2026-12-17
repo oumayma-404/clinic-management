@@ -7,6 +7,8 @@ public class PatientDto
 {
     public Guid Id { get; set; }
     public Guid ClinicId { get; set; }
+    /// <summary>« N° patient » — 1, 2, 3… per cabinet, given by the database, read-only.</summary>
+    public int Number { get; set; }
     public string FirstName { get; set; } = string.Empty;
     public string LastName { get; set; } = string.Empty;
     /// <summary>Null when the patient was registered without one — the client renders « âge inconnu » (AC-18).</summary>
@@ -83,6 +85,15 @@ public class PatientDto
     /// is normally a practitioner outside this clinic.
     /// </summary>
     public string? ReferredBy { get; set; }
+
+    /// <summary>« Profession ». Free text.</summary>
+    public string? Occupation { get; set; }
+
+    /// <summary>« Situation familiale » — the French word itself (« Marié(e) »), see <c>Patient.MaritalStatus</c>.</summary>
+    public string? MaritalStatus { get; set; }
+
+    /// <summary>« Pays d'origine » — nationality, not the address's country.</summary>
+    public string? CountryOfOrigin { get; set; }
 
     /// <summary>
     /// Patient-level notes — what to be reminded of on every visit, as opposed to a dental record's notes, which

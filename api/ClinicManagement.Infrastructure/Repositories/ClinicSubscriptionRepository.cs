@@ -1,4 +1,4 @@
-using ClinicManagement.Domain.Entities;
+﻿using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
 using ClinicManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -98,6 +98,15 @@ public class ClinicSubscriptionRepository : IClinicSubscriptionRepository
 
         return new ClinicSubscriptionReportRow(clinic.Id, clinic.Name, subscription);
     }
+
+    public async Task<IReadOnlyList<Guid>> GetClinicIdsWithPendingRemindersAsync(
+        CancellationToken cancellationToken = default) =>
+        await _context.SubscriptionPeriods
+            .Where(p => p.IncludesReminders && p.RemindersStartedAtUtc == null && !p.IsCancelled)
+            .Select(p => p.ClinicId)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToListAsync(cancellationToken);
 
     public async Task AddAsync(ClinicSubscription subscription, CancellationToken cancellationToken = default) =>
         await _context.ClinicSubscriptions.AddAsync(subscription, cancellationToken);

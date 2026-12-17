@@ -35,6 +35,16 @@ public class ClinicReminderSettings : Entity<Guid>
     // built-in French default.
     public string? MessageTemplateBody { get; private set; }
 
+    /// <summary>
+    /// The cabinet's name as the reminder states it (« chez {clinic} »), or null to use the cabinet's own name —
+    /// which is what follows a later rename. A cabinet registered as « Cabinet dentaire Dr … — orthodontie » may want
+    /// a shorter or warmer form in a 157-character SMS without renaming itself on every document.
+    /// </summary>
+    public string? SmsClinicName { get; private set; }
+
+    /// <summary>Longest <see cref="SmsClinicName"/> accepted — a third of one SMS.</summary>
+    public const int SmsClinicNameMaxLength = 60;
+
     // WhatsApp Embedded-Signup connection metadata (Cloud onboarding). Populated by ApplyWhatsAppConnection
     // on a successful connect and reset by ClearWhatsAppConnection; the manual path leaves them at defaults.
     public string? WhatsAppBusinessAccountId { get; private set; }
@@ -116,6 +126,20 @@ public class ClinicReminderSettings : Entity<Guid>
             whatsAppApiUrl, "L'URL de l'API WhatsApp", allowPrivateNetwork);
         LeadTimeHours = FormatLeadTimeHours(leadTimeHours);
         MessageTemplateBody = Normalize(messageTemplateBody);
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>Sets <see cref="SmsClinicName"/>; blank clears it (the cabinet's own name is used).</summary>
+    public void SetSmsClinicName(string? name)
+    {
+        var tidy = Normalize(name) is { } trimmed ? string.Join(' ', trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) : null;
+        if (tidy is { Length: > SmsClinicNameMaxLength })
+        {
+            throw new ArgumentException(
+                $"Le nom du cabinet dans le SMS ne peut pas dépasser {SmsClinicNameMaxLength} caractères.");
+        }
+
+        SmsClinicName = tidy;
         UpdatedAt = DateTime.UtcNow;
     }
 

@@ -47,6 +47,8 @@ public class SubscriptionExemptionCoverageTests
         // of its own files is not recording new work, and a lapsed cabinet must not be the one that stops being
         // told its coffre is unprotected. It is grant-gated independently of the subscription.
         "Backup.ReportVaultCopy",
+        // features/camera-photo-import: the same report for the camera originals a clinic PC keeps, sent by the page.
+        "PhotoImport.ReportOriginalsCopy",
         // clinic-pc-copy: setting up, feeding and retiring the PC de secours. A copy of the cabinet's own records
         // is not new work, and a lapsed cabinet is the last one that should lose its spare copy (FR-1).
         "RelayPeer.Pair",
@@ -81,6 +83,10 @@ public class SubscriptionExemptionCoverageTests
         "RelayDevice.Report",
         // staff-chat: marking a thread read records what one person has seen; an expired cabinet still reads its messages.
         "StaffChat.MarkRead",
+        // guided-first-days E: a message TO the vendor, and one person closing the week-one question — neither is
+        // clinic work, and a lapsed cabinet saying why it stopped is the answer most wanted.
+        "Feedback.Submit",
+        "Feedback.SetPrompt",
         // AC-8.2: erasing a retired PC's copy, and the PC telling the cloud — offboarding, never new work.
         "RelayLocal.Erase",
         "RelayLocal.TakeOver",
@@ -114,6 +120,12 @@ public class SubscriptionExemptionCoverageTests
         // back on the entitlement would make that lockout self-sustaining.
         "Auth.RequestPasswordReset",
         "Auth.CompletePasswordReset",
+        // guided-first-days C, the same reason one step earlier: a colleague who has never chosen her password
+        // reaches none of the reads an expired cabinet keeps. AuthController is class-exempt; « Renvoyer l'e-mail »
+        // carries its own attribute for the reset-password reason.
+        "Auth.PreviewInvitation",
+        "Auth.AcceptInvitation",
+        "Users.ResendInvitation",
         // FR-1.10, and the same reason as the group above: an expired cabinet keeps every read, export and PDF
         // by right (AC-4.1/4.2), and it reaches none of them if its people cannot get in. « Sécurité » is where
         // a lost authenticator is re-secured and where a step-up is proved; refusing those on the entitlement
@@ -143,6 +155,8 @@ public class SubscriptionExemptionCoverageTests
         "PushDevices.Release",                           // Deregister for a Web Push endpoint, which is a URL
         "PatientFiles.InitializeDefaultFolders",         // fired on the first visit to the Files tab; a READ fails
         "Dashboard.UpdatePreferences",                   // personal interface state, not clinic work
+        "Dashboard.TickStep",                            // personal interface state: a « Premiers pas » step ticked
+        "Dashboard.UntickStep",                          // personal interface state: the same, unticked
         "Clinics.HideMoney",                             // « Mode discret » changes what is displayed, records no work
         "Clinics.ShowMoney",
 
@@ -182,6 +196,8 @@ public class SubscriptionExemptionCoverageTests
         // mistaken suspension has to stay liftable on the same cabinet.
         "PlatformSubscriptions.Suspend",
         "PlatformSubscriptions.LiftSuspension",
+        // features/camera-photo-import phase 3: the vendor raising a cabinet's storage ceiling records no work of the cabinet's.
+        "PlatformSubscriptions.SetStorageQuota",
 
         // --- Clearing a clinic account's second factor at its owner's request (`hosted-security-hardening`
         // FR-1.4). ⚠️ **The exemption is the point of the endpoint, not a convenience.** The person who cannot sign
@@ -210,11 +226,27 @@ public class SubscriptionExemptionCoverageTests
         // stay reachable for the mirror reason — a mis-keyed forfait is the vendor's own bookkeeping.
         "PlatformMessaging.RecordAllowance",
         "PlatformMessaging.CancelAllowance",
+        // « Rappels inclus » (owner, 2026-11-30): the vendor's decision about which cabinets have the option, for the
+        // same reason — one cabinet's lapsed cover must not decide whether the vendor may switch its reminders.
+        "PlatformMessaging.SetRemindersIncluded",
+        // « Envoyer l'annonce » (owner, 2026-12-02): telling a cabinet of that same decision, for the same reason.
+        "PlatformMessaging.SendRemindersAnnouncement",
 
         // --- Deleting a cabinet for good (`clinic-account-removal`). An abandoned trial whose cover lapsed is the
         // likeliest thing this route is pointed at, so gating it on that cabinet's own entitlement would make the
         // rows it left behind permanent — and would push the deletion back to SSH, where nothing is recorded.
         "PlatformClinicDeletion.Delete",
+
+        // --- The vendor's news e-mails (`console-news-broadcast`). The vendor's own mailing, sent from no cabinet;
+        // the preview and the test record nothing at all.
+        "PlatformNews.Preview",
+        "PlatformNews.SendTest",
+        "PlatformNews.Send",
+        // Whether a sent news stays on the cabinets' « Nouveautés » page — the vendor's own content, no cabinet's work.
+        "PlatformNews.Hide",
+        "PlatformNews.Show",
+        // One admin's « lu jusqu'à » on that page: an expired cabinet may still read its news without a badge staying lit.
+        "News.MarkRead",
     };
 
     /// <summary>

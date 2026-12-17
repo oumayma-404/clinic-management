@@ -74,6 +74,7 @@ public sealed class DeploymentProfile
         bool allowsSelfRegistration,
         bool allowsPublicClinicSignup,
         bool allowsPasswordResetByEmail,
+        bool invitesStaffByLink,
         bool servesPlatformConsole,
         bool requiresSubscription,
         bool backsUpItsOwnData,
@@ -104,6 +105,7 @@ public sealed class DeploymentProfile
         AllowsSelfRegistration = allowsSelfRegistration;
         AllowsPublicClinicSignup = allowsPublicClinicSignup;
         AllowsPasswordResetByEmail = allowsPasswordResetByEmail;
+        InvitesStaffByLink = invitesStaffByLink;
         ServesPlatformConsole = servesPlatformConsole;
         RequiresSubscription = requiresSubscription;
         BacksUpItsOwnData = backsUpItsOwnData;
@@ -215,6 +217,17 @@ public sealed class DeploymentProfile
     public bool AllowsPasswordResetByEmail { get; }
 
     /// <summary>
+    /// A colleague's account is created with an <b>e-mailed link</b> to choose her own password, rather than with a
+    /// temporary password the administrator copies and passes on (<c>guided-first-days</c> C).
+    ///
+    /// <para><b>True for <see cref="DeploymentKind.HostedMultiTenant"/> alone</b>, for <see cref="AllowsPasswordResetByEmail"/>'s
+    /// reason: a cabinet's own PC has no mailbox and no public address a link could point at, so there the temporary
+    /// password stays exactly as it was. Off means <b>absent</b> — the two anonymous invitation routes and « Renvoyer
+    /// l'e-mail » 404 before the mediator.</para>
+    /// </summary>
+    public bool InvitesStaffByLink { get; }
+
+    /// <summary>
     /// The vendor's private back-office exists on this deployment — a second identity population, a second Kestrel
     /// listener and exactly one cross-cabinet read (<c>platform-console</c> FR-2).
     ///
@@ -305,8 +318,10 @@ public sealed class DeploymentProfile
     /// A clinic <b>administrator</b> must present a second factor to obtain a session, and must enrol one before
     /// they can obtain their first (<c>hosted-security-hardening</c> FR-1.1–FR-1.3).
     ///
-    /// <para><b>True for <see cref="DeploymentKind.HostedMultiTenant"/> alone</b>, and each ✗ is its own decision
-    /// rather than a default.</para>
+    /// <para>⚠️ <b>False on every profile since <c>sign-in-without-authenticator</c></b> (owner, 2026-11-28): the code
+    /// is optional — off by default, switched on in « Sécurité », kept by whoever already enrolled, droppable there.
+    /// Forcing it on the hosted administrators lost cabinets at the QR step. The capability stays rather than being
+    /// deleted so turning the requirement back on for one kind is a one-line, reviewed change.</para>
     ///
     /// <para><b><see cref="DeploymentKind.SelfHostedLan"/> ✗ — an administrator locked out with no vendor to call
     /// is worse than the threat.</b> That deployment is one practice's own PC on its own network: reaching the
@@ -462,6 +477,7 @@ public sealed class DeploymentProfile
             // present-and-broken. The ways back here are an administrator's reset and `reset-admin-password` on
             // that same machine, and the login screen names them rather than offering a door that cannot open.
             allowsPasswordResetByEmail: false,
+            invitesStaffByLink: false,
             // No portfolio to run — one cabinet per install — and the vendor is not on that surgery's network.
             servesPlatformConsole: false,
             // The data is on the practice's own PC. Refusing writes there would hold their patient records
@@ -511,6 +527,7 @@ public sealed class DeploymentProfile
             // verification this profile alone sends — and the one topology where a locked-out sole administrator
             // has nobody in the building to ask.
             allowsPasswordResetByEmail: true,
+            invitesStaffByLink: true,
             // The one topology with a portfolio to administer: many cabinets, one backend, one vendor behind it.
             servesPlatformConsole: true,
             // The only topology we host and bill: 30 free days, then read-only until a payment is recorded.
@@ -521,9 +538,9 @@ public sealed class DeploymentProfile
             // The one topology we host and bill, so the one where the vendor's own WhatsApp credit line is what
             // the cabinets' reminders are spent from.
             sellsVendorMessaging: true,
-            // Reached over the internet, holding every cabinet's records, with a vendor on call: the one
-            // topology where a stolen admin password is the whole attack and a way back genuinely exists.
-            requiresAdminSecondFactor: true,
+            // sign-in-without-authenticator (owner, 2026-11-28): the code is optional — off by default, switched on
+            // in « Sécurité ». Forcing it lost cabinets at the QR step (2 of 12 self-serve trials).
+            requiresAdminSecondFactor: false,
             // The one topology whose clinics can have a PC de secours to follow them.
             publishesChangeFeed: true,
             mirrorsCloudClinic: false,
@@ -553,14 +570,15 @@ public sealed class DeploymentProfile
             allowsSelfRegistration: false,
             allowsPublicClinicSignup: false,
             allowsPasswordResetByEmail: false,
+            invitesStaffByLink: false,
             servesPlatformConsole: false,
             // The mirrored entitlement still applies during a cut, capped at 7 days past its end (FR-4).
             requiresSubscription: true,
             // It IS the copy; the Windows app's weekly archive pull keeps running beside it (FR-12).
             backsUpItsOwnData: false,
             sellsVendorMessaging: false,
-            // Same accounts as the cloud, so the same rule for their administrators.
-            requiresAdminSecondFactor: true,
+            // Same accounts as the cloud, so the same rule: optional.
+            requiresAdminSecondFactor: false,
             publishesChangeFeed: false,
             mirrorsCloudClinic: true,
             // The cloud runs them; the PC runs only the cut's two, and only while it holds the lease (below).
@@ -593,6 +611,8 @@ public sealed class DeploymentProfile
             // Visitors create their own cabinet on app.apexa.tn, never here.
             allowsPublicClinicSignup: false,
             allowsPasswordResetByEmail: false,
+            // Nobody is added to the demo cabinet: it refuses every write.
+            invitesStaffByLink: false,
             servesPlatformConsole: false,
             requiresSubscription: false,
             // Nothing in it is worth keeping: the cabinet is rebuilt every night.

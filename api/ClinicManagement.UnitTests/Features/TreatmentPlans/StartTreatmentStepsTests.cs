@@ -33,6 +33,9 @@ public class StartTreatmentStepsTests
     private readonly Mock<IProcedureTypeRepository> _procedureTypes = new();
     private readonly Mock<ICurrentClinicResolver> _clinicResolver = new();
     private readonly Mock<IUnitOfWork> _uow = new();
+    private readonly Mock<IDoctorRepository> _doctors = new();
+    private readonly Mock<IClinicContext> _context = new();
+    private readonly List<Doctor> _roster = new();
 
     /// <summary>The plan the handler actually persisted — every assertion below reads this.</summary>
     private TreatmentPlan? _saved;
@@ -44,6 +47,7 @@ public class StartTreatmentStepsTests
 
         var patient = new Patient(PatientId, ClinicId, "Amine", "Trabelsi", new DateTime(1985, 4, 12), "Male");
         _patients.Setup(r => r.GetByIdAsync(PatientId, It.IsAny<CancellationToken>())).ReturnsAsync(patient);
+        _doctors.Setup(r => r.GetByClinicIdAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(_roster);
 
         _plans.Setup(r => r.AddAsync(It.IsAny<TreatmentPlan>(), It.IsAny<CancellationToken>()))
             .Callback<TreatmentPlan, CancellationToken>((p, _) => _saved = p)
@@ -68,7 +72,8 @@ public class StartTreatmentStepsTests
     }
 
     private StartTreatmentCommandHandler Handler() => new(
-        _plans.Object, _patients.Object, _procedureTypes.Object, _clinicResolver.Object, _uow.Object,
+        _plans.Object, _patients.Object, _procedureTypes.Object, _doctors.Object, _context.Object,
+        _clinicResolver.Object, _uow.Object,
         NullLogger<StartTreatmentCommandHandler>.Instance);
 
     private async Task<TreatmentPlanItem> StartAsync(List<StepRequest>? steps)
@@ -319,5 +324,58 @@ public class StartTreatmentStepsTests
         while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, ".git"))) dir = dir.Parent;
         Assert.NotNull(dir);
         return dir!.FullName;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Cabinet de groupe A4 — the treatment names the booking's dentist
+    // ---------------------------------------------------------------------------------------------------------
+
+    private async Task<TreatmentPlan> StartWithDoctorAsync(Guid? doctorId)
+    {
+        var result = await Handler().Handle(
+            new StartTreatmentCommand { PatientId = PatientId, ProcedureTypeId = CrownWithProtocol(), DoctorId = doctorId },
+            CancellationToken.None);
+        Assert.True(result.IsSuccess, result.Error);
+        return _saved!;
+    }
+
+    [Fact]
+    public async Task The_booking_dentist_is_the_treatments_dentist()
+    {
+        var drA = new Doctor(Guid.NewGuid(), ClinicId, "Amel", "Ben Ali", "Dentist");
+        var drB = new Doctor(Guid.NewGuid(), ClinicId, "Brahim", "Saïdi", "Dentist");
+        _roster.AddRange(new[] { drA, drB });
+        drA.LinkToUser("user-a");
+        _context.Setup(c => c.GetUserId()).Returns("user-a");
+        _doctors.Setup(r => r.GetByUserIdAsync("user-a", It.IsAny<CancellationToken>())).ReturnsAsync(drA);
+
+        // Dr A at the keyboard books Dr B's patient: the treatment is Dr B's, not the caller's.
+        var plan = await StartWithDoctorAsync(drB.Id);
+
+        Assert.Equal(drB.Id, plan.DoctorId);
+    }
+
+    [Fact]
+    public async Task A_foreign_dentist_is_never_stored_and_the_caller_is_the_fallback()
+    {
+        var mine = new Doctor(Guid.NewGuid(), ClinicId, "Amel", "Ben Ali", "Dentist");
+        _roster.Add(mine);
+        _context.Setup(c => c.GetUserId()).Returns("user-a");
+        _doctors.Setup(r => r.GetByUserIdAsync("user-a", It.IsAny<CancellationToken>())).ReturnsAsync(mine);
+
+        var plan = await StartWithDoctorAsync(Guid.NewGuid());
+
+        Assert.Equal(mine.Id, plan.DoctorId);
+    }
+
+    [Fact]
+    public async Task A_secretary_with_no_dentist_named_leaves_the_treatment_unattributed()
+    {
+        _roster.Add(new Doctor(Guid.NewGuid(), ClinicId, "Amel", "Ben Ali", "Dentist"));
+        _context.Setup(c => c.GetUserId()).Returns("secretary");
+
+        var plan = await StartWithDoctorAsync(null);
+
+        Assert.Null(plan.DoctorId);
     }
 }
