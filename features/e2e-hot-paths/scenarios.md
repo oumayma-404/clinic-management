@@ -55,7 +55,7 @@ is their authority and the client only displays what it is given.
 what was on screen.
 `CAT-08` `CAT-13` · `BOOK-23` `BOOK-24` `BOOK-25` `BOOK-26` `BOOK-27` `BOOK-28` `BOOK-29` `BOOK-41` `BOOK-48` ·
 `EDIT-03` `EDIT-04` · `STEP-01` `STEP-08` · `FICHE-06` `FICHE-07` `FICHE-15` `FICHE-18` `FICHE-19` ·
-`FEDIT-11` `FEDIT-14` `FEDIT-15`
+`FEDIT-11` `FEDIT-14` `FEDIT-15` · `FICHE-45` `FICHE-46`
 
 **2 · A control the client withholds, derives or arms.** Its absence is the assertion, and absence is
 invisible on the wire.
@@ -83,7 +83,7 @@ wrong; `PLAN-01` is the proof (`tsc`, `check:responsive` and `next build` were a
 `XCUT-05` `XCUT-08` `XCUT-09`
 
 **6 · The client is the only guard there is.** No server fallback exists; the row is a claim about the prefill.
-`CAT-03` `CAT-04` · `FICHE-33` `FICHE-34` `FICHE-40` `FICHE-43` `FICHE-44` · `PLAN-27` ·
+`CAT-03` `CAT-04` · `FICHE-33` `FICHE-34` `FICHE-40` `FICHE-43` `FICHE-44` `FICHE-47` · `PLAN-27` ·
 `STEP-09` `STEP-10` `STEP-11` `STEP-12` `STEP-13`
 
 **7 · The staff chat's own surfaces.** The badge, the frozen quick-message order and the arrival row's three
@@ -364,6 +364,19 @@ Route `/patients/<id>?addRecord=1&appointmentId=<id>`.
 | FICHE-43 | 0 | a **cantilever** (pontique past the last abutment) and a **pier** (crowned mid-span) | Mark them | Correct in both — roles are **never** inferred from position | 12·11·21 sorts to 11·12·21, so « the middle one » is the wrong tooth |
 | FICHE-44 | 1 | FICHE-40 | Reopen the fiche | The pontique marks are restored | `ponticToothNumbers` round-trips |
 
+## 5d — L'endodontie (`features/endo-canal-record`)
+
+| Id | T | Pre | Do | Expect | Defends |
+|---|---|---|---|---|---|
+| FICHE-45 | 0 | ∅ — « Traitement de canal » on 36 | Type MV 20,5 · ML 20,0 · D 21,5 (LT), pâte Ca(OH)₂, tick « non terminé » → save → reopen | Every canal value, the séance chips and « non terminé » are back | a typed length must reach the server and survive — `SetActs` replaces the whole list (N36, N69) |
+| FICHE-46 | 0 | FICHE-45 | Reopen, change only the notes → save | The endo record is byte-for-byte unchanged (états, cônes, pâte) | a re-save rebuilt from a partial object drops fields with no error |
+| FICHE-47 | 1 | FICHE-45 | New fiche, same act on 36 | Canals seeded from the last séance (« Repris de la séance du … »), LT prefilled | `latestEndoSeed` — nobody re-types three lengths each séance |
+| FICHE-48 | 0 | FICHE-47 | Pick an obturation → save | Open canals become « Bouché »; 36 charts « Traitement de canal » | `fillOpenCanals` + `EndoCharting.ChartsCanalTreatment` |
+| FICHE-49 | 0 | FICHE-45, canals still « En cours » | — | 36 does **not** chart « Traitement de canal »; the odontogramme shows the dashed ring + dashed canals | a restoration records work that is DONE, per tooth |
+| FICHE-50 | 1 | an endo act with **no** canal listed, not « non terminé » | Save | Charts « Traitement de canal » exactly as before the feature | DEV-1 — every existing row charts as it did |
+| FICHE-51 | 2 | ∅ | Type LT 45 → save | Refused with a French sentence; the fiche stays open, input intact | `EndoRules.FirstRefusal` (LT 5–40 mm) |
+| FICHE-52 | 1 | the patient's earlier fiches cannot be read | Open the endo section | « Les séances précédentes n'ont pas pu être lues » + Réessayer — never a blank seed | a failed read is not an empty history |
+
 ---
 
 # HP-6 · Éditer une fiche
@@ -546,6 +559,9 @@ next section to derive.
 | ODO-06 | 2 | a tooth with many acts | Open the tooth editor popover | The panel **fits and scrolls**; its heading is on screen | 394 px of room, 590.8 px allowed, a 428 px panel at `y = -35` — `popover.tsx` lacked the cap `select`/`dropdown-menu` had, for 77 call sites |
 | ODO-07 | 2 | the odontogramme card at 320/390 | — | The card **fits in a screen** | `a1f51fbb` |
 | ODO-08 | 1 | ∅ | Delete the fiche that charted a state | The assertion is withdrawn | FEDIT-17 |
+| ODO-09 | 1 | FICHE-48 | Hover / tap 36, both drawings | « Traitement de canal · bouché » + « MV 20,5 · ML 20,0 · D 21,5 mm » | the LT read where the chart is read |
+| ODO-10 | 1 | FICHE-48 | Open « Dent 36 » | « Endodontie »: bouché le …, N séances, canals, séances, « Radio de contrôle à 6 mois : <mois> » + « Planifier » → booking with the patient | a recommendation, never stated as booked |
+| ODO-11 | 2 | FICHE-45 | « Actes réalisés », tap 36 | The LT line is under the act in the popover | `actCanalLengthsLine` |
 
 ---
 
@@ -856,13 +872,13 @@ closes a visit, raises a note when money was taken, and is deleted with its mone
 | HP-2 Créer un RDV | 48 | 14 |
 | HP-3 Modal RDV | 14 | 5 |
 | HP-4 Sous-étapes (×4 places) | 16 | 6 |
-| HP-5 Fiche (simple · sous-étape · bridge) | 44 | 27 |
+| HP-5 Fiche (simple · sous-étape · bridge · endo) | 52 | 31 |
 | HP-6 Éditer une fiche | 19 | 11 |
 | HP-7 Page traitement | 30 | 17 |
 | HP-8 La suite d'un acte | 16 | 8 |
 | HP-9 Clôturer | 12 | 6 |
 | HP-10 Argent | 30 | 19 |
-| HP-11 Odontogramme | 8 | 2 |
+| HP-11 Odontogramme | 11 | 2 |
 | HP-12 Historique | 8 | 2 |
 | HP-13 Transversal | 9 | 5 |
 | HP-20 Séance au fauteuil | 12 | 11 |
@@ -870,7 +886,7 @@ closes a visit, raises a note when money was taken, and is deleted with its mone
 | HP-22 Se connecter | 5 | 0 |
 | HP-23 RDV de pose | 6 | 0 |
 | HP-24 Saisie libre | 7 | 7 |
-| **Total** | **306** | **150** |
+| **Total** | **317** | **154** |
 
 
 ---

@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from "react"
+import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { Plus, Trash2, Stethoscope, ClipboardList, CheckSquare, Check, ChevronRight, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -86,6 +87,8 @@ import {
 import { isUpperTooth } from "@/components/tooth-anatomy"
 import { useToothDragSelect, TOOTH_CELL_ATTR } from "@/components/tooth-drag-select"
 import { buildBridgeRuns } from "@/components/bridge-runs"
+import { OdontogramEndoPanel } from "@/components/odontogram-endo-panel"
+import { canalLengthsLine, endoHistoryByTooth, type ToothEndoHistory } from "@/lib/endo/tooth-endo"
 import { ToothArchLayout, type ToothArch } from "@/components/tooth-arch-layout"
 import {
   toothTreatmentSummary,
@@ -312,6 +315,12 @@ export function Odontogram({
    * and the condition legend, none of which an act without a state belongs in.</p>
    */
   const recordedActs = useMemo(() => buildRecordedActs(records, byTooth), [records, byTooth])
+  /** Each tooth's canal treatment, read off the same fiches (features/endo-canal-record). */
+  const endoHistories = useMemo(() => endoHistoryByTooth(records), [records])
+  const anyEndoInProgress = useMemo(
+    () => [...endoHistories.values()].some((h) => h.status === "en-cours"),
+    [endoHistories],
+  )
 
   /**
    * Every tooth this patient has **anything** recorded on — a charted state or an act that charted none.
@@ -803,6 +812,7 @@ export function Odontogram({
               previewCondition={multiSelect && selectedTeeth.has(t) ? pendingCondition : null}
               treatments={treatments?.get(t)}
               recordedActs={recordedActs.get(t) ?? NO_RECORDED_ACTS}
+              endo={endoHistories.get(t)}
               chartView={chartView}
               bridgeSpan={bridgeSpans.get(t)}
               didConsumeGesture={dragSelect.didConsumeGesture}
@@ -828,7 +838,11 @@ export function Odontogram({
               {/* One legend per drawing, because the two spend colour on different things: fifteen condition
                   hues under a chart whose colour means « à faire / réalisé » would teach the wrong key. */}
               {chartView === "symbols" ? (
-                <ToothSymbolLegend conditions={chartedConditions} hasRecordedActs={recordedActs.size > 0} />
+                <ToothSymbolLegend
+                  conditions={chartedConditions}
+                  hasRecordedActs={recordedActs.size > 0}
+                  hasEndoInProgress={anyEndoInProgress}
+                />
               ) : (
                 <>
                   {CONDITION_ORDER.map((c) => (
@@ -853,10 +867,10 @@ export function Odontogram({
               )}
               {/* Only when the patient actually has one — a legend row for a state nothing on the chart is
                   wearing teaches a mark the reader will never meet. */}
-              {treatments && treatments.size > 0 && (
+              {((treatments && treatments.size > 0) || anyEndoInProgress) && (
                 <div className="flex items-center gap-1.5">
                   <span className="mx-0.5 h-3.5 w-3.5 rounded-sm border border-border outline-2 outline-dashed outline-primary outline-offset-2" />
-                  {/* A treatment not started yet wears the ring too. */}
+                  {/* A treatment not started yet wears the ring too, and so does a canal treatment still open. */}
                   <span className="text-muted-foreground">Traitement en cours ou prévu</span>
                 </div>
               )}
@@ -935,6 +949,8 @@ interface ToothCellProps {
    * drawing, which is the failure the whole derivation exists to prevent.
    */
   recordedActs: RecordedAct[]
+  /** This tooth's canal treatment, when a fiche recorded one. */
+  endo?: ToothEndoHistory
   /** Which drawing to use. Everything else about the cell — editor, selection, tooltip — is identical. */
   chartView: OdontogramChartView
   /** Set when this tooth's bridge continues into a neighbouring cell — see `bridgeSpans` above. */
@@ -954,11 +970,15 @@ function ToothCell({
   previewCondition = null,
   treatments,
   recordedActs,
+  endo,
   chartView,
   bridgeSpan,
   didConsumeGesture,
 }: ToothCellProps) {
   const [open, setOpen] = useState(false)
+  const router = useRouter()
+  // Where « Planifier » goes once the sheet has really closed — a discard refused keeps the dentist here.
+  const pendingHref = useRef<string | null>(null)
   /*
    * Confirm-before-discard, on every channel Radix funnels through `onOpenChange` — the ✕, Escape, and a tap
    * on the overlay, which on a phone is most of the screen. The panel carries a free-text note, and it became
@@ -967,8 +987,23 @@ function ToothCell({
    */
   const guard = useDirtyGuard(open, (next) => {
     setOpen(next)
-    if (!next) setCondition(null)
+    if (next) return
+    setCondition(null)
+    const href = pendingHref.current
+    pendingHref.current = null
+    if (href) router.push(href)
   })
+  const navigateAway = (href: string) => {
+    pendingHref.current = href
+    guard.onOpenChange(false)
+  }
+  const discardGuard = {
+    ...guard,
+    cancelDiscard: () => {
+      pendingHref.current = null
+      guard.cancelDiscard()
+    },
+  }
   /**
    * This editor's own chosen condition — `null` until the dentist picks one, so that merely *opening* a tooth
    * does not paint it with the Select's initial « Carie ». Falls back to that same first entry when saved
@@ -990,6 +1025,8 @@ function ToothCell({
 
   const latest = entries[0]
   const underTreatment = (treatments?.length ?? 0) > 0
+  const endoInProgress = endo?.status === "en-cours"
+  const endoLengths = endo ? canalLengthsLine(endo.canals) : null
 
   /**
    * The condition the box is painted with: a **pending** choice wins over the stored state.
@@ -1079,7 +1116,7 @@ function ToothCell({
 
   /* Shared by both drawings: the ring, the treatment outline and the tick are chrome, not paint. */
   const cellChrome = cn(
-    underTreatment && "outline-2 outline-dashed outline-primary outline-offset-2",
+    (underTreatment || endoInProgress) && "outline-2 outline-dashed outline-primary outline-offset-2",
     selectionMode && isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background",
   )
   const tick = selectionMode && isSelected && (
@@ -1104,6 +1141,7 @@ function ToothCell({
           marks={symbolMarks}
           bridgeSpan={bridgeSpan}
           hasRecordedAct={recordedActs.length > 0}
+          canalInProgress={endoInProgress}
         />
         {isUpperTooth(toothNum) && <OcclusalSurfaceBox toothNumber={toothNum} marks={symbolMarks} />}
         {tick}
@@ -1140,7 +1178,7 @@ function ToothCell({
             mode the dentist is actively in, and losing the tick mark to a treatment ring would be a control
             hidden by a decoration.
           */
-          underTreatment && "outline-2 outline-dashed outline-primary outline-offset-2",
+          (underTreatment || endoInProgress) && "outline-2 outline-dashed outline-primary outline-offset-2",
           selectionMode && isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background",
         )}
       >
@@ -1223,7 +1261,7 @@ function ToothCell({
     // ⚠️ `recordedActs` widens it a third time, and it is the one that matters most here: such a tooth may
     // carry NO entry at all, so without this clause the whole point of the mark — « which act was it? » —
     // would be on screen with no way to ask.
-    entries.length === 0 && !underTreatment && !bridgeSpan?.runLabel && recordedActs.length === 0 ? (
+    entries.length === 0 && !underTreatment && !bridgeSpan?.runLabel && recordedActs.length === 0 && !endo ? (
       node
     ) : (
       <TooltipProvider>
@@ -1251,6 +1289,14 @@ function ToothCell({
                 {toothTreatmentSummary(t)}
               </p>
             ))}
+            {endo?.status && (
+              <p className="mb-1">
+                <span className="font-medium">
+                  Traitement de canal · {endo.status === "en-cours" ? "en cours" : "bouché"}
+                </span>
+                {endoLengths && <><br />{endoLengths}</>}
+              </p>
+            )}
             <ul className="space-y-0.5">
               {entries.map((e) => (
                 <li key={e.id} className="flex items-center gap-1.5">
@@ -1401,6 +1447,7 @@ function ToothCell({
           </DialogHeader>
 
           <DialogBody className="space-y-3">
+            {endo && <OdontogramEndoPanel history={endo} patientId={patientId} onNavigate={navigateAway} />}
             {entries.length > 0 && (
               <ul className="space-y-2">
                 {entries.map((e) => (
@@ -1508,7 +1555,7 @@ function ToothCell({
         </DialogContent>
       </Dialog>
 
-      <DiscardChangesDialog guard={guard} />
+      <DiscardChangesDialog guard={discardGuard} />
 
       {/* A sibling of the editor rather than a child, so dismissing the editor cannot unmount the confirmation
           mid-flight. Naming the tooth and the condition matters here: the whole point is correcting a state

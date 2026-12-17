@@ -1,3 +1,14 @@
+import type {
+  ApicalDiagnosis,
+  ColdResponse,
+  EndoCanalState,
+  EndoIncident,
+  IntracanalMedication,
+  Irrigant,
+  ObturationTechnique,
+  PulpDiagnosis,
+} from "@/lib/endo/endo-vocabulary"
+
 /** One received lot of a stock item (AC-P4.3), soonest-expiry first in `StockItemDto.batches`. */
 export interface StockBatchDto {
   id: string;
@@ -1329,10 +1340,64 @@ export interface DentalRecordActDto {
    * `ponticToothNumbers`, one field over and quieter.
    */
   isUnfinished?: boolean;
+  /** The endodontic record (canals, LT, séance), read back and sent back WHOLE — null for every other act. */
+  endo?: EndoRecordDto | null;
   /** ToothCondition name this act results in on the odontogram, or null. */
   resultingCondition?: string | null;
   surfaces?: string | null;
   note?: string | null;
+}
+
+/** One canal of an endodontic act (features/endo-canal-record). */
+export interface EndoCanalDto {
+  name: string;
+  /** Longueur de travail, mm, one decimal. */
+  workingLengthMm?: number | null;
+  referencePoint?: string | null;
+  masterFileIso?: number | null;
+  taperPercent?: number | null;
+  masterConeIso?: number | null;
+  state: EndoCanalState;
+  /** Client-only, never sent: the row's React key, so a removal never moves a draft onto the next canal. */
+  clientKey?: string;
+  /** Client-only, never sent: the text typed into a number that could not be read — the save is refused while any is left. */
+  unreadable?: Partial<Record<EndoNumberField, string>>;
+}
+
+/** The typed numbers of a canal. */
+export type EndoNumberField = "workingLengthMm" | "masterFileIso" | "taperPercent" | "masterConeIso";
+
+/** Pulp tests; null = not done. */
+export interface EndoTestsDto {
+  cold?: ColdResponse | null;
+  percussion?: boolean | null;
+  palpation?: boolean | null;
+}
+
+/** One tooth of an endodontic act. */
+export interface EndoToothDto {
+  tooth: number;
+  pulp?: PulpDiagnosis | null;
+  apical?: ApicalDiagnosis | null;
+  tests?: EndoTestsDto | null;
+  canals: EndoCanalDto[];
+}
+
+/** What the séance did, for the whole act. */
+export interface EndoSessionDto {
+  rubberDam?: boolean | null;
+  irrigants: Irrigant[];
+  medication?: IntracanalMedication | null;
+  temporaryFilling?: boolean | null;
+  obturation?: ObturationTechnique | null;
+  sealer?: string | null;
+  incidents: EndoIncident[];
+}
+
+/** An act's endodontic record — per tooth, plus the séance. */
+export interface EndoRecordDto {
+  teeth: EndoToothDto[];
+  session?: EndoSessionDto | null;
 }
 
 /**
@@ -1618,6 +1683,8 @@ export interface DentalActInput {
    * claim nobody made, and its only symptom is the act quietly leaving « Suites à planifier ».
    */
   isUnfinished?: boolean;
+  /** The endodontic record; absent or null = none. The fiche always sends it, whole. */
+  endo?: EndoRecordDto | null;
   resultingCondition?: string | null;
   surfaces?: string | null;
   note?: string | null;

@@ -412,6 +412,105 @@ public class DentalRecordActHandlerTests
         Assert.True(act.IsPerTooth);
         Assert.Equal(180m, result.Value.Cost);
     }
+
+    private static DentalActInput CanalTreatment(int tooth, decimal workingLength, params string[] states)
+    {
+        var input = Input(name: "Traitement de canal (dévitalisation)", cost: 150m, unitCost: 150m,
+            teeth: new[] { tooth }, condition: "TraitementDeCanal");
+        input.Endo = new EndoRecordDto
+        {
+            Teeth = new()
+            {
+                new EndoToothDto
+                {
+                    Tooth = tooth,
+                    Pulp = "Necrose",
+                    Canals = states.Select((s, i) => new EndoCanalDto
+                    {
+                        Name = $"C{i + 1}", WorkingLengthMm = workingLength, State = s,
+                    }).ToList(),
+                },
+            },
+        };
+        return input;
+    }
+
+    private static ToothState LesionOn(Guid patientId, int tooth) => new(
+        Guid.NewGuid(), patientId, ClinicId, tooth, ToothCondition.LesionPeriapicale, Intervention,
+        source: ToothStateSource.Diagnosis);
+
+    [Fact]
+    public async Task Create_Refuses_An_Out_Of_Range_Working_Length_Without_Committing()
+    {
+        var h = new Harness();
+
+        var result = await h.CreateHandler().Handle(
+            h.CreateCommand(CanalTreatment(36, 45m, "Bouche")), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Longueur de travail du canal C1 (dent 36) : entre 5 et 40 mm.", result.Error);
+        h.Uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        h.Records.Verify(r => r.AddAsync(It.IsAny<DentalRecord>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Update_Refuses_An_Unknown_Endo_Value_Without_Committing()
+    {
+        var h = new Harness();
+        var record = new DentalRecord(Guid.NewGuid(), h.Patient.Id, h.Patient.ClinicId, Intervention, 0m, true);
+        h.Records.Setup(r => r.GetByIdAsync(record.Id, It.IsAny<CancellationToken>())).ReturnsAsync(record);
+
+        var result = await h.UpdateHandler().Handle(
+            h.UpdateCommand(record.Id, CanalTreatment(36, 20m, "Ferme")), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Valeur inconnue pour l'état du canal C1 (dent 36) : « Ferme ».", result.Error);
+        h.Uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Create_Keeps_The_Periapical_Lesion_While_A_Canal_Is_Still_Open()
+    {
+        var patientId = Guid.NewGuid();
+        var lesion = LesionOn(patientId, 36);
+        var h = new Harness(existingForPatient: new[] { lesion });
+
+        var result = await h.CreateHandler().Handle(
+            h.CreateCommand(CanalTreatment(36, 21m, "Bouche", "EnCours")), CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Empty(h.AddedStates);
+        Assert.Empty(h.DeletedStateIds);
+    }
+
+    [Fact]
+    public async Task Create_Charts_The_Canal_Treatment_And_Closes_The_Lesion_Once_Every_Canal_Is_Closed()
+    {
+        var patientId = Guid.NewGuid();
+        var lesion = LesionOn(patientId, 36);
+        var h = new Harness(existingForPatient: new[] { lesion });
+
+        var result = await h.CreateHandler().Handle(
+            h.CreateCommand(CanalTreatment(36, 21m, "Bouche", "NonAccessible")), CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(ToothCondition.TraitementDeCanal, Assert.Single(h.AddedStates).Condition);
+        Assert.Equal(new[] { lesion.Id }, h.DeletedStateIds);
+    }
+
+    [Fact]
+    public async Task Create_Returns_The_Endo_Record_It_Saved()
+    {
+        var h = new Harness();
+
+        var result = await h.CreateHandler().Handle(
+            h.CreateCommand(CanalTreatment(36, 20.54m, "Bouche")), CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        var endo = Assert.Single(result.Value!.Acts).Endo!;
+        Assert.Equal("Necrose", endo.Teeth.Single().Pulp);
+        Assert.Equal(20.5m, endo.Teeth.Single().Canals.Single().WorkingLengthMm);
+    }
     // ── seance-au-fauteuil: a fiche saved during the séance does not close its visit ─────────────────────────────
     //
     // The handlers read the real clock (`FicheVisitCompletion` takes « now » from them), so the séance is placed

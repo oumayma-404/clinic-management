@@ -223,8 +223,13 @@ public static class CsvCell
 
     public static string Number(int? value) => value.HasValue ? Number(value.Value) : string.Empty;
 
+    /// <summary>A length in millimetres: one decimal, a comma, no thousands separator — « 20,5 ».</summary>
+    public static string Millimetres(decimal? value) => value.HasValue ? value.Value.ToString("0.0", FrCulture) : string.Empty;
+
     /// <summary>« Oui » / « Non ». A French file for French readers; `True`/`False` is not a translation.</summary>
     public static string YesNo(bool value) => value ? "Oui" : "Non";
+
+    public static string YesNo(bool? value) => value.HasValue ? YesNo(value.Value) : string.Empty;
 
     /// <summary>
     /// Free text. Newlines are kept (the quoting handles them) rather than stripped: a clinical note's line

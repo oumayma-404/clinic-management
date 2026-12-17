@@ -428,6 +428,8 @@ interface ToothSymbolGlyphProps {
    * deliberately nothing about the tooth.
    */
   hasRecordedAct?: boolean
+  /** A canal treatment the fiches leave open: the canal strokes, dashed, in the « réalisé » colour. */
+  canalInProgress?: boolean
   /**
    * An act's catalogue colour, washed over the tooth — « Actes réalisés » in this drawing.
    *
@@ -467,6 +469,7 @@ export function ToothSymbolGlyph({
   width = 40,
   bridgeSpan,
   hasRecordedAct,
+  canalInProgress,
   tint,
   bands,
   className,
@@ -652,6 +655,10 @@ export function ToothSymbolGlyph({
           the first version was invisible in the legend while being perfectly legible on the 40 px chart, so the
           key taught a mark the reader could not recognise.
         */}
+        {canalInProgress &&
+          a.canals.map(([x1, y1, x2, y2], i) => (
+            <path key={`endo-${i}`} d={`M${x1} ${y1} L${x2} ${y2}`} {...stroke(3.6, { stroke: DONE, strokeDasharray: "5 4" })} />
+          ))}
         {hasRecordedAct && (
           <circle
             cx={21}
@@ -797,11 +804,14 @@ const ZONE_LABEL_POSITION: Record<string, string> = {
 export function ToothSymbolLegend({
   conditions,
   hasRecordedActs,
+  hasEndoInProgress,
   className,
 }: {
   conditions: string[]
   /** This patient carries at least one « acte réalisé » mark — see `odontogram-recorded-acts.ts`. */
   hasRecordedActs?: boolean
+  /** A canal treatment is open on one of this patient's teeth. */
+  hasEndoInProgress?: boolean
   className?: string
 }) {
   const shown = conditions.filter((c) => TOOTH_SYMBOLS[c])
@@ -825,6 +835,12 @@ export function ToothSymbolLegend({
         <span className="flex items-center gap-1.5" title={RECORDED_ACT_LEGEND}>
           <ToothSymbolGlyph toothNumber={16} marks={[]} hasRecordedAct width={14} />
           <span className="text-muted-foreground">{RECORDED_ACT_LABEL}</span>
+        </span>
+      )}
+      {hasEndoInProgress && (
+        <span className="flex items-center gap-1.5">
+          <ToothSymbolGlyph toothNumber={16} marks={[]} canalInProgress width={14} />
+          <span className="text-muted-foreground">Traitement de canal en cours</span>
         </span>
       )}
       {shown.map((c) => (

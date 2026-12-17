@@ -1,6 +1,7 @@
 import { chequePaymentFields, type ChequeFieldsValue } from "@/components/factures/cheque-fields"
 import { isActNamed, sessionActsOf, type SessionAct } from "@/components/record/use-session-acts"
 import type { DentalRecordDto } from "@/lib/api/types"
+import { canonicalEndo } from "@/lib/endo/tooth-endo"
 import { prescriptionKind, type PrescriptionLine } from "@/lib/documents"
 import { formatAmount, parseAmountInput, quoteFr, roundMillimes, toLocalIso } from "@/lib/format"
 
@@ -159,6 +160,8 @@ const UNCOMPARED_ACT_FIELDS: ReadonlySet<keyof SessionAct> = new Set<keyof Sessi
   "unitCostLocked",
   "perToothLocked",
   "bridgeRolesAnswered",
+  // Whether teeth with no block get a seed: true on a new card, false on a reopened one.
+  "endoSeeds",
   // Derived from the devis link (compared on its own) by `markBilledOnPlan` / `markCarriedOnPlan` /
   // `markAddToPlan`; `actFromDto` always reads them false, so every devis-carried fiche would differ on open.
   "billedOnPlan",
@@ -183,6 +186,7 @@ function canonicalAct(act: SessionAct): Record<string, unknown> {
     const value = act[field]
     if (value instanceof Set) out[field] = [...value].sort()
     else if (field === "unitCost") out[field] = typedAmount(act.unitCost)
+    else if (field === "endo") out[field] = canonicalEndo(act)
     // What the save sends as `isPerTooth`: a per-tooth price with no tooth is not one.
     else if (field === "perTooth") out[field] = act.perTooth && act.toothNumbers.length > 0
     else if (typeof value === "string") out[field] = value.trim()

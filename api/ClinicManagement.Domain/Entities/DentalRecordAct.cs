@@ -1,6 +1,7 @@
 using ClinicManagement.Domain.Common;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Services;
+using ClinicManagement.Domain.ValueObjects;
 
 namespace ClinicManagement.Domain.Entities;
 
@@ -90,6 +91,9 @@ public class DentalRecordAct : Entity<Guid>
     /// </summary>
     public bool IsUnfinished { get; private set; }
 
+    /// <summary>The endodontic record (canals, working lengths, séance) — null for every act that recorded none.</summary>
+    public EndoRecord? Endo { get; private set; }
+
     /// <summary>Resulting tooth state for the odontogram (null = no state change, e.g. cleaning/consultation).</summary>
     public ToothCondition? ResultingCondition { get; private set; }
     public string? Surfaces { get; private set; }
@@ -172,7 +176,28 @@ public class DentalRecordAct : Entity<Guid>
                 }
             }
         }
+
+        Endo = input.Endo?.Normalize(_toothNumbers);
+        var endoRefusal = EndoRules.FirstRefusal(Endo);
+        if (endoRefusal is not null)
+            throw new ArgumentException(endoRefusal, nameof(input));
     }
+
+    /// <summary>This act stated as an input, every field carried — the one way to rebuild an act from itself.</summary>
+    public DentalRecordActInput ToInput() => new(
+        ProcedureTypeId,
+        ProcedureName,
+        Cost,
+        UnitCost,
+        IsPerTooth,
+        ToothNumbers.ToList(),
+        ResultingCondition,
+        Surfaces,
+        Note,
+        PonticToothNumbers.ToList(),
+        ImplantPilierToothNumbers.ToList(),
+        IsUnfinished,
+        Endo);
 
     // ⚠️ Delegates to ToothSurfaces: this method was byte-for-byte identical in ToothState and
     // DentalRecordAct, two entry points for the same string from the same picker.
@@ -210,6 +235,7 @@ public class DentalRecordAct : Entity<Guid>
 /// re-listing the positional arguments; <c>PlanCarriedActPricing</c> is the in-tree example.
 /// </para>
 /// </param>
+/// <param name="Endo">The endodontic record — see <see cref="DentalRecordAct.Endo"/>. Optional and last; a copy must carry it.</param>
 public sealed record DentalRecordActInput(
     Guid? ProcedureTypeId,
     string ProcedureName,
@@ -222,4 +248,5 @@ public sealed record DentalRecordActInput(
     string? Note,
     IReadOnlyList<int>? PonticToothNumbers = null,
     IReadOnlyList<int>? ImplantPilierToothNumbers = null,
-    bool IsUnfinished = false);
+    bool IsUnfinished = false,
+    EndoRecord? Endo = null);

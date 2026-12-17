@@ -338,6 +338,8 @@ public class DentalRecordActDto
     /// silently drop the act off « Suites à planifier ».</para>
     /// </summary>
     public bool IsUnfinished { get; set; }
+    /// <summary>The endodontic record, read back whole for <see cref="IsUnfinished"/>'s reason; null when none.</summary>
+    public EndoRecordDto? Endo { get; set; }
     public string? ResultingCondition { get; set; }
     public string? Surfaces { get; set; }
     public string? Note { get; set; }
@@ -372,6 +374,8 @@ public class DentalActInput
     /// means what it always meant — see <c>DentalRecordAct.IsUnfinished</c>.
     /// </summary>
     public bool IsUnfinished { get; set; }
+    /// <summary>The endodontic record; absent or null = none (every older caller). The fiche always sends it whole.</summary>
+    public EndoRecordDto? Endo { get; set; }
     /// <summary>Resulting odontogram state (ToothCondition name); null/empty/"Sain" = no odontogram entry.</summary>
     public string? ResultingCondition { get; set; }
     public string? Surfaces { get; set; }

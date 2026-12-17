@@ -3,7 +3,8 @@
 import { useMemo, useReducer } from "react"
 import { formatAmount, parseAmountInput, roundMillimes } from "@/lib/format"
 import { isBridgeUnit, parseSurfaces } from "@/components/odontogram-conditions"
-import type { DentalRecordDto, DentalRecordActDto, ProcedureTypeDto } from "@/lib/api/types"
+import type { DentalRecordDto, DentalRecordActDto, EndoRecordDto, ProcedureTypeDto } from "@/lib/api/types"
+import { followUnfinished } from "@/lib/endo/tooth-endo"
 
 /**
  * What one tooth of a bridge is. `pilier` is the **default** and is therefore not stored — the two lists on
@@ -163,6 +164,10 @@ export interface SessionAct {
    * act silently leaves « Suites à planifier ». `actFromDto` and the modal's payload are the two halves.</p>
    */
   isUnfinished: boolean
+  /** The act's endo record: stored blocks, plus blocks of removed teeth kept aside. Read back and sent whole. */
+  endo: EndoRecordDto | null
+  /** A new card seeds teeth with no block; a reopened one does not. */
+  endoSeeds: boolean
   /** The card is showing the catalogue instead of its act. */
   picking: boolean
 }
@@ -185,6 +190,8 @@ const emptyAct = (key: string): SessionAct => ({
   addToPlan: false,
   // Off by default, always: an act is unfinished only because somebody said so.
   isUnfinished: false,
+  endo: null,
+  endoSeeds: true,
   toothNumbers: [],
   ponticTeeth: [],
   implantPilierTeeth: [],
@@ -579,6 +586,8 @@ function actFromDto(a: DentalRecordActDto, key: string): SessionAct {
     // ⚠️ Read back, never defaulted to false here: this is the dentist's own statement, and the payload sends
     // whatever this holds. An editor blind to the tick erases it on the next « Enregistrer ».
     isUnfinished: a.isUnfinished === true,
+    endo: a.endo ?? null,
+    endoSeeds: false,
     picking: false,
   }
 }
@@ -817,6 +826,10 @@ function reducer(state: SessionState, action: SessionAction): SessionState {
              */
             next.bridgeRolesAnswered = false
           }
+        }
+        // « Acte non terminé » moves the canals with it: closed ⇄ en cours, unless an obturation is recorded.
+        if (action.patch.isUnfinished !== undefined && action.patch.isUnfinished !== act.isUnfinished) {
+          next.endo = followUnfinished(act.endo, next.isUnfinished)
         }
         return next
       })

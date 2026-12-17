@@ -11,6 +11,8 @@ import { formatAmount, formatDT, parseAmountInput } from "@/lib/format"
 import { conditionStyle, isBridgeUnit } from "@/components/odontogram-conditions"
 import { ActCatalogPicker } from "@/components/record/act-catalog-picker"
 import { ActDetailFields } from "@/components/record/act-detail-fields"
+import { EndoSection, type EndoSectionContext } from "@/components/record/endo/endo-section"
+import { isEndoAct } from "@/lib/endo/tooth-endo"
 import {
   actTotal,
   hasInvalidPrice,
@@ -117,6 +119,8 @@ interface ActCardProps {
   error?: string | null
   /** Marked when another act in the séance names the same procedure on the same teeth. */
   duplicate?: boolean
+  /** The patient's earlier fiches, for the endo section's seed; absent → no endo section. */
+  endoContext?: EndoSectionContext
   dispatch: (action: SessionAction) => void
   disabled?: boolean
 }
@@ -146,6 +150,7 @@ export function ActCard({
   addToPlanTarget,
   error,
   duplicate,
+  endoContext,
   dispatch,
   disabled,
 }: ActCardProps) {
@@ -593,6 +598,16 @@ export function ActCard({
                 />
                 <span className="min-w-0 text-xs font-medium leading-tight">À continuer une autre séance</span>
               </label>
+              )}
+
+              {endoContext && isEndoAct(act, procedureTypes) && (
+                <EndoSection
+                  act={act}
+                  ctx={endoContext}
+                  catalogue={procedureTypes}
+                  onPatch={(patch) => dispatch({ type: "patchAct", key: act.key, patch })}
+                  disabled={disabled}
+                />
               )}
 
               {/* ── the act's detail, folded but summarised, with « Changer d'acte » beside it ───────── */}

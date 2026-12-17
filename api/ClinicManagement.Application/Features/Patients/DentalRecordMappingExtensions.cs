@@ -47,6 +47,7 @@ public static class DentalRecordMappingExtensions
                 // tick sends it back false, and an ordinary re-save of the fiche marks the act finished with no
                 // gesture, no toast and no way to notice — it simply leaves « Suites à planifier ».
                 IsUnfinished = a.IsUnfinished,
+                Endo = EndoMapping.ToDto(a.Endo),
                 ResultingCondition = a.ResultingCondition?.ToString(),
                 Surfaces = a.Surfaces,
                 Note = a.Note

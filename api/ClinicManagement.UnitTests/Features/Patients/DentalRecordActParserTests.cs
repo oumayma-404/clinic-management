@@ -236,4 +236,108 @@ public class DentalRecordActParserTests
 
         Assert.Empty(DentalRecordActParser.BuildToothStates(parsed.Value!, PatientId, ClinicId, Intervention, RecordId));
     }
+
+    private static DentalActInput EndoInput(string condition, params (int Tooth, string State)[] canals)
+    {
+        var input = Input(
+            name: "Traitement de canal (dévitalisation)", teeth: canals.Select(c => c.Tooth).Distinct().ToArray(),
+            condition: condition);
+        input.Endo = new EndoRecordDto
+        {
+            Teeth = canals.GroupBy(c => c.Tooth).Select(g => new EndoToothDto
+            {
+                Tooth = g.Key,
+                Canals = g.Select((c, i) => new EndoCanalDto { Name = $"C{i + 1}", WorkingLengthMm = 20.5m, State = c.State })
+                    .ToList(),
+            }).ToList(),
+        };
+        return input;
+    }
+
+    [Fact]
+    public void Parse_Refuses_An_Out_Of_Range_Working_Length_With_Its_Sentence()
+    {
+        var input = EndoInput("TraitementDeCanal", (36, "Bouche"));
+        input.Endo!.Teeth[0].Canals[0].WorkingLengthMm = 45m;
+
+        var result = DentalRecordActParser.Parse(new[] { input });
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Longueur de travail du canal C1 (dent 36) : entre 5 et 40 mm.", result.Error);
+    }
+
+    [Fact]
+    public void Parse_Refuses_An_Unknown_Endo_Value()
+    {
+        var result = DentalRecordActParser.Parse(new[] { EndoInput("TraitementDeCanal", (36, "Ferme")) });
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Valeur inconnue pour l'état du canal C1 (dent 36) : « Ferme ».", result.Error);
+    }
+
+    [Fact]
+    public void Parse_Trims_The_Endo_Record_To_The_Acts_Own_Teeth()
+    {
+        var input = EndoInput("TraitementDeCanal", (36, "Bouche"), (46, "Bouche"));
+        input.ToothNumbers = new List<int> { 36 };
+
+        var result = DentalRecordActParser.Parse(new[] { input });
+
+        Assert.Equal(new[] { 36 }, result.Value!.Single().Endo!.Teeth.Select(t => t.Tooth));
+    }
+
+    [Fact]
+    public void Parse_Leaves_An_Act_With_No_Endo_Without_One()
+    {
+        Assert.Null(DentalRecordActParser.Parse(new[] { Input() }).Value!.Single().Endo);
+    }
+
+    [Fact]
+    public void BuildToothStates_Charts_The_Canal_Treatment_Only_On_The_Tooth_Whose_Canals_Are_Closed()
+    {
+        var parsed = DentalRecordActParser.Parse(new[]
+        {
+            EndoInput("TraitementDeCanal", (36, "Bouche"), (36, "NonAccessible"), (46, "Bouche"), (46, "EnCours")),
+        });
+
+        var states = DentalRecordActParser
+            .BuildToothStates(parsed.Value!, PatientId, ClinicId, Intervention, RecordId)
+            .ToList();
+
+        var state = Assert.Single(states);
+        Assert.Equal(36, state.ToothNumber);
+        Assert.Equal(ToothCondition.TraitementDeCanal, state.Condition);
+    }
+
+    [Fact]
+    public void BuildToothStates_Withholds_The_Canal_Treatment_On_An_Unfinished_Act_With_No_Canal_Listed()
+    {
+        var input = Input(name: "Traitement de canal (dévitalisation)", teeth: new[] { 36 }, condition: "TraitementDeCanal");
+        input.IsUnfinished = true;
+        input.Endo = new EndoRecordDto { Teeth = new() { new EndoToothDto { Tooth = 36, Pulp = "Necrose" } } };
+        var parsed = DentalRecordActParser.Parse(new[] { input });
+
+        Assert.Empty(DentalRecordActParser.BuildToothStates(parsed.Value!, PatientId, ClinicId, Intervention, RecordId));
+    }
+
+    [Fact]
+    public void BuildToothStates_Charts_A_Legacy_Unfinished_Act_With_No_Endo_Record_As_Before()
+    {
+        var input = Input(name: "Traitement de canal (dévitalisation)", teeth: new[] { 36 }, condition: "TraitementDeCanal");
+        input.IsUnfinished = true;
+        var parsed = DentalRecordActParser.Parse(new[] { input });
+
+        var state = Assert.Single(DentalRecordActParser.BuildToothStates(parsed.Value!, PatientId, ClinicId, Intervention, RecordId));
+        Assert.Equal(ToothCondition.TraitementDeCanal, state.Condition);
+    }
+
+    [Fact]
+    public void BuildToothStates_Charts_Any_Other_Condition_Whatever_The_Canals_Say()
+    {
+        var parsed = DentalRecordActParser.Parse(new[] { EndoInput("Obturation", (36, "EnCours")) });
+
+        var state = Assert.Single(DentalRecordActParser
+            .BuildToothStates(parsed.Value!, PatientId, ClinicId, Intervention, RecordId));
+        Assert.Equal(ToothCondition.Obturation, state.Condition);
+    }
 }

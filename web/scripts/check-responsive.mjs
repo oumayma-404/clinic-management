@@ -4844,6 +4844,61 @@ check(
 );
 
 check(
+  "endo-fold-has-one-owner",
+  "N68",
+  "An act's endo record is read inside `lib/endo/` only — never `.endo.teeth` / `.endo?.session` in a component",
+  "The endo record has rules a reader must not re-derive: a tooth is « bouché » only when every canal is closed " +
+    "and one is filled, a carried act seeds from the last séance, and a canal list may be absent. `lib/endo/` " +
+    "states them once (`toothEndoHistory`, `canalLengthsLine`, `effectiveEndoBlocks`); a component folding the " +
+    "payload itself is the second copy that drifts — the odontogram and the fiche would then disagree about " +
+    "whether a tooth is finished.",
+  () => {
+    const OWNER = "lib/endo/";
+    const files = tsx().filter((f) => !rel(f).startsWith(OWNER));
+    const hits = scanLines(files, /\.endo\??\.[A-Za-z_]/);
+    if (!ALL_FILES.some((f) => rel(f) === "lib/endo/tooth-endo.ts")) {
+      return [{ file: "lib/endo/tooth-endo.ts", text: "missing — the owner this check protects is gone; retarget it" }];
+    }
+    return hits.map((h) => ({ ...h, text: `reads the endo payload outside \`${OWNER}\`: ${h.full}` }));
+  },
+);
+
+check(
+  "endo-passes-through-whole",
+  "N69",
+  "The fiche reads an act's `endo` back whole and sends it through `endoToSave`, never as a rebuilt object",
+  "`SetActs` replaces the whole act list, so the editor is what keeps the endo record alive. N36 asserts the key " +
+    "travels both ways; this asserts it travels WHOLE: an `endo: { teeth: … }` literal on either side drops every " +
+    "field it does not list (the séance chips, a canal's cône) on the next ordinary save, with no error.",
+  () => {
+    const READER = "components/record/use-session-acts.ts";
+    const WRITER = "components/patient-record-modal.tsx";
+    const hits = [];
+    const sides = [
+      [READER, /^\s*endo:\s*a\.endo\s*\?\?\s*null,?\s*$/, "`endo: a.endo ?? null`"],
+      [WRITER, /^\s*endo:\s*endoToSave\(/, "`endo: endoToSave(…)`"],
+    ];
+    for (const [p, shape, want] of sides) {
+      const file = ALL_FILES.find((f) => rel(f) === p);
+      if (!file) {
+        hits.push({ file: p, text: "missing — a file this check guards is gone; retarget it" });
+        continue;
+      }
+      const lines = read(file).split(/\r?\n/);
+      const masked = commentMask(lines);
+      const found = lines
+        .map((l, i) => ({ l, i }))
+        .filter(({ l, i }) => !masked[i] && /^\s*endo:\s*\S/.test(l) && !/^\s*endo:\s*(?:Endo\w*|null,?\s*$)/.test(l));
+      if (found.length === 0) hits.push({ file: p, text: `no \`endo:\` value found — expected ${want}; this check is blind` });
+      for (const { l, i } of found) {
+        if (!shape.test(l)) hits.push({ file: p, line: i + 1, text: `\`endo\` is rebuilt instead of passed whole — expected ${want}: ${l.trim()}` });
+      }
+    }
+    return hits;
+  },
+);
+
+check(
   "record-door-routes-by-kind",
   "N64",
   "A saved record opens on its own editor: a saisie libre on its sheet, a fiche on the fiche modal",
