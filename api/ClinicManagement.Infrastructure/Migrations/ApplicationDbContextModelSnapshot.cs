@@ -656,6 +656,10 @@ namespace ClinicManagement.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(6);
 
+                    b.Property<string>("ReferralCode")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
                     b.Property<decimal>("StampDutyAmount")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 3)
@@ -701,6 +705,10 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.HasIndex("Code")
                         .IsUnique()
                         .HasFilter("\"Code\" IS NOT NULL");
+
+                    b.HasIndex("ReferralCode")
+                        .IsUnique()
+                        .HasFilter("\"ReferralCode\" IS NOT NULL");
 
                     b.ToTable("Clinics", (string)null);
                 });
@@ -1467,6 +1475,10 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.Property<string>("Phone")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
+
+                    b.Property<string>("ReferralCode")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
@@ -4430,6 +4442,61 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.ToTable("RecurringExpenses", (string)null);
                 });
 
+            modelBuilder.Entity("ClinicManagement.Domain.Entities.Referral", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CodeUsed")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ReferredClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RewardAppliedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("RewardNoticedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("RewardPercent")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("RewardPeriodId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("integer");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClinicId");
+
+                    b.HasIndex("ReferredClinicId")
+                        .IsUnique();
+
+                    b.HasIndex("RewardPeriodId");
+
+                    b.ToTable("Referrals", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Referrals_NotSelf", "\"ClinicId\" <> \"ReferredClinicId\"");
+                        });
+                });
+
             modelBuilder.Entity("ClinicManagement.Domain.Entities.RelayIncident", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5277,6 +5344,10 @@ namespace ClinicManagement.Infrastructure.Migrations
 
                     b.Property<int>("Kind")
                         .HasColumnType("integer");
+
+                    b.Property<decimal?>("ListAmount")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
 
                     b.Property<int?>("Method")
                         .HasColumnType("integer");
@@ -6890,6 +6961,21 @@ namespace ClinicManagement.Infrastructure.Migrations
                     b.HasOne("ClinicManagement.Domain.Entities.Clinic", null)
                         .WithMany()
                         .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ClinicManagement.Domain.Entities.Referral", b =>
+                {
+                    b.HasOne("ClinicManagement.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ClinicManagement.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ReferredClinicId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
