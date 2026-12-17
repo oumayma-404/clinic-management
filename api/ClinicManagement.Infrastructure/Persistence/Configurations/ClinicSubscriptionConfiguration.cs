@@ -40,6 +40,13 @@ public class ClinicSubscriptionConfiguration : IEntityTypeConfiguration<ClinicSu
         builder.Property(s => s.SuspendedBy)
             .HasMaxLength(ClinicSubscription.MaxActorLength);
 
+        // Off until the vendor switches it on (owner, 2026-11-30); the migration fills existing rows with false.
+        builder.Property(s => s.RemindersIncluded)
+            .IsRequired();
+
+        builder.Property(s => s.RemindersIncludedChangedBy)
+            .HasMaxLength(ClinicSubscription.MaxActorLength);
+
         builder.Property(s => s.CreatedAt)
             .IsRequired();
 

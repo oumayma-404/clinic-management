@@ -6,11 +6,11 @@ import { join } from "node:path"
  *
  * ⚠️ **No credential is hard-coded here, and that is deliberate rather than tidy.** This repository's own
  * convention is explicit — `appsettings.json` carries « SECRET — do NOT commit a value here » where a
- * connection string would go — and a password plus a TOTP secret in a git history is permanent, survives a
+ * connection string would go — and a password in a git history is permanent, survives a
  * change of repository visibility, and belongs to an **admin** account on a database holding real-shaped
  * patient data. So they are read, in order, from:
  *
- *   1. the environment (`CLINIC_PASSWORD`, `CLINIC_TOTP_SECRET`, …) — what CI supplies;
+ *   1. the environment (`CLINIC_EMAIL`, `CLINIC_PASSWORD`, …) — what CI supplies;
  *   2. `e2e/credentials.local.json`, which `.gitignore` excludes — what a developer keeps on their machine.
  *
  * With neither present the suite **fails at setup with instructions**, rather than signing in as nobody and
@@ -22,6 +22,7 @@ type LocalCredentials = {
   api?: string
   email?: string
   password?: string
+  /** Only for an account that turned the (optional) second factor on in « Sécurité ». */
   totpSecret?: string
   clinicId?: string
 }
@@ -63,10 +64,10 @@ const HOW_TO = `
 Supply the QA account one of two ways.
 
   1 · environment (what CI does)
-        CLINIC_EMAIL=…  CLINIC_PASSWORD=…  CLINIC_TOTP_SECRET=…  npx playwright test
+        CLINIC_EMAIL=…  CLINIC_PASSWORD=…  [CLINIC_TOTP_SECRET=…]  npx playwright test
 
   2 · a local file, git-ignored — cp e2e/credentials.local.example.json e2e/credentials.local.json
-        { "email": "…", "password": "…", "totpSecret": "…", "clinicId": "…" }
+        { "email": "…", "password": "…", "clinicId": "…", "totpSecret": "only if the account turned 2FA on" }
 
 On a developer machine the values are the throwaway dev admin recorded in
 ~/.claude/skills/clinic-browser/SKILL.md. They are NOT in this repository, on purpose.
@@ -84,13 +85,13 @@ export const ACCOUNT = {
   get password() {
     return required("the account password", "CLINIC_PASSWORD", process.env.CLINIC_PASSWORD ?? local.password)
   },
-  get totpSecret() {
-    // ⚠️ Whitespace-stripped: the API issues the secret grouped in fours for a human to type, and a value
-    // pasted in that form into an env var fails as an arithmetically-correct-looking wrong code.
-    return required(
-      "the account's TOTP secret",
-      "CLINIC_TOTP_SECRET",
-      (process.env.CLINIC_TOTP_SECRET ?? local.totpSecret)?.replace(/\s/g, ""),
-    ).toUpperCase()
+  /**
+   * The second factor is OPTIONAL since 2026-11-28 (`sign-in-without-authenticator`): an account that never turned it
+   * on signs in with e-mail + password, and this is `undefined`. An account that did keeps being asked for a code.
+   * ⚠️ Whitespace-stripped: the API issues the secret grouped in fours for a human to type.
+   */
+  get totpSecret(): string | undefined {
+    const raw = (process.env.CLINIC_TOTP_SECRET ?? local.totpSecret)?.replace(/\s/g, "")
+    return raw ? raw.toUpperCase() : undefined
   },
 }

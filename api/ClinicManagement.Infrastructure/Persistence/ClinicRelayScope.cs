@@ -24,6 +24,7 @@ public static class ClinicRelayScope
         [nameof(NotificationDismissal)] = "who cleared which bell row",
         [nameof(StaffMessage)] = "the cabinet's chat keeps working during a cut (staff-chat FR-8)",
         [nameof(StaffChatReadMarker)] = "who read which chat thread",
+        [nameof(AttendanceTerminal)] = "the cabinet's bornes, so the PC's copy names the same devices (pointage-borne)",
     };
 
     /// <summary>Never carried. The archive's exclusions minus <see cref="Added"/>, plus what only the cloud may hold.</summary>
@@ -64,6 +65,13 @@ public static class ClinicRelayScope
                 nameof(User.LockoutEnd),
             },
             [nameof(Clinic)] = ClinicArchiveScope.Redacted[nameof(Clinic)].ToArray(),
+        };
+
+    /// <summary>Columns a PC de secours return never overwrites on a row the cloud holds: a patient's « N° », once given.</summary>
+    public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> ReturnKept =
+        new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+        {
+            [nameof(Patient)] = new[] { nameof(Patient.Number) },
         };
 
     private static readonly object Gate = new();

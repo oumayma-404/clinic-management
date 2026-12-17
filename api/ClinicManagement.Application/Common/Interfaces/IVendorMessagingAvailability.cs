@@ -37,4 +37,14 @@ public interface IVendorMessagingAvailability
     /// deployment that does not sell messaging.</para>
     /// </summary>
     bool CanOnboardCabinets { get; }
+
+    /// <summary>
+    /// Is WhatsApp offered at all — on every deployment kind (owner, 2026-11-30: « we will not support WhatsApp for
+    /// now »)? Configuration <c>Reminders:WhatsApp:Offered</c>, <b>false unless set</b>.
+    ///
+    /// <para>Off, the WhatsApp channel resolves as disabled for every cabinet (nothing is enqueued, a queued row is
+    /// parked by the dispatcher), <see cref="CanOnboardCabinets"/> is false, and every screen hides WhatsApp. The code
+    /// stays: setting the key to <c>true</c> brings the sending and the screens back together.</para>
+    /// </summary>
+    bool OffersWhatsApp { get; }
 }

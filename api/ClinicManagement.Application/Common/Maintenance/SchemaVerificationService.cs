@@ -1,6 +1,7 @@
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Services;
+using ClinicManagement.Application.Features.Messaging;
 
 namespace ClinicManagement.Application.Common.Maintenance;
 
@@ -900,6 +901,7 @@ public class SchemaVerificationService
             findings.Add(NotApplicableIn(scope, "monthly-allowance-matches-ledger", NoTablesYet));
             findings.Add(NotApplicableIn(scope, "messaging-month-covers-every-clinic", NoTablesYet));
             findings.Add(NotApplicableIn(scope, "messaging-allowance-entry-has-one-form", NoTablesYet));
+            findings.Add(NotApplicableIn(scope, "carried-in-matches-chain", NoTablesYet));
             return;
         }
 
@@ -979,6 +981,84 @@ public class SchemaVerificationService
                   + "readable top-up (unknown kind, negative figure, top-up of zero, or a month that is not "
                   + "AAAA-MM) — some write path bypassed MessagingAllowanceEntry.Create",
             malformed == 0 ? SchemaVerificationSeverity.Info : SchemaVerificationSeverity.Drift));
+
+        VerifyCarryOver(messaging, findings);
+    }
+
+    /// <summary>
+    /// <c>carried-in-matches-chain</c> — every month's carried-in balance is what the month before it left over
+    /// (owner, 2026-11-30: unused messages roll over), re-derived through the <b>real</b>
+    /// <see cref="MessagingCarryOver.CarriedInto(string, string, int?, int, int, IReadOnlyList{MessagingAllowanceLedgerEntry})"/>.
+    ///
+    /// <para>⚠️ <b>Drift only for the CURRENT month.</b> The daily pass reconciles today's row and a refold rewrites every
+    /// month from the change on, so a wrong current row is something a run can repair; a closed month is never rewritten
+    /// by either, so a past mismatch (a send counted on last month's row a moment after this one was created) is stated
+    /// with its count and left at Info — a check that cannot go green is one nobody reads.</para>
+    /// </summary>
+    private static void VerifyCarryOver(MessagingAllowanceFacts messaging, List<SchemaVerificationFinding> findings)
+    {
+        const string scope = "Messaging allowances";
+
+        if (!messaging.CarriedInPresent)
+        {
+            findings.Add(NotApplicableIn(
+                scope, "carried-in-matches-chain", "ClinicMessagingMonths.CarriedInMessages does not exist yet"));
+            return;
+        }
+
+        var chained = 0;
+        var currentWrong = 0;
+        var pastWrong = 0;
+
+        foreach (var cabinet in messaging.Cabinets)
+        {
+            StoredMessagingMonth? previous = null;
+            foreach (var month in cabinet.Months.OrderBy(m => m.MonthKey, StringComparer.Ordinal))
+            {
+                // A pre-roll-over row (null) is never rewritten into the chain: nothing to compare.
+                if (month.CarriedInMessages is { } stored)
+                {
+                    chained++;
+                    var expected = previous is null
+                        ? 0
+                        : MessagingCarryOver.CarriedInto(
+                            month.MonthKey,
+                            previous.MonthKey,
+                            previous.CarriedInMessages,
+                            previous.AllowanceMessages,
+                            previous.ConsumedMessages,
+                            cabinet.Entries);
+
+                    if (stored != expected)
+                    {
+                        if (string.Equals(month.MonthKey, messaging.CurrentMonthKey, StringComparison.Ordinal))
+                        {
+                            currentWrong++;
+                        }
+                        else
+                        {
+                            pastWrong++;
+                        }
+                    }
+                }
+
+                previous = month;
+            }
+        }
+
+        var aside = pastWrong == 0
+            ? string.Empty
+            : $" ({pastWrong} closed month(s) differ from their predecessor; closed months are not rewritten)";
+
+        findings.Add(new SchemaVerificationFinding(
+            scope,
+            "carried-in-matches-chain",
+            currentWrong == 0
+                ? $"{chained} counting row(s) carry exactly what the month before left over{aside}"
+                : $"{currentWrong} cabinet(s) carry into {messaging.CurrentMonthKey} a balance that is not what last "
+                  + $"month left over{aside} — some write path set CarriedInMessages without MessagingCarryOver; "
+                  + "the daily pass corrects it at 06:00 Tunis",
+            currentWrong == 0 ? SchemaVerificationSeverity.Info : SchemaVerificationSeverity.Drift));
     }
 
     /// <summary>Mirrors <c>MessagingAllowanceEntry.Create</c>'s guards, which are private to the entity.</summary>

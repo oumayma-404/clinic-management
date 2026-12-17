@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Rappels — panneau Modifier le message</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:oklch(0.485 0.101 234)}a:hover{color:oklch(0.40 0.10 234)}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; position: relative; font-family: Geist, system-ui, sans-serif; color: oklch(0.205 0.020 236); background: oklch(0.977 0.011 230); overflow: hidden">
+
+  <!-- The page behind, dimmed: the band and the list stay recognisable so the user knows where they are. -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: flex">
+    <div style="width: 248px; background: oklch(0.965 0.014 230); border-right: 1px solid oklch(0.91 0.013 230)"></div>
+    <div style="flex: 1; padding: 80px 28px 24px; display: flex; flex-direction: column; gap: 16px">
+      <div style="width: 160px; height: 30px; border-radius: 8px; background: oklch(0.92 0.012 230)"></div>
+      <div style="height: 110px; border-radius: 14px; background: white; border: 1px solid oklch(0.91 0.013 230)"></div>
+      <div style="height: 34px; width: 520px; border-radius: 999px; background: oklch(0.94 0.012 230)"></div>
+      <div style="flex: 1; border-radius: 14px; background: white; border: 1px solid oklch(0.91 0.013 230)"></div>
+    </div>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: oklch(0.205 0.020 236 / 0.35)"></div>
+
+  <!-- The sheet: everything about the message in one place, with what the patient will read right beside it. -->
+  <aside aria-label="Message de rappel" style="position: absolute; top: 0; right: 0; bottom: 0; width: 520px; background: white; box-shadow: -12px 0 40px oklch(0.205 0.020 236 / 0.18); display: flex; flex-direction: column">
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 18px 24px; border-bottom: 1px solid oklch(0.93 0.012 230)">
+      <h2 style="margin: 0; font-size: 18px; font-weight: 600">Message de rappel</h2>
+      <button type="button" aria-label="Fermer" style="width: 44px; height: 44px; border-radius: 10px; border: none; background: transparent; font-size: 20px; color: oklch(0.50 0.021 234)">✕</button>
+    </div>
+
+    <div style="flex: 1; min-height: 0; overflow: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 22px">
+      <label style="display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 15px; font-weight: 500">
+        Envoyer un SMS aux patients avant leur rendez-vous
+        <span role="switch" aria-checked="true" style="flex: none; width: 46px; height: 26px; border-radius: 999px; background: oklch(0.485 0.101 234); position: relative"><span style="position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 999px; background: white"></span></span>
+      </label>
+
+      <fieldset style="border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+        <legend style="font-size: 14px; font-weight: 500; padding: 0; margin-bottom: 10px">Quand l'envoyer</legend>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px">
+          <button type="button" style="height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid oklch(0.91 0.013 230); background: white; font: inherit; font-size: 14px">2 jours avant</button>
+          <button type="button" aria-pressed="true" style="height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid oklch(0.485 0.101 234); background: oklch(0.485 0.101 234); color: white; font: inherit; font-size: 14px; font-weight: 500">La veille</button>
+          <button type="button" style="height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid oklch(0.91 0.013 230); background: white; font: inherit; font-size: 14px">12 h avant</button>
+          <button type="button" style="height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid oklch(0.91 0.013 230); background: white; font: inherit; font-size: 14px">6 h avant</button>
+        </div>
+      </fieldset>
+
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <label for="msg" style="font-size: 14px; font-weight: 500">Message</label>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px">
+          <button type="button" style="height: 30px; padding: 0 10px; border-radius: 8px; border: none; background: oklch(0.955 0.012 230); font: inherit; font-size: 13px">+ Patient</button>
+          <button type="button" style="height: 30px; padding: 0 10px; border-radius: 8px; border: none; background: oklch(0.955 0.012 230); font: inherit; font-size: 13px">+ Date et heure</button>
+          <button type="button" style="height: 30px; padding: 0 10px; border-radius: 8px; border: none; background: oklch(0.955 0.012 230); font: inherit; font-size: 13px">+ Acte</button>
+          <button type="button" style="height: 30px; padding: 0 10px; border-radius: 8px; border: none; background: oklch(0.955 0.012 230); font: inherit; font-size: 13px">+ Cabinet</button>
+        </div>
+        <textarea id="msg" rows="3" style="font: inherit; font-size: 14px; line-height: 1.5; padding: 10px 12px; border-radius: 10px; border: 1px solid oklch(0.91 0.013 230); resize: none">Rappel : {patient}, vous avez un rendez-vous le {date} chez {clinic}.</textarea>
+        <div style="text-align: right; font-family: 'Geist Mono', monospace; font-size: 12px; color: oklch(0.50 0.021 234)">92 / 157 caractères · 1 SMS</div>
+      </div>
+
+      <!-- The preview is drawn as a phone screen: the one thing a dentist checks is « does it read right on a phone ». -->
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div style="font-size: 14px; font-weight: 500">Ce que reçoit le patient</div>
+        <div style="align-self: center; width: 280px; border-radius: 28px; border: 8px solid oklch(0.26 0.02 236); background: oklch(0.975 0.006 230); padding: 18px 14px 26px">
+          <div style="text-align: center; font-size: 11px; color: oklch(0.50 0.021 234); margin-bottom: 10px">APEXA · maintenant</div>
+          <div style="background: oklch(0.93 0.012 230); border-radius: 16px 16px 16px 4px; padding: 10px 12px; font-size: 13px; line-height: 1.45">Rappel : Nadia Jelassi, vous avez un rendez-vous le 05/12/2026 à 14:00 chez Cabinet Dr Sellami.</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid oklch(0.93 0.012 230); background: white">
+      <button type="button" style="height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid oklch(0.91 0.013 230); background: white; font: inherit; font-size: 14px">Annuler</button>
+      <button type="button" style="height: 44px; padding: 0 22px; border-radius: 10px; border: none; background: oklch(0.485 0.101 234); color: white; font: inherit; font-size: 14px; font-weight: 600">Enregistrer</button>
+    </div>
+  </aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

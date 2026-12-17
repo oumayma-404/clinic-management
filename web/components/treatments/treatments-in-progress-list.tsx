@@ -440,6 +440,7 @@ export function TreatmentsInProgressList({ onTotalChange, searchTerm }: Treatmen
           presetPatientName={booking.plan.patientName ?? undefined}
           presetPlanId={booking.plan.id}
           presetPlanActs={booking.presets}
+          defaultDoctorId={booking.plan.doctorId ?? undefined}
           defaultDay={booking.defaultDay}
           onSuccess={() => {
             setBooking(null)

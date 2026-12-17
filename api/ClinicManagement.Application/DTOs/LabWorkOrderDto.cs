@@ -10,8 +10,24 @@ public class LabWorkOrderDto
     public Guid PatientId { get; set; }
     public string? PatientName { get; set; }
 
-    /// <summary>The séance this prothèse belongs to, or null (AC-23). Drives the « Voir le RDV » link.</summary>
+    /// <summary>The bon's « RDV de pose », or null (<c>lab-order-fitting-booking</c>). Drives « Pose le … ».</summary>
     public Guid? AppointmentId { get; set; }
+
+    /// <summary>
+    /// <c>LabFittingState</c>'s member name — <c>ToSchedule</c> · <c>Booked</c> · <c>Passed</c> · <c>Fitted</c>.
+    /// Derived per request by <c>LabOrderFittingProjection</c>; the client never re-derives it from dates.
+    /// </summary>
+    public string FittingState { get; set; } = "ToSchedule";
+
+    /// <summary>When the pose is (or was), for <c>Booked</c> and <c>Passed</c>; null otherwise.</summary>
+    public DateTime? FittingAppointmentAt { get; set; }
+
+    /// <summary>
+    /// The patient's next booked visit, when there is a pose to book — « Rattacher au RDV du … ». Null when the
+    /// pose is booked, the bon is « Posé », or the patient has nothing booked.
+    /// </summary>
+    public Guid? PatientNextAppointmentId { get; set; }
+    public DateTime? PatientNextAppointmentAt { get; set; }
 
     public int? ToothNumber { get; set; }
 

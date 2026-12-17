@@ -16,7 +16,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -33,13 +32,19 @@ import {
 import { seedCost, type OdontogramPlanSeed, type SeedCandidate } from "@/components/odontogram-plan-seed"
 import { useProcedureTypes } from "@/lib/hooks/use-catalogues"
 import { groupProceduresByCategory } from "@/components/procedure-categories"
-import { patientsApi } from "@/lib/api/patients"
-import type { TreatmentPlanDto, PatientDto, ProcedureTypeDto } from "@/lib/api/types"
+import { PatientPicker } from "@/components/patients/patient-picker"
+import { ModeSegmented } from "@/components/ui/mode-segmented"
+import { NewPatientFields } from "@/components/patients/new-patient-fields"
+import { DuplicatePatientDialog } from "@/components/patients/duplicate-patient-dialog"
+import { useInlineNewPatient, type InlineNewPatientSnapshot } from "@/lib/hooks/use-inline-new-patient"
+import type { TreatmentPlanDto, ProcedureTypeDto } from "@/lib/api/types"
 import { formatAmount, formatDT, formatDateTime, parseAmountInput, quoteFr, todayLocalIso } from "@/lib/format"
 import { addMonths, format, parseISO } from "date-fns"
 import { ToothMultiSelect } from "@/components/tooth-multiselect"
 import { conditionStyle } from "@/components/odontogram-conditions"
 import { cn } from "@/lib/utils"
+import { useDoctors } from "@/lib/hooks/use-doctors"
+import { PractitionerSelect, isGroupPractice } from "@/components/practitioner-select"
 import { actRemovalPlan, type ActRemovalPlan } from "@/components/treatment-plans/plan-next-action"
 import { REFUND_DECLINED, usePlanRefundConfirm } from "@/components/treatment-plans/plan-refund-confirm"
 import { Consequences } from "@/components/treatment-plans/plan-consequences"
@@ -93,6 +98,9 @@ export type TreatmentPlanSeedLine = OdontogramPlanSeed
 /** What the devis editor hands the shell (`clinic-pc-copy` D23): the screen, and the copy it was opened against. */
 interface CarriedPlanForm {
   patientId: string
+  /** « Nouveau patient » on a new devis — the walk-in's fields and, once created, its id. */
+  isNewPatient: boolean
+  newPatient: InlineNewPatientSnapshot
   title: string
   notes: string
   lines: PlanLineRow[]
@@ -145,14 +153,28 @@ export function TreatmentPlanFormModal({
   seedLines,
   onSuccess,
 }: TreatmentPlanFormModalProps) {
-  const [patients, setPatients] = useState<PatientDto[]>([])
   // The shared act catalogue, read on the first open and cached after.
   const catalogue = useProcedureTypes({ enabled: open })
   const procedureTypes = catalogue.items
-  const [patientsFailed, setPatientsFailed] = useState(false)
-  /** One of the picker reads failed — never conflated with "the catalogue is empty". */
-  const pickersFailed = patientsFailed || catalogue.failed
   const [patientId, setPatientId] = useState("")
+  /**
+   * « Nouveau patient » on a new devis (guided-first-days D): a devis is often the first thing a new patient gets,
+   * and the only way used to be to leave this form, create the patient, and start again. Created once, after the
+   * rest of the form is valid, and reused by every retry (`useInlineNewPatient`).
+   */
+  const [isNewPatient, setIsNewPatient] = useState(false)
+  const newPatient = useInlineNewPatient()
+  const [duplicatePatientPrompt, setDuplicatePatientPrompt] = useState<string | null>(null)
+  /**
+   * Cabinet de groupe A6 — who the new devis is credited to. Null = untouched: the signed-in dentist, else nobody
+   * named (the server then falls back to the caller's own record). Only offered and sent at 2+ dentists.
+   */
+  const [planDoctorChoice, setPlanDoctorChoice] = useState<string | null>(null)
+  const { doctors, allDoctors, currentUserDoctor } = useDoctors()
+  const groupPractice = isGroupPractice(doctors)
+  const planDoctorId =
+    planDoctorChoice
+    ?? (currentUserDoctor?.id && doctors.some((d) => d.id === currentUserDoctor.id) ? currentUserDoctor.id : "")
   const [title, setTitle] = useState("")
   const [notes, setNotes] = useState("")
   const [lines, setLines] = useState<LineRow[]>([emptyLine()])
@@ -248,27 +270,6 @@ export function TreatmentPlanFormModal({
   /** The catalogue grouped by discipline — shared with the booking and fiche pickers, never re-derived. */
   const procedureGroups = useMemo(() => groupProceduresByCategory(procedureTypes), [procedureTypes])
 
-  /*
-   * The three lists this editor picks from — and, crucially, **whether each read failed**.
-   *
-   * ⚠️ Both used to end in `.catch(() => setX([]))`. On a devis editor that is not a soft degradation: an
-   * empty « Mes actes » leaves the practitioner typing a désignation and a fee by hand, so the plan is created
-   * with no `procedureTypeId` — no procédure when the act is later booked. An empty patient list on the create
-   * path is worse: the form's only required field has no selectable value, and « aucun patient » in a clinic
-   * with three hundred reads as the software having lost them.
-   */
-  const loadPickers = useCallback(async () => {
-    if (presetPatientId) {
-      setPatientsFailed(false)
-      return
-    }
-    try {
-      setPatients(await patientsApi.list({ limit: 500 }))
-      setPatientsFailed(false)
-    } catch {
-      setPatientsFailed(true)
-    }
-  }, [presetPatientId])
 
   /** Whether the échéancier was edited by hand — only then is it sent (F9). */
   const [installmentsTouched, setInstallmentsTouched] = useState(false)
@@ -347,11 +348,17 @@ export function TreatmentPlanFormModal({
     dirty: true,
     state: {
       patientId, title, notes, lines, installments, installmentsTouched,
+      isNewPatient, newPatient: newPatient.snapshot(),
       placeholderTitle: storedPlaceholderTitleRef.current,
       opened: openedRef.current,
     },
-    restore: (s) => {
-      if (!editingPlan) setPatientId(s.patientId)
+    restore: (s, draft) => {
+      if (!editingPlan) {
+        setPatientId(s.patientId)
+        // A devis draft from before « Nouveau patient » existed here carries neither.
+        setIsNewPatient(s.isNewPatient ?? false)
+        newPatient.restore(s.newPatient, draft.origin !== window.location.origin)
+      }
       setTitle(s.title)
       setNotes(s.notes)
       setLines(s.lines.length > 0 ? s.lines : [emptyLine()])
@@ -375,12 +382,14 @@ export function TreatmentPlanFormModal({
     if (hydratedForRef.current === key) return
     hydratedForRef.current = key
 
-    void loadPickers()
-
     if (editingPlan) {
       hydrateFrom(editingPlan)
     } else {
       setPatientId(presetPatientId ?? "")
+      setIsNewPatient(false)
+      setPlanDoctorChoice(null)
+      newPatient.reset()
+      setDuplicatePatientPrompt(null)
       openedRef.current = null
       setTakenOver([])
       const seeded = seedLines && seedLines.length > 0
@@ -416,7 +425,7 @@ export function TreatmentPlanFormModal({
     conflict.reset()
     // Seeds once when the dialog opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `conflict.reset` is stable; listing it re-seeds
-  }, [open, editingPlan, presetPatientId, seedLines, loadPickers])
+  }, [open, editingPlan, presetPatientId, seedLines])
 
   const updateLine = (index: number, patch: Partial<LineRow>) => {
     setLines((prev) => prev.map((l, i) => (i === index ? { ...l, ...patch } : l)))
@@ -753,8 +762,13 @@ export function TreatmentPlanFormModal({
       : "Ex. Réhabilitation prothétique"
   }, [lines])
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    void save(false)
+  }
+
+  /** The whole save. Re-entered by « Créer quand même » on a possible duplicate, with that answer granted. */
+  const save = async (allowDuplicatePatient: boolean) => {
     // AC-3.2: the first save after the app switched server is refused once; « Recharger » keeps the typing.
     if (carried.consumeSwitch()) {
       if (editingPlan) conflict.raise(carried.switchRefusal)
@@ -771,9 +785,16 @@ export function TreatmentPlanFormModal({
     // clearing its banner at the top of every submit can never reach a second 409 (`use-conflict.ts`).
     conflict.clearMessage()
 
-    if (!patientId) {
+    if (!isNewPatient && !patientId) {
       setError("Veuillez sélectionner un patient.")
       return
+    }
+    if (isNewPatient) {
+      const invalid = newPatient.validate()
+      if (invalid) {
+        setError(invalid)
+        return
+      }
     }
 
     /*
@@ -844,12 +865,28 @@ export function TreatmentPlanFormModal({
         })
         toast.success("Traitement mis à jour")
       } else {
+        // The patient last, once every check on the devis has passed — a refused devis must not leave a
+        // patient behind. A retry books onto the one already created (`useInlineNewPatient`).
+        let targetPatientId = patientId
+        if (isNewPatient) {
+          const created = await newPatient.ensureCreated(allowDuplicatePatient)
+          if (created.kind === "duplicate") {
+            setDuplicatePatientPrompt(created.message)
+            return
+          }
+          if (created.kind === "failed") {
+            setError(created.error)
+            return
+          }
+          targetPatientId = created.id
+        }
         const payload: CreateTreatmentPlanRequest = {
-          patientId,
+          patientId: targetPatientId,
           title: effectiveTitle,
           notes: notes.trim() || null,
           items: parsedLines.value,
           installments: parsedInstallments.value,
+          doctorId: groupPractice && planDoctorId ? planDoctorId : undefined,
         }
         const created = await treatmentPlansApi.create(payload)
         // Names the number: the evidence the devis is already live.
@@ -946,40 +983,55 @@ export function TreatmentPlanFormModal({
             </p>
           )}
 
-          {/* One notice for the three picker reads: they load together, they fail together in practice, and three
-              separate banners over one form would say the same thing three times. */}
-          {pickersFailed && (
-            <LoadFailureNotice
-              message="Les listes de sélection n'ont pas pu être chargées."
-              detail="Patients et actes peut-être incomplets."
-              onRetry={() => {
-                void loadPickers()
-                catalogue.retry()
-              }}
-            />
+          {catalogue.failed && (
+            <LoadFailureNotice message="Le catalogue des actes n'a pas pu être chargé." onRetry={catalogue.retry} />
           )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             {!(presetPatientId || isEditing) && (
-            <div className="space-y-1.5">
-              <Label htmlFor="patient">
-                Patient <span className="text-destructive">*</span>
-              </Label>
-                <Select value={patientId} onValueChange={setPatientId} disabled={loading}>
-                  <SelectTrigger id="patient">
-                    <SelectValue placeholder="Sélectionner un patient" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {patients.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.firstName} {p.lastName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+            <div className={cn("space-y-1.5", isNewPatient && "sm:col-span-2")}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {isNewPatient ? (
+                  <p className="text-sm font-medium">
+                    Patient <span className="text-destructive">*</span>
+                  </p>
+                ) : (
+                  <Label htmlFor="patient">
+                    Patient <span className="text-destructive">*</span>
+                  </Label>
+                )}
+                {/* Locked once the patient is created: switching back would orphan a real record. */}
+                <ModeSegmented
+                  ariaLabel="Type de patient"
+                  size="sm"
+                  disabled={newPatient.alreadyCreated || loading}
+                  value={isNewPatient ? "new" : "existing"}
+                  onChange={(mode) => {
+                    const isNew = mode === "new"
+                    setIsNewPatient(isNew)
+                    if (isNew) setPatientId("")
+                    else newPatient.clearFields()
+                  }}
+                  options={[
+                    { value: "existing", label: "Patient existant" },
+                    { value: "new", label: "Nouveau patient" },
+                  ]}
+                />
+              </div>
+              {isNewPatient ? (
+                <NewPatientFields patient={newPatient} idPrefix="plan-" savedWhat="le devis" disabled={loading} />
+              ) : (
+                <PatientPicker
+                  id="patient"
+                  value={patientId}
+                  onChange={(patient) => setPatientId(patient.id)}
+                  disabled={loading}
+                  emptyLabel="Sélectionner un patient"
+                />
+              )}
             </div>
             )}
-            <div className={cn("space-y-1.5", (presetPatientId || isEditing) && "sm:col-span-2")}>
+            <div className={cn("space-y-1.5", (presetPatientId || isEditing || isNewPatient) && "sm:col-span-2")}>
               <Label htmlFor="title">
                 Titre
               </Label>
@@ -991,6 +1043,17 @@ export function TreatmentPlanFormModal({
                 disabled={loading}
               />
             </div>
+            {/* Cabinet de groupe A6 — a devis typed at the desk is credited to the dentist named here. */}
+            {!isEditing && groupPractice && (
+              <PractitionerSelect
+                id="plan-doctor"
+                label="Praticien"
+                value={planDoctorId}
+                onChange={setPlanDoctorChoice}
+                allDoctors={allDoctors}
+                disabled={loading}
+              />
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -1679,6 +1742,20 @@ export function TreatmentPlanFormModal({
     </Dialog>
     <DiscardChangesDialog guard={guard} />
     {refundDialog}
+    <DuplicatePatientDialog
+      message={duplicatePatientPrompt}
+      patientName={newPatient.typedName}
+      busy={loading}
+      onDismiss={() => setDuplicatePatientPrompt(null)}
+      onPickExisting={() => {
+        setIsNewPatient(false)
+        newPatient.clearFields()
+      }}
+      onCreateAnyway={() => {
+        setDuplicatePatientPrompt(null)
+        void save(true)
+      }}
+    />
     <AlertDialog
       open={pendingRemoval !== null}
       onOpenChange={(o) => !o && setPendingRemoval(null)}

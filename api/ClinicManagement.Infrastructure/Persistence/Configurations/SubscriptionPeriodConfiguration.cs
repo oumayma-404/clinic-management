@@ -55,6 +55,11 @@ public class SubscriptionPeriodConfiguration : IEntityTypeConfiguration<Subscrip
         builder.Property(p => p.CreatedAt)
             .IsRequired();
 
+        // ⚠️ No HasDefaultValue: it would make EF treat `false` as « let the database decide ». The migration's
+        // own defaultValue fills the rows that predate the column.
+        builder.Property(p => p.IncludesReminders)
+            .IsRequired();
+
         // The ledger read's only index, and the order the fold depends on: every entry of one cabinet, oldest
         // first. `Id` is the tie-break the read adds — two grants recorded in the same tick must fold in a
         // stable order or `EndsOn` would depend on which row PostgreSQL returned first.

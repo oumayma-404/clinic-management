@@ -228,7 +228,7 @@ public class ResetClinicUserPasswordFromConsoleCommandHandler
                 accountId, target.Id, clinicId);
 
             // ── Post-commit, best-effort. The reset has happened; telling them is what must not fail it. ──
-            await NotifyAsync(clinicId, target.Id, targetEmail, cancellationToken);
+            await NotifyAsync(clinicId, target.Id, targetEmail, target.IsTotpEnrolled, cancellationToken);
 
             return Result<PlatformPasswordResetDto>.Success(new PlatformPasswordResetDto(
                 ClinicId: clinicId,
@@ -260,7 +260,8 @@ public class ResetClinicUserPasswordFromConsoleCommandHandler
     /// <para>⚠️ <b>Neither channel carries the temporary password</b>; see the class remarks.</para>
     /// </summary>
     private async Task NotifyAsync(
-        Guid clinicId, string userId, string? email, CancellationToken cancellationToken)
+        Guid clinicId, string userId, string? email, bool holdsSecondFactor,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -282,7 +283,7 @@ public class ResetClinicUserPasswordFromConsoleCommandHandler
             var sent = await _email.SendAsync(
                 email,
                 PasswordResetNotice.EmailSubject,
-                PasswordResetNotice.Email(PasswordResetBy.Vendor),
+                PasswordResetNotice.Email(PasswordResetBy.Vendor, holdsSecondFactor),
                 cancellationToken);
 
             if (sent.Outcome != TransactionalEmailOutcome.Sent)

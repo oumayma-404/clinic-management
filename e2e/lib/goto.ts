@@ -77,33 +77,26 @@ export async function dismissPostVisitPrompt(page: Page) {
   }
 }
 
-/** A code is single-use and one 30-second window apart, so a retry waits for the next window. */
-const nextWindow = () =>
-  new Promise((r) => setTimeout(r, (30 - (Math.floor(Date.now() / 1000) % 30) + 2) * 1000))
-
 /**
  * Signs in over the BFF again and puts the fresh cookie into the live context, so the run continues instead of
  * reporting a cascade of « element not found ».
  */
 export async function reauthenticate(context: BrowserContext) {
-  const attempt = async (code: string) => {
-    const res = await fetch(`${ORIGIN}/bff/auth/local-login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: ACCOUNT.email, password: ACCOUNT.password, totpCode: code }),
-    })
-    return {
-      ok: res.ok,
-      status: res.status,
-      cookies: res.headers.getSetCookie?.() ?? [],
-      body: await res.text(),
-    }
-  }
-
-  let r = await attempt(totp(ACCOUNT.totpSecret))
-  if (!r.ok) {
-    await nextWindow()
-    r = await attempt(totp(ACCOUNT.totpSecret))
+  const res = await fetch(`${ORIGIN}/bff/auth/local-login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    // The second factor is optional: a code only for an account that turned it on.
+    body: JSON.stringify({
+      email: ACCOUNT.email,
+      password: ACCOUNT.password,
+      ...(ACCOUNT.totpSecret ? { totpCode: totp(ACCOUNT.totpSecret) } : {}),
+    }),
+  })
+  const r = {
+    ok: res.ok,
+    status: res.status,
+    cookies: res.headers.getSetCookie?.() ?? [],
+    body: await res.text(),
   }
   if (!r.ok) throw new Error(`re-authentication failed: HTTP ${r.status} ${r.body.slice(0, 200)}`)
 

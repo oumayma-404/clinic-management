@@ -24,6 +24,7 @@ public static class PlatformAccessLabels
         // state, and the journal is read by whoever asks why a practice cannot record work.
         PlatformAccessAction.Suspended => "Cabinet suspendu",
         PlatformAccessAction.Unsuspended => "Suspension levée",
+        PlatformAccessAction.StorageQuotaChanged => "Quota de stockage modifié",
         // The fall-through below is for a member a LATER part adds; this one arrives with the write that
         // produces it, and it is the heaviest row in the ledger — the only console action that writes a
         // practice's clinical records.
@@ -41,6 +42,8 @@ public static class PlatformAccessLabels
         // « Cabinet supprimé », flatly, and it is the only row here whose subject no longer exists — which is why
         // the journal prints the cabinet's stored name beside it rather than resolving one.
         PlatformAccessAction.DeletedClinic => "Cabinet supprimé définitivement",
+        PlatformAccessAction.RemindersIncluded => "Rappels inclus",
+        PlatformAccessAction.RemindersExcluded => "Rappels retirés",
         _ => action.ToString()
     };
 

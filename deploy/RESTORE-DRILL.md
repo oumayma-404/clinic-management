@@ -32,7 +32,8 @@ The drill **passes** when, on a scratch host with nothing carried over from prod
 1. the archive **decrypts**, and `pg_restore --list` on the dump is **non-empty**;
 2. `check-keyring.sh` reports the key ring can read the backup;
 3. the restored stack **starts**, `GET /health` answers `200`;
-4. a real administrator **signs in with their second factor** — this is the step that proves the key ring
+4. an account **signs in with its second factor** — a console account, or a clinic user who turned the optional
+   2FA on (clinic admins are no longer forced to, since 2026-11-28) — this is the step that proves the key ring
    travelled correctly, and no other step in this list can;
 5. one clinic's **reminder settings** show « configuré » rather than « non configuré » — the second proof of the
    same thing, from a different family;
@@ -110,7 +111,7 @@ docker compose -f docker-compose.hosted.yml up -d
 
 ```bash
 curl -fsS https://<drill-host>/health                                          # → 200          (3)
-# sign in as a real administrator, with a real TOTP code                       # → succeeds     (4)
+# sign in with a real TOTP code (a console account, or an enrolled clinic user) # → succeeds     (4)
 # open « Paramètres → Rappels » for one clinic                                 # → « configuré »(5)
 docker exec <drill-api> dotnet ClinicManagement.API.dll verify-schema; echo $? # → 0            (6)
 psql "$PGCONN" -c 'SELECT

@@ -41,6 +41,7 @@ public class StockController : ApiControllerBase
     /// first-class case rather than as a huge page. That is what makes « honours the current filters, exports the
     /// whole filtered set, never the current page » true by construction rather than by discipline.</para>
     /// </summary>
+    [RefusedInDemo("Hands the cabinet's data out of the demo as a CSV.")]
     [HttpGet("export")]
     public async Task<ActionResult> ExportStock(
         [FromQuery] bool lowStockOnly = false,
@@ -168,7 +169,6 @@ public class StockController : ApiControllerBase
     [HttpDelete("{id}")]
     // Takes the article's whole movement history with it — the one operation here whose effect cannot be read
     // off any screen afterwards, because the screen that would show it is what disappears.
-    [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
     public async Task<IActionResult> DeleteStockItem(Guid id)
     {
         var result = await _mediator.Send(new DeleteStockItemCommand { Id = id });
@@ -193,7 +193,6 @@ public class StockController : ApiControllerBase
     }
 
     /// <summary>Set the clinic's approaching-expiry window (0–365 days; 0 disables the alert). Admin-only.</summary>
-    [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
     [HttpPut("expiry-settings")]
     public async Task<ActionResult<StockExpirySettingsDto>> SetExpirySettings(
         [FromBody] SetStockExpirySettingsCommand command)

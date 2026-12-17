@@ -1,9 +1,10 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { format, parseISO } from "date-fns"
 import { fr } from "date-fns/locale"
-import { Loader2, MoreHorizontal, Trash2 } from "lucide-react"
+import { CalendarClock, ClipboardPlus, Loader2, MoreHorizontal, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -18,12 +19,15 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { appointmentStatusLabel } from "@/components/appointment-labels"
+import { admitsLateArrival, appointmentStatusLabel, isPostponable } from "@/components/appointment-labels"
+import { LateArrivalChips } from "@/components/appointment-late-arrival-chips"
+import { PostponeAppointmentDialog } from "@/components/appointment-postpone-dialog"
 import { appointmentsApi } from "@/lib/api/appointments"
 import { showErrorToast } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 import type { AppointmentDto } from "@/lib/api/types"
-import { quoteFr } from "@/lib/format"
+import { quoteFr, todayLocalIso } from "@/lib/format"
+import { canRecordFiche, ficheHref } from "@/lib/visits/fiche-door"
 import { ArrivalPopoverButton, useArrivalAction } from "@/components/staff-chat/arrival-action"
 
 /**
@@ -78,8 +82,33 @@ export function AppointmentQuickActions({
   const [confirmCancel, setConfirmCancel] = useState(false)
   const cancelNeedsConfirm = appointment.status === "Completed" || Boolean(appointment.invoiceId)
   const arrival = useArrivalAction(appointment, open, () => setOpen(false))
+  const [postponeOpen, setPostponeOpen] = useState(false)
+  const canPostpone = isPostponable(appointment.status)
+  // The fiche is written while the patient is in the chair, so the agenda offers it from the visit's day.
+  const ficheLink =
+    appointment.patientId && canRecordFiche(appointment, todayLocalIso())
+      ? ficheHref(appointment.patientId, appointment.id)
+      : null
+  const canRecordLate = admitsLateArrival(appointment.status)
+  const lateArrival = appointment.lateArrivalMinutes ?? null
 
   const options = appointment.allowedNextStatuses ?? []
+
+  /** The retard alone travels; no version — a one-tap fact, like the popup's « Absent ». */
+  const recordLate = async (minutes: number | null) => {
+    if (saving) return
+    setSaving(true)
+    try {
+      await appointmentsApi.update(appointment.id, { lateArrivalMinutes: minutes })
+      toast.success(minutes === null ? "Retard retiré" : `Retard de ${minutes} min noté`)
+      setOpen(false)
+      onChanged?.()
+    } catch (err) {
+      showErrorToast(err)
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const apply = async (status: string, confirmed = false) => {
     if (saving) return
@@ -165,6 +194,17 @@ export function AppointmentQuickActions({
           className="w-[min(15rem,calc(100vw-2rem))] p-1"
           onClick={(e) => e.stopPropagation()}
         >
+          {ficheLink && (
+            <>
+              <Button asChild variant="ghost" className="w-full justify-start coarse:min-h-11">
+                <Link href={ficheLink} onClick={() => setOpen(false)}>
+                  <ClipboardPlus className="size-4" aria-hidden="true" />
+                  Fiche de soins
+                </Link>
+              </Button>
+              <div role="separator" className="my-1 h-px bg-border" />
+            </>
+          )}
           {/* An empty transition set renders no heading either — a lone « Marquer comme » over nothing reads as a
               failed load, where the truth is that this visit has nowhere left to go. */}
           {options.length > 0 && (
@@ -184,6 +224,38 @@ export function AppointmentQuickActions({
                   {appointmentStatusLabel(status)}
                 </Button>
               ))}
+              <div role="separator" className="my-1 h-px bg-border" />
+            </>
+          )}
+          {canPostpone && (
+            <>
+              <Button
+                variant="ghost"
+                className="w-full justify-start coarse:min-h-11"
+                disabled={saving}
+                onClick={() => {
+                  // Closed first, as for « Supprimer »: a dialog opened over an open popover leaves two focus traps.
+                  setOpen(false)
+                  setPostponeOpen(true)
+                }}
+              >
+                <CalendarClock className="size-4" aria-hidden="true" />
+                Reporter…
+              </Button>
+              {!canRecordLate && <div role="separator" className="my-1 h-px bg-border" />}
+            </>
+          )}
+          {canRecordLate && (
+            <>
+              <div className="space-y-1.5 px-2 py-1.5">
+                <p className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">Retard</p>
+                <LateArrivalChips
+                  value={lateArrival}
+                  onChange={(minutes) => void recordLate(minutes)}
+                  withNone={lateArrival !== null}
+                  disabled={saving}
+                />
+              </div>
               <div role="separator" className="my-1 h-px bg-border" />
             </>
           )}
@@ -211,6 +283,13 @@ export function AppointmentQuickActions({
       </Popover>
 
       {arrival.dialog}
+
+      <PostponeAppointmentDialog
+        appointmentId={postponeOpen ? appointment.id : null}
+        open={postponeOpen}
+        onOpenChange={setPostponeOpen}
+        onDone={() => onChanged?.()}
+      />
 
       <AlertDialog open={confirmCancel} onOpenChange={setConfirmCancel}>
         <AlertDialogContent onClick={(e) => e.stopPropagation()}>

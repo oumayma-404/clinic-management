@@ -34,6 +34,12 @@ public class MedicalDocumentDto
     /// </summary>
     public Guid? DentalRecordId { get; set; }
 
+    /// <summary>
+    /// The practitioner the document is issued in the name of — what the editor reopens its « Émis par » on.
+    /// Null on every document written before the column, and on one issued by nobody.
+    /// </summary>
+    public Guid? IssuingDoctorId { get; set; }
+
     /// <summary>Round-tripped by the editor so a concurrent change is a 409 rather than a silent overwrite.</summary>
     public uint Version { get; set; }
 

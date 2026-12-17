@@ -2,15 +2,14 @@ using ClinicManagement.Application.Common;
 using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
-using ClinicManagement.Application.Features.Auth;
 using ClinicManagement.Domain.Repositories;
 using MediatR;
 
 namespace ClinicManagement.Application.Features.Clinics.Commands;
 
 /// <summary>
-/// « Masquer l'argent » — one click, no code. Refused to an admin with no authenticator, because showing it again
-/// needs one and a cabinet must never hide what it cannot bring back.
+/// « Masquer l'argent » — one click. Showing it again asks the administrator's password or code
+/// (<c>sign-in-without-authenticator</c>), which every administrator has, so hiding is never refused for want of one.
 /// </summary>
 public class HideMoneyCommand : IRequest<Result<ClinicMoneyMaskDto>>
 {
@@ -54,11 +53,6 @@ public class HideMoneyCommandHandler : IRequestHandler<HideMoneyCommand, Result<
             if (!admin.IsAdmin())
             {
                 return Result<ClinicMoneyMaskDto>.Failure("Seuls les administrateurs peuvent masquer l'argent.");
-            }
-
-            if (!admin.IsTotpEnrolled)
-            {
-                return Result<ClinicMoneyMaskDto>.Failure(ClinicMoneyMask.NotEnrolled, ClinicAuthRefusals.TotpNotEnrolled);
             }
 
             var clinic = await _clinicRepository.GetByIdAsync(admin.ClinicId, cancellationToken);

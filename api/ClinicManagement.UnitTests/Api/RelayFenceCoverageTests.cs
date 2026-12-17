@@ -28,6 +28,8 @@ public class RelayFenceCoverageTests
     {
         ["JoinClinicCommand:Clinic"] = "reads the cabinet its clinic code names; the account it creates is a User",
         ["EnrolTotpCommand:Clinic"] = "reads the cabinet's name for the authenticator's label",
+        ["CreateClinicUserCommand:Clinic"] = "reads the cabinet's name for the invitation e-mail; the account it creates is a User",
+        ["ResendStaffInvitationCommand:Clinic"] = "reads the cabinet's name for the invitation e-mail; the invitation is never carried",
         ["PairRelayCommand:Clinic"] = "reads the cabinet's name for the PC's pairing answer",
         ["VerifyClinicSignUpCommand:Clinic"] = "creates a NEW cabinet, which has no PC de secours to be fenced by",
         ["VerifyClinicSignUpCommand:ProcedureType"] = "seeds a NEW cabinet's catalogue; no PC de secours yet",
@@ -41,9 +43,12 @@ public class RelayFenceCoverageTests
     private static readonly Dictionary<string, string> ReviewedAllCabinetPaths = new(StringComparer.Ordinal)
     {
         ["BackupJob.cs"] = "a LAN server's own dump (BacksUpItsOwnData); BackupRun is not carried",
+        ["DemoCabinetRebuilder.cs"] = "the public demo has no PC de secours; system-wide only to find the cabinet visitors enter",
+        ["AttendanceDepartureReminderJob.cs"] = "bell rows and their push only, which the fenced cloud keeps writing (FR-11 set)",
         ["ClinicActivityCounterJob.cs"] = "the vendor's counters (ClinicActivityDay/Snapshot), never carried",
         ["ClinicRecoveryPointJob.cs"] = "recovery points live in the cloud's object store and its own ledger, never carried",
         ["MessagingAllowanceJob.cs"] = "the vendor's forfait tables, never carried, and bell rows (FR-11 set)",
+        ["PlatformNewsDispatchJob.cs"] = "the vendor's news tables (PlatformNews*), excluded with the archive so never carried",
         ["PushDispatchJob.cs"] = "the push outbox, never carried",
         ["PruneClinicChangesJob.cs"] = "deletes the change log itself (raw SQL, never carried, never through the capture) — and skips a cut",
         ["RelayWatchJob.cs"] = "the relay's own incidents and the admins' bell rows (FR-11 set)",

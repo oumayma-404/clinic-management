@@ -57,7 +57,7 @@ public sealed class RelayCredentialStore
 
         try
         {
-            return JsonSerializer.Deserialize<RelayCredentials>(_protector.Unprotect(File.ReadAllText(_path)));
+            return JsonSerializer.Deserialize<RelayCredentials>(_protector.Unprotect(AtomicFile.ReadAllText(_path)));
         }
         catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or JsonException)
         {

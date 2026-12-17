@@ -7,7 +7,7 @@ import type { Metadata } from "next"
  */
 export const metadata: Metadata = {
   title: "Rappels",
-  description: "Les rappels de rendez-vous envoyés par SMS et WhatsApp.",
+  description: "Les rappels de rendez-vous envoyés aux patients.",
 }
 
 export default function RappelsLayout({ children }: { children: React.ReactNode }) {

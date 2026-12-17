@@ -467,6 +467,14 @@ public class ClinicRelay : AggregateRoot<Guid>
     public bool IsOverruledHolding(RelayHeartbeat heartbeat) =>
         heartbeat.Holding && ReclaimedAtUtc is not null && heartbeat.HoldingUnderAckSeq <= ReclaimedAtAckSeq;
 
+    /// <summary>
+    /// A PC still saying it holds a cut this cloud already took back — it never fenced for it, so it refuses that return as
+    /// « not holding » forever while the PC follows nothing. Measured 2026-11-16: an unreadable lease file reads back as
+    /// « holding since 1970 ». Read after <see cref="RecordHeartbeat"/>.
+    /// </summary>
+    public bool IsStaleHolding(RelayHeartbeat heartbeat) =>
+        heartbeat.Holding && PcHoldingSinceUtc is null && !IsOverruledHolding(heartbeat) && IsReturnedCut(heartbeat);
+
     /// <summary>What the PC reports on each heartbeat; true when this one completed the first copy (FR-8).</summary>
     public bool RecordHeartbeat(RelayHeartbeat heartbeat, long highWater, DateTime nowUtc)
     {
@@ -556,7 +564,15 @@ public class ClinicRelay : AggregateRoot<Guid>
 
     /// <summary>A « holding » heartbeat of the cut already handed back, arriving late: no evidence of a new takeover.</summary>
     private bool IsReturnedCut(RelayHeartbeat heartbeat) =>
-        ReturnedCutSinceUtc is { } returned && heartbeat.HoldingSinceUtc is { } since && since <= returned;
+        heartbeat.HoldingSinceUtc is { } since && IsReturnedCutSince(since);
+
+    private bool IsReturnedCutSince(DateTime cutSinceUtc) => ReturnedCutSinceUtc is { } returned && cutSinceUtc <= returned;
+
+    /// <summary>
+    /// A cut this cloud can never take back: claimed from no later than the cut it already took back, by a PC it does not
+    /// fence for (an unreadable lease reads « since 1970 », 2026-11-16). Its people's saves are listed « À reprendre ».
+    /// </summary>
+    public bool IsStaleCut(DateTime cutSinceUtc) => PcHoldingSinceUtc is null && IsReturnedCutSince(cutSinceUtc);
 
     /// <summary>D27: how long the cloud keeps change rows its PC already holds.</summary>
     public static readonly TimeSpan ChangeLogKeptFor = TimeSpan.FromDays(7);

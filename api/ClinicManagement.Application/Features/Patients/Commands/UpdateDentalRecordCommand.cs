@@ -12,6 +12,7 @@ using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
 using ClinicManagement.Domain.Services;
+using System.Text.Json.Serialization;
 
 namespace ClinicManagement.Application.Features.Patients.Commands;
 
@@ -36,6 +37,9 @@ public class UpdateDentalRecordCommand : IRequest<Result<DentalRecordDto>>
     /// itself. The text ends up on the cancellation and on every voided payment, so it has to say something.</para>
     /// </summary>
     public string? CorrectionReason { get; set; }
+
+    /// <summary>Ties a libre saved with « Aucun » to its visit. Null means unchanged; a linked record keeps its visit.</summary>
+    public Guid? AppointmentId { get; set; }
     public decimal AmountPaid { get; set; }
 
     /// <summary>
@@ -119,6 +123,36 @@ public class UpdateDentalRecordCommand : IRequest<Result<DentalRecordDto>>
     /// </para>
     /// </summary>
     public PrescriptionInput? Prescription { get; set; }
+
+    /// <summary>
+    /// « Terminer la séance » — the visit becomes « Terminé » now. Absent (false), the clock decides; see
+    /// <see cref="FicheVisitCompletion"/>. An update used to leave the visit alone entirely, which was right only
+    /// while its first save had already completed it.
+    /// </summary>
+    public bool FinishSeance { get; set; }
+
+    /// <summary>
+    /// Which practitioner performed the séance — a correction (cabinet de groupe A2). ⚠️ Tri-state: <b>absent</b>
+    /// leaves the attribution as it is (« Terminer la séance », the continuation and every older caller omit
+    /// it); <b>present</b> re-resolves it like the create path (this id › the visit's dentist › the caller). A
+    /// change re-issues the fiche's own ordonnances and moves its note's attribution.
+    /// </summary>
+    public Guid? DoctorId
+    {
+        get => _doctorId;
+        set { _doctorId = value; DoctorIdSpecified = true; }
+    }
+
+    private Guid? _doctorId;
+
+    /// <summary>Was <see cref="DoctorId"/> in the payload? Not on the wire in either direction.</summary>
+    [JsonIgnore] public bool DoctorIdSpecified { get; private set; }
+
+    /// <summary>
+    /// « Fiche » or « Libre », and null means unchanged — every older caller omits it. « Fiche » on a saisie libre
+    /// is « Compléter en fiche »; « Libre » on a fiche is refused (it would drop the acts).
+    /// </summary>
+    public string? Kind { get; set; }
 }
 
 public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalRecordCommand, Result<DentalRecordDto>>
@@ -140,8 +174,12 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
     private readonly ICurrentClinicResolver _clinicResolver;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IStockConsumptionService _stockConsumption;
+    // Closing the visit when the séance is over — see FicheVisitCompletion.
+    private readonly INotificationGenerator _notificationGenerator;
+    private readonly IRealtimeNotifier _realtimeNotifier;
     private readonly ISender _sender;
     private readonly ILogger<UpdateDentalRecordCommandHandler> _logger;
+    private readonly IDocumentPdfQueue? _pdfQueue;
 
     public UpdateDentalRecordCommandHandler(
         IDentalRecordRepository dentalRecordRepository,
@@ -159,9 +197,13 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
         ICurrentClinicResolver clinicResolver,
         IUnitOfWork unitOfWork,
         IStockConsumptionService stockConsumption,
+        INotificationGenerator notificationGenerator,
+        IRealtimeNotifier realtimeNotifier,
         ISender sender,
-        ILogger<UpdateDentalRecordCommandHandler> logger)
+        ILogger<UpdateDentalRecordCommandHandler> logger,
+        IDocumentPdfQueue? pdfQueue = null)
     {
+        _pdfQueue = pdfQueue;
         _dentalRecordRepository = dentalRecordRepository;
         _patientRepository = patientRepository;
         _toothStateRepository = toothStateRepository;
@@ -177,6 +219,8 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
         _clinicResolver = clinicResolver;
         _unitOfWork = unitOfWork;
         _stockConsumption = stockConsumption;
+        _notificationGenerator = notificationGenerator;
+        _realtimeNotifier = realtimeNotifier;
         _sender = sender;
         _logger = logger;
     }
@@ -185,7 +229,15 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
     {
         try
         {
-            if (request.Acts.Count == 0)
+            var requestedKind = SaisieLibreRules.ParseKind(request.Kind);
+            if (requestedKind.IsFailure)
+            {
+                return Result<DentalRecordDto>.Failure(requestedKind.Error!, requestedKind.Code);
+            }
+
+            // The kind decides whether acts are required, so the « au moins un acte » rule waits for the stored
+            // record — except when the caller said « Fiche », where it can answer at once.
+            if (requestedKind.Value == DentalRecordKind.Fiche && request.Acts.Count == 0)
             {
                 return Result<DentalRecordDto>.Failure("Au moins un acte est requis.");
             }
@@ -208,6 +260,62 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
                 return Result<DentalRecordDto>.Failure("Acte dentaire introuvable.");
             }
 
+            // A colleague's save since this form was opened answers « Recharger » before any refusal it caused.
+            if (request.Version != 0 && request.Version != dentalRecord.Version)
+            {
+                throw new ConflictException(ErrorMessages.Conflict);
+            }
+
+            var storedKind = dentalRecord.Kind;
+            var targetKind = requestedKind.Value ?? storedKind;
+            if (storedKind == DentalRecordKind.Fiche && targetKind == DentalRecordKind.Libre)
+            {
+                return Result<DentalRecordDto>.Failure(
+                    "Une fiche de soins ne peut pas redevenir une saisie libre : ses actes seraient perdus.",
+                    SaisieLibreRules.FicheCannotBecomeLibreCode);
+            }
+
+            if (targetKind == DentalRecordKind.Libre)
+            {
+                var libre = SaisieLibreRules.Check(
+                    request.Acts.Count,
+                    carriesPrescription: request.Prescription is not null,
+                    carriesPlanAct: request.TreatmentPlanItemId is not null
+                        || request.TreatmentPlanItemStepId is not null
+                        || request.AdditionalTreatmentPlanItems.Count > 0
+                        || request.PlanActAdditions.Count > 0,
+                    request.AmountPaid,
+                    request.AmountCollectedOnPlan,
+                    request.TreatmentPlanId);
+                if (libre.IsFailure)
+                {
+                    return Result<DentalRecordDto>.FailureFrom(libre);
+                }
+            }
+            else if (request.Acts.Count == 0)
+            {
+                return Result<DentalRecordDto>.Failure("Au moins un acte est requis.");
+            }
+
+            Guid? attachVisit = null;
+            if (request.AppointmentId is { } askedVisit && askedVisit != dentalRecord.AppointmentId)
+            {
+                if (dentalRecord.AppointmentId is not null)
+                {
+                    return Result<DentalRecordDto>.Failure(
+                        "Cette séance est déjà liée à un autre rendez-vous.", SaisieLibreRules.VisitAlreadyLinkedCode);
+                }
+
+                var visit = SaisieLibreRules.CheckVisit(
+                    await _appointmentRepository.GetByIdAsync(askedVisit, cancellationToken),
+                    dentalRecord.PatientId, clinicResult.Value);
+                if (visit.IsFailure)
+                {
+                    return Result<DentalRecordDto>.FailureFrom(visit);
+                }
+                attachVisit = askedVisit;
+            }
+
             var parsed = DentalRecordActParser.Parse(request.Acts);
             if (parsed.IsFailure)
             {
@@ -223,7 +331,8 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
                     .Any(n => n.TreatmentPlanId == namedPlan && PlanBillingRules.RepresentsItsPlan(n.Status));
             var imposed = await PlanCarriedActPricing.ImposeAsync(
                 _treatmentPlanRepository, parsed.Value!, request.TreatmentPlanId, request.TreatmentPlanItemId,
-                clinicResult.Value, _logger, cancellationToken, ownNoteRepresentsThePlan);
+                clinicResult.Value, _logger, cancellationToken, ownNoteRepresentsThePlan,
+                _invoiceRepository, dentalRecord.Id);
             // ⚠️ The refusal is read, not just the acts: a fiche claiming a devis act it does not hold makes the
             // devis mark the WRONG act done. See `PlanCarriedAct.NamesAnActTheFicheDoesNotHold`.
             if (imposed.Refusal is not null)
@@ -280,12 +389,39 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
             var amountPaidBefore = dentalRecord.AmountPaid;
 
             dentalRecord.Update(request.InterventionDate, request.AmountPaid, request.Notes, request.ImportantNotes);
-            dentalRecord.SetActs(acts);
+            if (attachVisit is { } visitId)
+            {
+                dentalRecord.AttachToVisit(visitId);
+            }
+            if (targetKind == DentalRecordKind.Libre)
+            {
+                // Nothing to set: a libre has no act, and `Update` already moved its total with the amount.
+            }
+            else if (storedKind == DentalRecordKind.Libre)
+            {
+                // « Compléter en fiche » — same row, same links, now with acts.
+                dentalRecord.CompleteAsFiche(acts);
+            }
+            else
+            {
+                dentalRecord.SetActs(acts);
+            }
             // Null stays null — « non renseigné », which every read takes as cash. Storing an explicit `Cash` for a
             // request that named no method would make a historical row and a deliberately-cash one indistinguishable.
             dentalRecord.SetPayment(
                 request.PaymentMethod is null ? null : method,
                 request.ChequeNumber, request.ChequeBankName, request.ChequeDueDate);
+
+            // Cabinet de groupe A2 — the dentist is corrected only when the save names one (tri-state).
+            var doctorBefore = dentalRecord.DoctorId;
+            if (request.DoctorIdSpecified)
+            {
+                // A correction never un-attributes: a stale or foreign id that resolves to nobody keeps the dentist.
+                dentalRecord.SetDoctor(await FichePractitioner.ResolveAsync(
+                    request.DoctorId, dentalRecord.AppointmentId, clinicResult.Value, _clinicContext.GetUserId(),
+                    _doctorRepository, _appointmentRepository, cancellationToken) ?? doctorBefore);
+            }
+            var doctorChanged = dentalRecord.DoctorId != doctorBefore;
 
             // The séance's own arithmetic, checked whether or not a note bills it — the guard below runs only when
             // one does, so on an unbilled fiche this was the gap that let « payé » exceed the acts.
@@ -312,9 +448,18 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
             // The note this save retires, if the dentist asked to correct. Handed to the billing below so the
             // replacement can point back at it.
             Guid? supersedes = null;
+            // What the replacement re-records from the retired note — the desk's rows keep their identity.
+            IReadOnlyList<CarriedPayment> carried = Array.Empty<CarriedPayment>();
 
             if (billedBy is { } note)
             {
+                // A billed libre's total stays its note's: only « Corriger la note » lowers it.
+                if (targetKind == DentalRecordKind.Libre && string.IsNullOrWhiteSpace(request.CorrectionReason)
+                    && !note.IsSpent)
+                {
+                    dentalRecord.HoldLibreTotal(note.BilledTotalHt);
+                }
+
                 // ⚠️ Both sides of the edit, not merely its total — at equal money the acts could be swapped
                 // in silence and the numbered document went on billing work the séance no longer records.
                 // `DentalRecordInvoiceLines.For` is the one authority on how a fiche becomes lines, so what is
@@ -327,8 +472,16 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
                 {
                     if (string.IsNullOrWhiteSpace(request.CorrectionReason))
                     {
-                        return Result<DentalRecordDto>.FailureFrom(allowed);
+                        // A billed libre has no « actes » to speak of: same code (still correctable), its own words.
+                        return storedKind == DentalRecordKind.Libre
+                               && allowed.Code == DentalRecordBillingRefusals.ActsChangedCode
+                            ? Result<DentalRecordDto>.Failure(
+                                DentalRecordBillingRefusals.LibreChanged(note.Number),
+                                DentalRecordBillingRefusals.ActsChangedCode)
+                            : Result<DentalRecordDto>.FailureFrom(allowed);
                     }
+
+                    // Every clinic role may correct here, the secretary included (owner's call, 2026-11-28).
 
                     // ── The correction ──────────────────────────────────────────────────────────────────────
                     //
@@ -342,12 +495,14 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
                     // Pre-commit, like the refusal it replaces: the fiche and its note must move together or not
                     // at all.
                     var retired = await RetireForCorrectionAsync(
-                        note.InvoiceId, clinicResult.Value, request.CorrectionReason!, cancellationToken);
+                        note.InvoiceId, clinicResult.Value, dentalRecord.Id, request.AmountPaid,
+                        request.CorrectionReason!, cancellationToken);
                     if (retired.IsFailure)
                     {
                         return Result<DentalRecordDto>.FailureFrom(retired);
                     }
                     supersedes = note.InvoiceId;
+                    carried = retired.Value!;
                 }
                 else if (previousDate.Date != request.InterventionDate.Date)
                 {
@@ -526,6 +681,26 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
              * /documents/prescription surfaces here as a 409 — which is exactly right, and is what the modal's
              * `useConflict` turns into a « Recharger » rather than a dead form.
              */
+            // Another dentist did this séance: the paper it issued and the note it raised follow, in this same
+            // transaction. Attribution only — the note's printed content does not change.
+            IReadOnlyList<MedicalDocument> reissued = Array.Empty<MedicalDocument>();
+            if (doctorChanged)
+            {
+                reissued = await FicheOrdonnanceEmitter.ReissueAsync(
+                    dentalRecord, clinicResult.Value, _documentRepository, _clinicRepository, _doctorRepository,
+                    cancellationToken);
+                foreach (var fichesNote in await _invoiceRepository.GetByDentalRecordAsync(
+                             clinicResult.Value, dentalRecord.Id, cancellationToken) ?? Array.Empty<Invoice>())
+                {
+                    if (fichesNote.DoctorId == dentalRecord.DoctorId)
+                    {
+                        continue;
+                    }
+                    fichesNote.SetDoctor(dentalRecord.DoctorId);
+                    await _invoiceRepository.UpdateAsync(fichesNote, cancellationToken);
+                }
+            }
+
             // Absent → skipped entirely; empty → a statement. See FicheOrdonnanceResult.None.
             var ordonnance = request.Prescription is null
                 ? FicheOrdonnanceResult.None
@@ -534,6 +709,22 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
                     _documentRepository, _clinicRepository, _doctorRepository, _unitOfWork, _logger, cancellationToken);
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            // A re-issued paper that already has its PDF in the patient's files gets that PDF re-drawn too.
+            foreach (var paper in reissued.Where(d => d.FileId.HasValue))
+            {
+                _pdfQueue?.QueueRegeneration(paper.Id);
+            }
+
+            // « Terminer la séance », or a re-save once the séance is over: the visit becomes « Terminé ». A save in
+            // the middle of a running séance leaves it alone. Best-effort, after the commit, like on create.
+            if (dentalRecord.AppointmentId is { } recordAppointmentId)
+            {
+                await FicheVisitCompletion.ApplyAsync(
+                    recordAppointmentId, clinicResult.Value, request.FinishSeance, isCreate: false, DateTime.UtcNow,
+                    _appointmentRepository, _unitOfWork, _notificationGenerator, _realtimeNotifier, _logger,
+                    cancellationToken);
+            }
 
             // Post-commit and best-effort, exactly as on create (AC-P4.13). Removing an act deliberately
             // consumes nothing and returns nothing: the material was physically used, so an automatic
@@ -554,13 +745,16 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
             // both or neither, and the two are separate papers with separate ids.
             dto.ExamensDocumentId = ordonnance.ExamensDocumentId;
             dto.ExamensSummary = ordonnance.ExamensSummary.ToList();
+            // Read after the commit: a fiche kept open after « Enregistrer » sends these back on its next save.
+            dto.PrescriptionDocumentVersion = ordonnance.Document?.Version ?? 0;
+            dto.ExamensDocumentVersion = ordonnance.ExamensDocument?.Version ?? 0;
             // ⚠️ `isAutomatic: false` when correcting. The automatic path deliberately refuses to raise a note for
             // a fiche whose note is spent (A-1) — that refusal is what stops a routine re-save from quietly
             // producing a second document — but here the cancellation was asked for, so raising the replacement
             // is the point.
             dto.Billing = await DentalRecordAutoBilling.BillIfPaidAsync(
-                _sender, dentalRecord, request.AmountPaid, _logger, cancellationToken,
-                supersedesInvoiceId: supersedes);
+                _sender, dentalRecord!, request.AmountPaid, _logger, cancellationToken,
+                supersedesInvoiceId: supersedes, carriedPayments: carried);
 
             // The séance's OTHER money — see the create path for why it is a second call and not a branch. The
             // re-save case is the one that matters here: the command derives the increment from what THIS fiche
@@ -588,34 +782,59 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
     /// <summary>Occurrences of each catalogued procedure among a record's acts (free-text acts have no id).</summary>
     /// <summary>
     /// Void every live payment on the note billing this séance, then cancel it — the correction's destructive
-    /// half, run pre-commit so it lands with the fiche or not at all.
+    /// half, run pre-commit so it lands with the fiche or not at all. Returns which rows the replacement re-records
+    /// (<see cref="NoteCorrectionCarry"/>): voided here, carried there, so la caisse nets to zero.
     ///
     /// <para>The order is imposed by the aggregate: <c>Invoice.VoidPayment</c> refuses to touch the payments of a
     /// cancelled note, and <c>Invoice.Cancel</c> refuses while any live payment remains. Voiding first satisfies
     /// both — and it is what makes the cancellation legitimate rather than a way to erase cash from la caisse,
     /// which is exactly the distinction <c>Cancel</c>'s own guard draws.</para>
     /// </summary>
-    private async Task<Result> RetireForCorrectionAsync(
+    private async Task<Result<IReadOnlyList<CarriedPayment>>> RetireForCorrectionAsync(
         Guid invoiceId,
         Guid clinicId,
+        Guid dentalRecordId,
+        decimal amountPaid,
         string reason,
         CancellationToken cancellationToken)
     {
         var invoice = await _invoiceRepository.GetByIdAsync(invoiceId, cancellationToken);
         if (invoice == null || invoice.ClinicId != clinicId)
         {
-            return Result.Failure("La note d'honoraires de cette fiche est introuvable.");
+            return Result<IReadOnlyList<CarriedPayment>>.Failure("La note d'honoraires de cette fiche est introuvable.");
         }
 
         if (!invoice.CanBeCorrected)
         {
-            return Result.Failure(
+            return Result<IReadOnlyList<CarriedPayment>>.Failure(
                 invoice.SupersededByInvoiceId is not null
                     ? "Cette note a déjà été corrigée : repartez de la note qui l'a remplacée."
                     : "Cette note est annulée : elle ne peut plus être corrigée.");
         }
 
-        foreach (var payment in invoice.Payments.Where(p => !p.IsVoided).ToList())
+        var live = invoice.Payments.Where(p => !p.IsVoided).ToList();
+
+        // ⚠️ A note that also carries a treatment is not this fiche's alone (`seance-au-fauteuil`): attached to a
+        // devis, or holding money later séances collected on it. The replacement raised after the commit would be
+        // attached to neither, so the devis would come back into every balance and those séances' money would be
+        // orphaned — refused, and the note's own « Corriger » is the way.
+        if (invoice.TreatmentPlanId is not null
+            || live.Any(p => p.DentalRecordId is { } other && other != dentalRecordId))
+        {
+            return Result<IReadOnlyList<CarriedPayment>>.Failure(
+                DentalRecordBillingRefusals.NoteCarriesTreatment(invoice.Number),
+                DentalRecordBillingRefusals.NoteCarriesTreatmentCode);
+        }
+
+        var carry = NoteCorrectionCarry.Plan(live, amountPaid);
+        if (NoteCorrectionCarry.StrandedBankedCheque(live, carry) is { } banked)
+        {
+            return Result<IReadOnlyList<CarriedPayment>>.Failure(
+                DentalRecordBillingRefusals.CorrectionStrandsBankedCheque(invoice.Number, banked.Amount),
+                DentalRecordBillingRefusals.PaymentBankedCode);
+        }
+
+        foreach (var payment in live)
         {
             invoice.VoidPayment(payment.Id, reason, creditedTotal: 0m);
         }
@@ -624,9 +843,10 @@ public class UpdateDentalRecordCommandHandler : IRequestHandler<UpdateDentalReco
         await _invoiceRepository.UpdateAsync(invoice, cancellationToken);
 
         _logger.LogInformation(
-            "Invoice {Number} retired for correction of dental record (reason: {Reason})", invoice.Number, reason);
+            "Invoice {Number} retired for correction of dental record (reason: {Reason}); {Count} payment(s) to carry",
+            invoice.Number, reason, carry.Count);
 
-        return Result.Success();
+        return Result<IReadOnlyList<CarriedPayment>>.Success(carry);
     }
 
     /// <summary>

@@ -107,6 +107,9 @@ public static class Extensions
         services.AddScoped(provider => new AutomaticWriteInterceptor(
             provider.GetRequiredService<IAuditActorProvider>()));
 
+        // salle-attente S6: money taken for a visit « Au fauteuil » ends it, whichever writer took the money.
+        services.AddScoped<WaitingRoomPaymentInterceptor>();
+
         // Per-request SQL count and time, read by the API's RequestTimingMiddleware (features/performance-caching).
         services.AddScoped<RequestQueryMetrics>();
         services.AddScoped<QueryCountingInterceptor>();
@@ -141,6 +144,8 @@ public static class Extensions
             options
                 .UseNpgsql(connectionString)
                 .AddInterceptors(
+                    // First: it changes an appointment, and the audit + automatic-write interceptors must see that.
+                    provider.GetRequiredService<WaitingRoomPaymentInterceptor>(),
                     provider.GetRequiredService<AuditSaveChangesInterceptor>(),
                     provider.GetRequiredService<AutomaticWriteInterceptor>(),
                     provider.GetRequiredService<QueryCountingInterceptor>(),
@@ -151,6 +156,7 @@ public static class Extensions
 
         // Repositories
         services.AddScoped<IPatientRepository, PatientRepository>();
+        services.AddScoped<IPatientLegacyHistoryRepository, PatientLegacyHistoryRepository>();
         services.AddScoped<IAppointmentRepository, AppointmentRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IStockItemRepository, StockItemRepository>();
@@ -162,11 +168,19 @@ public static class Extensions
         services.AddScoped<IPatientFileAnnotationRepository, PatientFileAnnotationRepository>();
         services.AddScoped<IPatientFileRepository, PatientFileRepository>();
         services.AddScoped<IFileUploadSessionRepository, FileUploadSessionRepository>();
+        services.AddScoped<IClinicCameraRepository, ClinicCameraRepository>();
+        services.AddScoped<IPhotoOriginalsCopyRepository, PhotoOriginalsCopyRepository>();
+        services.AddScoped<ClinicManagement.Application.Common.Interfaces.IClinicStorageQuotaReader,
+            ClinicManagement.Infrastructure.Services.ClinicStorageQuotaReader>();
         services.AddScoped<IMedicalDocumentRepository, MedicalDocumentRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IClinicRepository, ClinicRepository>();
         services.AddScoped<IDoctorRepository, DoctorRepository>();
         services.AddScoped<IDoctorLeaveRepository, DoctorLeaveRepository>();
+        services.AddScoped<IStaffLeaveRequestRepository, StaffLeaveRequestRepository>();
+        services.AddScoped<IStaffLeaveAllowanceRepository, StaffLeaveAllowanceRepository>();
+        services.AddScoped<IAttendanceTerminalRepository, AttendanceTerminalRepository>();
+        services.AddScoped<IAttendanceEntryRepository, AttendanceEntryRepository>();
         services.AddScoped<IStaffNotificationRepository, StaffNotificationRepository>();
         services.AddScoped<IStaffMessageRepository, StaffMessageRepository>();
         services.AddScoped<IStaffQuickMessageListRepository, StaffQuickMessageListRepository>();
@@ -177,6 +191,7 @@ public static class Extensions
         // outbox holds, and the send history is a practice's record of documents that really did go out.
         services.AddScoped<IDocumentEmailRepository, DocumentEmailRepository>();
         services.AddScoped<IUserDashboardPreferenceRepository, UserDashboardPreferenceRepository>();
+        services.AddScoped<IFeedbackRepository, FeedbackRepository>();
         services.AddScoped<ICnamCatalogRepository, CnamCatalogRepository>();
         services.AddScoped<IMedicationCatalogRepository, MedicationCatalogRepository>();
         services.AddScoped<IDentalActCodeRepository, DentalActCodeRepository>();
@@ -229,6 +244,7 @@ public static class Extensions
         // capability gate lives on the endpoints, not on whether the table can be read.
         services.AddScoped<IClinicSignupRepository, ClinicSignupRepository>();
         services.AddScoped<IPasswordResetRequestRepository, PasswordResetRequestRepository>();
+        services.AddScoped<IStaffInvitationRepository, StaffInvitationRepository>();
         // clinic-subscription — the entitlement and its ledger. ⚠️ Registered by **AddInfrastructure** and not
         // AddApplication, and that is load-bearing rather than conventional: `provision-clinic` builds its
         // container from this method alone, and it creates a cabinet — which must not come into existence without
@@ -258,6 +274,7 @@ public static class Extensions
                     ConnectCallback = PublicEgressGuard.ConnectCallback(
                         provider.GetRequiredService<IOutboundEndpointPolicy>().AllowsPrivateNetworkEndpoints),
                 }));
+        services.AddTunisieSmsClient();
 
         // Connectivity probe (offline UX on a clinic's own box). Registered unconditionally — harmless where
         // the capability is off (the ConnectivityController 404s there and the frontend reads that as
@@ -313,6 +330,7 @@ public static class Extensions
         // controllers are unreachable without the listener, and a ledger registered behind a capability would fail
         // to resolve on precisely the deployment where somebody switched the console on.
         services.AddScoped<IPlatformAccessEntryRepository, PlatformAccessEntryRepository>();
+        services.AddScoped<IPlatformNewsRepository, PlatformNewsRepository>();
 
         // File storage backend: the clinic's own disk (no MinIO) where the deployment stores blobs locally,
         // MinIO everywhere else (unchanged).
@@ -452,6 +470,8 @@ public static class Extensions
         // Application, which references Domain alone and so cannot name DeploymentProfile. Singletons for the same
         // reason as the profile: both are derived from startup configuration and immutable.
         services.AddSingleton<ISubscriptionPolicy, SubscriptionPolicy>();
+        // demo-cabinet: what the public demo refuses and grants; immutable like the profile it reads.
+        services.AddSingleton<IDemoPolicy, DemoPolicy>();
         // clinic-file-vault — where a file's bytes belong. Same seam and same lifetime reasoning: derived from
         // the profile's Kind alone, so no operator setting can route a cabinet's studies back into a hosted store
         // that is not sized for them.
@@ -463,6 +483,7 @@ public static class Extensions
         services.AddScoped<ClinicManagement.Application.Common.Files.ClinicStorageAllowance>();
         // Same lifetime reasoning as the profile it reads: immutable and derived from startup configuration.
         services.AddSingleton<ISecondFactorPolicy, SecondFactorPolicy>();
+        services.AddSingleton<IStaffInvitationPolicy, StaffInvitationPolicy>();
         services.AddSingleton<ISubscriptionPricing, SubscriptionPricing>();
 
         // vendor-whatsapp-messaging-quota — the same two kinds of seam, for the same structural reason (Application
@@ -472,7 +493,9 @@ public static class Extensions
         services.AddSingleton<IVendorMessagingAvailability, VendorMessagingAvailability>();
         services.AddSingleton<IMessagingAllowancePolicy, MessagingAllowancePolicy>();
         services.AddScoped<IReminderScheduler, ReminderScheduler>();
-        services.AddScoped<IReminderChannelSender, HttpSmsSender>();
+        // One sender per channel: NotificationJob keys them by channel, so a second SMS sender throws at construction.
+        services.AddSingleton<SmsProviderBreaker>();
+        services.AddScoped<IReminderChannelSender, TunisieSmsSender>();
         services.AddScoped<IReminderChannelSender, WhatsAppSender>();
 
         // OS push (mobile-native-shells Part 6).
@@ -497,6 +520,7 @@ public static class Extensions
                 provider.GetRequiredService<ILogger<NotificationGenerator>>()),
             provider.GetRequiredService<IUserRepository>(),
             provider.GetRequiredService<IDoctorRepository>(),
+            provider.GetRequiredService<IStaffNotificationRepository>(),
             provider.GetRequiredService<IDeviceRegistrationRepository>(),
             provider.GetRequiredService<IPushDeliveryRepository>(),
             provider.GetRequiredService<IUnitOfWork>(),
@@ -565,7 +589,10 @@ public static class Extensions
         services.AddScoped<IGoogleCalendarSyncService, GoogleCalendarSyncService>();
 
         // PDF Generation Service
-        services.AddScoped<IPdfGenerationService, PdfGenerationService>();
+        services.AddScoped<PdfGenerationService>();
+        // The demo stamps « SPÉCIMEN » on every PDF; elsewhere this is the plain renderer.
+        services.AddScoped<IPdfGenerationService>(sp => SpecimenPdfGenerationService.For(
+            sp.GetRequiredService<IDemoPolicy>(), sp.GetRequiredService<PdfGenerationService>()));
 
         // The QR renderer's live caller is TrustController, which renders the LAN trust page's QR from it.
         services.AddSingleton<IQrCodeGenerator, QrCodeGenerator>();

@@ -33,8 +33,15 @@ export interface ReminderAllowanceDto {
   month: string;
   /** « août 2026 », built server-side with `fr-FR` pinned. */
   monthLabel: string;
-  /** Null where nothing was measured — never render 0 in its place. */
+  /**
+   * What can be spent this month: the month's forfait plus `carriedIn` (unused messages roll over and never expire).
+   * Null where nothing was measured — never render 0 in its place.
+   */
   allowance: number | null;
+  /** The part of `allowance` carried in from last month. Null where nothing was measured. */
+  carriedIn: number | null;
+  /** False where the vendor has not switched this cabinet's reminders option on: nothing is sent. */
+  remindersIncluded: boolean;
   consumed: number | null;
   /** `max(0, allowance − consumed)`, floored server-side (AC-2.1). */
   remaining: number | null;
@@ -62,6 +69,8 @@ export interface ReminderAllowanceDto {
    * real allowance, so the figures stay and only the offer to connect goes away.
    */
   canConnect: boolean;
+  /** Whether WhatsApp is offered at all (owner, 2026-11-30: not for now). False → no WhatsApp anywhere on « Rappels ». */
+  whatsAppOffered: boolean;
 }
 
 /** One month of the history table (AC-2.3). */
@@ -73,6 +82,8 @@ export interface ReminderAllowanceMonthDto {
   /** A measured 0 reads « 0 rappel envoyé »; `null` with `measured: false` reads « non mesuré » (AC-2.4). */
   consumed: number | null;
   measured: boolean;
+  /** The part of `allowance` carried in from the month before. Null where nothing was measured. */
+  carriedIn: number | null;
 }
 
 /**

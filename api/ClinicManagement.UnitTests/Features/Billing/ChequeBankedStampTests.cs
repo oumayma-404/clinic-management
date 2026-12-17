@@ -323,6 +323,24 @@ public class ChequeBankedStampTests
         Assert.Null(Assert.Single(result.Items).InstallmentId);
     }
 
+    [Fact]
+    public async Task A_Cheque_Is_Found_By_Its_Patients_Phone_Beside_Its_Own_Number_And_Bank()
+    {
+        var otherPatient = Guid.NewGuid();
+        var mine = ChequeRow(Guid.NewGuid(), 100m, bankedOn: null);
+        var someoneElses = ChequeRow(Guid.NewGuid(), 250m, bankedOn: null) with { PatientId = otherPatient };
+        var rows = new[] { mine, someoneElses };
+
+        var byPhone = await RunQuery(
+            new GetChequesDueQuery { SearchTerm = "20 123" }, rows, Array.Empty<CaisseInstallmentPaymentRow>(),
+            new HashSet<Guid> { PatientId });
+        var byBank = await RunQuery(
+            new GetChequesDueQuery { SearchTerm = "BIAT" }, rows, Array.Empty<CaisseInstallmentPaymentRow>());
+
+        Assert.Equal(PatientId, Assert.Single(byPhone.Items).PatientId);
+        Assert.Equal(2, byBank.Items.Count);
+    }
+
     // ------------------------------------------------------------------ fixtures
 
     private static Invoice IssuedInvoice()
@@ -383,7 +401,8 @@ public class ChequeBankedStampTests
     private static async Task<ChequesDueDto> RunQuery(
         GetChequesDueQuery query,
         IReadOnlyList<CaissePaymentRow> invoiceRows,
-        IReadOnlyList<CaisseInstallmentPaymentRow> planRows)
+        IReadOnlyList<CaisseInstallmentPaymentRow> planRows,
+        IReadOnlySet<Guid>? searchedPatients = null)
     {
         var invoices = new Mock<IInvoiceRepository>();
         invoices
@@ -405,6 +424,9 @@ public class ChequeBankedStampTests
         patients
             .Setup(r => r.GetByIdsAsync(ClinicId, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<Guid, Patient>());
+        patients
+            .Setup(r => r.GetIdsMatchingSearchAsync(ClinicId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(searchedPatients ?? new HashSet<Guid>());
 
         var clinicResolver = new Mock<ICurrentClinicResolver>();
         clinicResolver

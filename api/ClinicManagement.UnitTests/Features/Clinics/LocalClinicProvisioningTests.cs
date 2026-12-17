@@ -37,7 +37,6 @@ public class LocalClinicProvisioningTests
         public Mock<IClinicSubscriptionRepository> Subscriptions { get; } = new();
         public Mock<ISubscriptionPolicy> SubscriptionPolicy { get; } = new();
         public Mock<IMessagingAllowanceRepository> MessagingAllowances { get; } = new();
-        public Mock<IMessagingAllowancePolicy> MessagingPolicy { get; } = new();
         public Mock<IUnitOfWork> UnitOfWork { get; } = new();
         public Mock<IClinicCatalogSeeder> CatalogSeeder { get; } = new();
 
@@ -53,12 +52,11 @@ public class LocalClinicProvisioningTests
         /// <summary>Saves observed, so a test can pin that the entitlement rode the clinic's own save (FR-4).</summary>
         public int SaveCount { get; private set; }
 
-        public Harness(bool requiresSubscription = true, int trialDays = 30, int messagesPerMonth = 200)
+        public Harness(bool requiresSubscription = true, int trialDays = 30)
         {
             SubscriptionPolicy.SetupGet(p => p.RequiresSubscription).Returns(requiresSubscription);
             SubscriptionPolicy.SetupGet(p => p.TrialDays).Returns(trialDays);
 
-            MessagingPolicy.SetupGet(p => p.DefaultMessagesPerMonth).Returns(messagesPerMonth);
 
             MessagingAllowances
                 .Setup(r => r.AddEntryAsync(It.IsAny<MessagingAllowanceEntry>(), It.IsAny<CancellationToken>()))
@@ -111,7 +109,6 @@ public class LocalClinicProvisioningTests
                 Subscriptions.Object,
                 SubscriptionPolicy.Object,
                 MessagingAllowances.Object,
-                MessagingPolicy.Object,
                 UnitOfWork.Object,
                 CatalogSeeder.Object,
                 NullLogger.Instance);
@@ -160,6 +157,25 @@ public class LocalClinicProvisioningTests
         harness.CatalogSeeder.Verify(s => s.SeedForClinicAsync(clinic.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // [owner 2026-11-30] Reminders are an option the vendor switches on: a new cabinet opens at a standing 0 (« the
+    // vendor decided none », not « no record »), so it banks nothing while it has not bought the option.
+    [Fact]
+    public async Task A_New_Cabinet_Opens_With_Reminders_At_Zero()
+    {
+        var harness = new Harness();
+
+        var result = await harness.Run(Request());
+
+        Assert.True(result.IsSuccess);
+        var entry = Assert.Single(harness.AddedAllowanceEntries);
+        Assert.Equal(ClinicManagement.Domain.Enums.MessagingAllowanceKind.Standing, entry.Kind);
+        Assert.Equal(0, entry.Messages);
+        Assert.Equal("Rappels non inclus à l'ouverture du cabinet.", entry.Note);
+        var month = Assert.Single(harness.AddedMessagingMonths);
+        Assert.Equal(0, month.AllowanceMessages);
+        Assert.Equal(0, month.CarriedInMessages);
+    }
+
     /// <summary>
     /// [US-3] The whole reason the helper is separate from <c>CreateClinicCommandHandler</c>'s Local branch: that
     /// branch refuses once any user exists, and provisioning clinic #2 of a hosted install happens precisely then.
@@ -175,6 +191,21 @@ public class LocalClinicProvisioningTests
 
         Assert.True(result.IsSuccess);
         harness.Users.Verify(r => r.AnyUserExistsAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // [demo-cabinet FR-7] the demo creates its next cabinet with the dentist off in the same save, so no empty cabinet is ever enterable
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task The_admin_starts_inactive_only_when_asked(bool startsInactive, bool expectedActive)
+    {
+        var harness = new Harness();
+
+        var result = await harness.Run(Request() with { AdminStartsInactive = startsInactive });
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expectedActive, Assert.Single(harness.AddedUsers).IsActive);
+        Assert.Equal(1, harness.SaveCount);
     }
 
     // [US-3] The caller mints the id so `provision-clinic` can declare UseClinic(id) BEFORE the writes it covers

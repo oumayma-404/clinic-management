@@ -5,7 +5,8 @@ namespace ClinicManagement.Application.Features.LabOrders;
 
 /// <summary>
 /// The single validation of « ce bon appartient-il vraiment à cette séance ? » (AC-23), shared by the create and
-/// update paths.
+/// update paths and « Rattacher au RDV » — the séance being, since <c>lab-order-fitting-booking</c>, the bon's
+/// « RDV de pose ».
 ///
 /// <para>Shared rather than written twice on purpose: <c>Invoice.AppointmentId</c> spent the product's whole life
 /// as a column the create path accepted and nobody validated, and the lesson recorded from it is that a link
@@ -18,6 +19,18 @@ namespace ClinicManagement.Application.Features.LabOrders;
 /// </summary>
 public static class LabOrderAppointmentLink
 {
+    /// <summary>The appointment does not exist in this clinic.</summary>
+    public const string AppointmentNotFoundCode = "appointment_not_found";
+
+    /// <summary>The bon does not exist in this clinic.</summary>
+    public const string OrderNotFoundCode = "lab_order_not_found";
+
+    /// <summary>The bon and the appointment belong to two different patients.</summary>
+    public const string OtherPatientCode = "lab_order_other_patient";
+
+    public const string OtherPatientMessage =
+        "Ce rendez-vous appartient à un autre patient : le bon de prothèse ne peut pas y être rattaché.";
+
     /// <summary>
     /// Validates an optional appointment link. A null <paramref name="appointmentId"/> is success — a bon ordered
     /// between visits is ordinary, not an omission.
@@ -37,13 +50,12 @@ public static class LabOrderAppointmentLink
         var appointment = await appointments.GetByIdAsync(appointmentId.Value, cancellationToken);
         if (appointment == null || appointment.ClinicId != clinicId)
         {
-            return Result.Failure("Rendez-vous introuvable.");
+            return Result.Failure("Rendez-vous introuvable.", AppointmentNotFoundCode);
         }
 
         if (appointment.PatientId != patientId)
         {
-            return Result.Failure(
-                "Ce rendez-vous appartient à un autre patient : le bon de prothèse ne peut pas y être rattaché.");
+            return Result.Failure(OtherPatientMessage, OtherPatientCode);
         }
 
         return Result.Success();

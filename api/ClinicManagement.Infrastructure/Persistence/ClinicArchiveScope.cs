@@ -92,10 +92,25 @@ public static class ClinicArchiveScope
         nameof(ClinicArchiveGrant),
         nameof(User),
         nameof(UserDashboardPreference),
+        // guided-first-days E: messages to the VENDOR (not the practice's record) and one person's question state,
+        // both keyed on accounts the archive does not carry — and, through this set, kept off the PC de secours.
+        nameof(ProductFeedback),
+        nameof(UserFeedbackPrompt),
+        // guided-first-days C: a one-time credential for an account the archive does not carry — restoring it would
+        // re-arm a link nobody can still use; and an online-only flow, so it stays off the PC de secours too.
+        nameof(StaffInvitation),
+        // pointage-borne: its secret lives only in the device's cookie, so a restored row names a borne nobody can
+        // reach; the lines travel and keep the borne's name.
+        nameof(AttendanceTerminal),
         nameof(ClinicReminderSettings),
         nameof(PlatformAccount),
         nameof(PlatformRecoveryCode),
         nameof(PlatformAccessEntry),
+        // The vendor's news e-mails: what the vendor sent, never a cabinet's record.
+        nameof(PlatformNewsBroadcast),
+        nameof(PlatformNewsRecipient),
+        // One admin's « lu jusqu'à » on the news page, keyed on an account the archive does not carry; the PC never shows news.
+        nameof(PlatformNewsReadMarker),
         nameof(ClinicActivityDay),
         nameof(ClinicActivitySnapshot),
         nameof(ClinicSignup),

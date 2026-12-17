@@ -72,7 +72,7 @@ public class JoinClinicCommandHandler : IRequestHandler<JoinClinicCommand, Resul
             var role = request.Role.ToLowerInvariant();
             if (role != "doctor" && role != "secretary")
             {
-                return Result<ClinicDto>.Failure("Rôle invalide. Choisissez « médecin » ou « secrétaire ».");
+                return Result<ClinicDto>.Failure("Rôle invalide. Choisissez « médecin » ou « assistant(e) / secrétaire ».");
             }
 
             // Validate doctor info if role is doctor
@@ -154,6 +154,9 @@ public class JoinClinicCommandHandler : IRequestHandler<JoinClinicCommand, Resul
                 Email = clinic.Email,
                 Code = clinic.Code,
                 IsMoneyHidden = clinic.IsMoneyHidden,
+                LeaveRequestsEnabled = clinic.LeaveRequestsEnabled,
+                AttendanceEnabled = clinic.AttendanceEnabled,
+                AttendanceLockEnabled = clinic.AttendanceLockEnabled,
                 CreatedAt = clinic.CreatedAt,
                 Version = clinic.Version,
             };
@@ -174,7 +177,7 @@ public class JoinClinicCommandHandler : IRequestHandler<JoinClinicCommand, Resul
         var role = request.Role.ToLowerInvariant();
         if (role != "doctor" && role != "secretary")
         {
-            return Result<ClinicDto>.Failure("Rôle invalide. Choisissez « médecin » ou « secrétaire ».");
+            return Result<ClinicDto>.Failure("Rôle invalide. Choisissez « médecin » ou « assistant(e) / secrétaire ».");
         }
 
         if (string.IsNullOrWhiteSpace(request.Email))
@@ -251,6 +254,9 @@ public class JoinClinicCommandHandler : IRequestHandler<JoinClinicCommand, Resul
             Email = clinic.Email,
             Code = clinic.Code,
             IsMoneyHidden = clinic.IsMoneyHidden,
+            LeaveRequestsEnabled = clinic.LeaveRequestsEnabled,
+            AttendanceEnabled = clinic.AttendanceEnabled,
+            AttendanceLockEnabled = clinic.AttendanceLockEnabled,
             LogoUrl = clinic.LogoUrl,
             CreatedAt = clinic.CreatedAt,
             Version = clinic.Version,
