@@ -85,6 +85,8 @@ public static class StaffNotificationRules
         NotificationCategory.AttendanceBorneNotReceived => false,
         // The admin lifts it from « Paramètres → Équipe » or « Équipe aujourd'hui », both at a keyboard.
         NotificationCategory.AttendanceSchemaBlocked => false,
+        // Good news about the next invoice — read at the next opening of the app, nothing to do from a lock screen.
+        NotificationCategory.ReferralRewardEarned => false,
         // A new category does not silently start pushing. Deciding is the point — a default of `true` would put
         // an unreviewed message on a lock screen, and `false` would look like a decision nobody made.
         _ => throw new ArgumentOutOfRangeException(

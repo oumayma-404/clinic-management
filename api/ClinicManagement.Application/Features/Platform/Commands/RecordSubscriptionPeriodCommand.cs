@@ -4,6 +4,7 @@ using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.Features.Platform.Dtos;
 using ClinicManagement.Application.Features.Subscriptions;
+using ClinicManagement.Application.Features.Subscriptions.Referrals;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
@@ -72,6 +73,22 @@ public class RecordSubscriptionPeriodCommand : IRequest<Result<PlatformSubscript
     public string? Reference { get; set; }
 
     public string? Note { get; set; }
+
+    /// <summary>
+    /// Spend every parrainage remise this cabinet has earned on this payment (<c>clinic-referral</c>). They stack, so
+    /// three remises take 60 % off. Requires a paid entry with both <see cref="AmountDt"/> and
+    /// <see cref="ListAmountDt"/>; the amounts are the vendor's — nothing here recomputes a price.
+    /// </summary>
+    public bool ApplyReferralRewards { get; set; }
+
+    /// <summary>
+    /// How many remises the sheet showed. A friend paying between opening the sheet and pressing « Enregistrer »
+    /// changes the count, and the payment is then refused (409) rather than recorded at a price nobody saw.
+    /// </summary>
+    public int? ExpectedReferralRewardCount { get; set; }
+
+    /// <summary>The tariff before remises — stored on the entry so the history can show the discount.</summary>
+    public decimal? ListAmountDt { get; set; }
 }
 
 public class RecordSubscriptionPeriodCommandHandler
@@ -96,6 +113,8 @@ public class RecordSubscriptionPeriodCommandHandler
     private readonly IPlatformSessionContext _session;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ITenantScope _tenantScope;
+    private readonly IReferralRepository _referrals;
+    private readonly IStaffNotificationRepository _staffNotifications;
     private readonly ILogger<RecordSubscriptionPeriodCommandHandler> _logger;
 
     public RecordSubscriptionPeriodCommandHandler(
@@ -106,6 +125,8 @@ public class RecordSubscriptionPeriodCommandHandler
         IPlatformSessionContext session,
         IUnitOfWork unitOfWork,
         ITenantScope tenantScope,
+        IReferralRepository referrals,
+        IStaffNotificationRepository staffNotifications,
         ILogger<RecordSubscriptionPeriodCommandHandler> logger)
     {
         _clinics = clinics;
@@ -115,6 +136,8 @@ public class RecordSubscriptionPeriodCommandHandler
         _session = session;
         _unitOfWork = unitOfWork;
         _tenantScope = tenantScope;
+        _referrals = referrals;
+        _staffNotifications = staffNotifications;
         _logger = logger;
     }
 
@@ -173,6 +196,38 @@ public class RecordSubscriptionPeriodCommandHandler
             // into an append-only entry, so « nous ne savons pas qui » must stop the write rather than reach it.
             var accountId = PlatformAccessLedger.RequireAccountId(_session);
 
+            // clinic-referral: the remises this payment spends, decided BEFORE anything is staged. The count the sheet
+            // showed must still be the count — a remise earned since would otherwise change the price silently.
+            IReadOnlyList<Referral> spending = Array.Empty<Referral>();
+            if (request.ApplyReferralRewards)
+            {
+                if (request.Complimentary || request.AmountDt is null || request.ListAmountDt is null)
+                {
+                    return Result<PlatformSubscriptionRecordedDto>.Failure(
+                        ReferralRefusals.RewardsNeedPayment, ReferralRefusals.RewardsNeedPaymentCode);
+                }
+
+                var standing = await ReferralStandingReader.ReadAsync(clinicId, _referrals, cancellationToken);
+                if (standing.Fold.AvailableCount == 0
+                    || standing.Fold.AvailableCount != request.ExpectedReferralRewardCount)
+                {
+                    // A second submission of the same sheet that read « nothing recorded » just before the first
+                    // saved finds the remises already spent — by the payment that IS its answer. Replay that one
+                    // rather than refusing a payment that was in fact recorded.
+                    if (submissionKey is not null
+                        && await _accessEntries.GetByIdempotencyKeyAsync(submissionKey, cancellationToken)
+                            is { } recordedMeanwhile)
+                    {
+                        return await ReplayAsync(recordedMeanwhile, cancellationToken);
+                    }
+
+                    return Result<PlatformSubscriptionRecordedDto>.Failure(
+                        ReferralRefusals.RewardsChanged, ReferralRefusals.RewardsChangedCode);
+                }
+
+                spending = standing.Available;
+            }
+
             var entry = SubscriptionPeriod.Create(
                 clinicId,
                 request.Complimentary ? SubscriptionPeriodKind.Complimentary : SubscriptionPeriodKind.Paid,
@@ -188,9 +243,19 @@ public class RecordSubscriptionPeriodCommandHandler
                 // AC-4.7: `console|{accountId}` through AuditActor's own constant, never a retyped literal — it is
                 // the prefix the counter pass's AC-2.2 exclusion reads too. So the grant is answerable in that
                 // cabinet's « Journal d'activité » as a vendor action and does not make it read as busy.
-                AuditActor.Console(accountId).UserId);
+                AuditActor.Console(accountId).UserId,
+                listAmount: request.ApplyReferralRewards ? request.ListAmountDt : null);
 
             await _subscriptions.AddEntryAsync(entry, cancellationToken);
+
+            foreach (var referral in spending)
+            {
+                referral.ApplyTo(entry.Id, now);
+            }
+
+            // This payment may be a referred cabinet's first: its parrain is told, in this same save.
+            await ReferralQualificationNotice.StageAsync(
+                clinicId, entry, _referrals, _staffNotifications, now, cancellationToken);
 
             // Staged BEFORE the save, so the ledger row and the payment it records land in one transaction — and,
             // because the key is unique, so does AC-4.6's « one entry per submission ».

@@ -50,6 +50,13 @@ public class SubscriptionPeriod : AggregateRoot<Guid>
 
     public SubscriptionPaymentMethod? Method { get; private set; }
 
+    /// <summary>
+    /// The tariff before parrainage remises (<c>clinic-referral</c>) — set only when remises were spent on this
+    /// payment, so the history can say « 699,000 − 60 % → 279,600 ». The percentage is deliberately <b>not</b> stored
+    /// here: it is the sum of the referrals pointing at this entry, and a second copy would be a second answer.
+    /// </summary>
+    public decimal? ListAmount { get; private set; }
+
     /// <summary>The transfer reference, cheque number or receipt number, as the vendor recorded it.</summary>
     public string? Reference { get; private set; }
 
@@ -95,7 +102,8 @@ public class SubscriptionPeriod : AggregateRoot<Guid>
         SubscriptionPaymentMethod? method = null,
         string? reference = null,
         string? note = null,
-        string? recordedBy = null)
+        string? recordedBy = null,
+        decimal? listAmount = null)
     {
         if (clinicId == Guid.Empty)
         {
@@ -133,6 +141,13 @@ public class SubscriptionPeriod : AggregateRoot<Guid>
             throw new ArgumentException("Le montant ne peut pas être négatif.", nameof(amount));
         }
 
+        if (listAmount is { } tariff && (tariff < 0 || amount is null || tariff < amount))
+        {
+            throw new ArgumentException(
+                "Le tarif avant remise doit être un montant positif, au moins égal au montant reçu.",
+                nameof(listAmount));
+        }
+
         if (explicitEndsOn is { } explicitDay)
         {
             // A typed date is the one duration form with no natural floor or ceiling, so both are stated here: a
@@ -161,6 +176,7 @@ public class SubscriptionPeriod : AggregateRoot<Guid>
             DurationDays = durationDays,
             ExplicitEndsOn = explicitEndsOn?.Date,
             Amount = amount,
+            ListAmount = listAmount,
             Method = method,
             Reference = Trimmed(reference, MaxReferenceLength, nameof(reference)),
             Note = Trimmed(note, MaxNoteLength, nameof(note)),

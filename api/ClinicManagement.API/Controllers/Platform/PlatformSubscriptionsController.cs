@@ -2,6 +2,7 @@ using ClinicManagement.API.Models;
 using ClinicManagement.Application.Common.Authorization;
 using ClinicManagement.Application.Features.Platform.Commands;
 using ClinicManagement.Application.Features.Platform.Dtos;
+using ClinicManagement.Application.Features.Subscriptions.Referrals;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -70,6 +71,9 @@ public class PlatformSubscriptionsController : ApiControllerBase
                 Method = request.Method,
                 Reference = request.Reference,
                 Note = request.Note,
+                ApplyReferralRewards = request.ApplyReferralRewards,
+                ExpectedReferralRewardCount = request.ExpectedReferralRewardCount,
+                ListAmountDt = request.ListAmountDt,
             },
             cancellationToken);
 
@@ -78,11 +82,12 @@ public class PlatformSubscriptionsController : ApiControllerBase
             return Ok(result.Value);
         }
 
-        return HandleFailure(
-            result,
-            result.Code == RecordSubscriptionPeriodCommandHandler.UnknownClinicCode
-                ? StatusCodes.Status404NotFound
-                : StatusCodes.Status400BadRequest);
+        return HandleFailure(result, result.Code switch
+        {
+            RecordSubscriptionPeriodCommandHandler.UnknownClinicCode => StatusCodes.Status404NotFound,
+            ReferralRefusals.RewardsChangedCode => StatusCodes.Status409Conflict,
+            _ => StatusCodes.Status400BadRequest,
+        });
     }
 
     /// <summary>

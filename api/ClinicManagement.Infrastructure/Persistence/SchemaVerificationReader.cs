@@ -1223,6 +1223,29 @@ public class SchemaVerificationReader : ISchemaVerificationReader
                     'Mainteneur d''espace fixe')
                 """);
 
+        // clinic-referral. Every cabinet carries a parrainage code; guarded on the column so a pre-migration run
+        // reads « not applicable » rather than a reassuring 0.
+        var clinicsWithoutReferralCode = await ScalarOrNullAsync(connection, cancellationToken,
+            requiredTable: "Clinics",
+            requiredColumn: "ReferralCode",
+            sql: """SELECT COUNT(*) FROM "Clinics" WHERE "ReferralCode" IS NULL""");
+
+        // clinic-referral. A remise counts as spent while the payment it names still stands (not cancelled), and no
+        // cabinet may have spent more than ReferralRewardPolicy.MaxRewards of them.
+        var referrersOverRewardLimit = await ScalarOrNullAsync(connection, cancellationToken,
+            requiredTable: "Referrals",
+            requiredColumn: "RewardPeriodId",
+            sql: $"""
+                SELECT COUNT(*) FROM (
+                    SELECT r."ClinicId"
+                    FROM "Referrals" r
+                    JOIN "SubscriptionPeriods" p ON p."Id" = r."RewardPeriodId" AND p."ClinicId" = r."ClinicId"
+                    WHERE NOT p."IsCancelled"
+                    GROUP BY r."ClinicId"
+                    HAVING COUNT(*) > {ClinicManagement.Domain.Services.ReferralRewardPolicy.MaxRewards}
+                ) over_limit
+                """);
+
         return new DataMigrationCounts(
             typePrefix, overlaps, legacyExpiry, legacyExpiryWithoutBatch, stockWithoutBatch,
             missingNormalized, patientsTotal, actScalarWithoutRow, categoryStillInDescription,
@@ -1244,7 +1267,9 @@ public class SchemaVerificationReader : ISchemaVerificationReader
             CalendarImportRunsTotal: calendarImportRunsTotal,
             PlanItemsWithStatusDisagreeingWithSteps: planItemStatusDisagrees,
             PlanItemsWithNonDenseStepSequence: planItemStepSequenceNotDense,
-            SeededActsWithoutStepProtocol: seededActsWithoutProtocol);
+            SeededActsWithoutStepProtocol: seededActsWithoutProtocol,
+            ClinicsWithoutReferralCode: clinicsWithoutReferralCode,
+            ReferrersOverRewardLimit: referrersOverRewardLimit);
     }
 
     /// <summary>

@@ -239,6 +239,10 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<ClinicSubscription> ClinicSubscriptions { get; set; }
     public DbSet<SubscriptionPeriod> SubscriptionPeriods { get; set; }
 
+    // clinic-referral — one row per invited cabinet, owned (ClinicId) by the REFERRER, so filtered like the rest; the
+    // friend's side reads through IReferralRepository's explicit-id methods.
+    public DbSet<Referral> Referrals { get; set; }
+
     // The vendor-purchased WhatsApp reminder forfait: the append-only allocation ledger, and one counting row per
     // cabinet per Tunisian month (vendor-whatsapp-messaging-quota FR-1, FR-2). Both clinic-owned with non-nullable
     // ClinicIds, so both are filtered; the three messaging-* verbs declare UseSystemWide to reach every cabinet.
@@ -422,6 +426,8 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
         // in the hosted deployment, so an unfiltered one would be the widest cross-clinic read in the product.
         modelBuilder.Entity<ClinicSubscription>().HasQueryFilter(s => IsSystemWide || s.ClinicId == ScopedClinicId);
         modelBuilder.Entity<SubscriptionPeriod>().HasQueryFilter(p => IsSystemWide || p.ClinicId == ScopedClinicId);
+        // clinic-referral — the referrer's invitations.
+        modelBuilder.Entity<Referral>().HasQueryFilter(r => IsSystemWide || r.ClinicId == ScopedClinicId);
 
         // vendor-whatsapp-messaging-quota — the allocation ledger and the per-month counters. The counting row is a
         // plain Entity<Guid> rather than an aggregate root (D-6, so the minutely increment writes no audit row), but

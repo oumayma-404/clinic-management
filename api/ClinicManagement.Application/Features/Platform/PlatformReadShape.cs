@@ -132,6 +132,29 @@ public static class PlatformReadShape
         "IfCancelled",
         "MakesReadOnly",
 
+        // ── Parrainage (clinic-referral). The vendor's offer between two of its customers: a code, who invited whom,
+        // and where each remise stands — percentages, counts and days. The other cabinet appears by its own NAME and
+        // CITY only (reused above), never by an activity figure or an amount; `ListAmountDt` is the vendor's own tariff
+        // before the remise, the same kind of figure as `AmountDt`.
+        "Referral",
+        "ReferralCode",
+        "ReferredByClinicId",
+        "ReferredByName",
+        "ReferralFirstPaymentPending",
+        "ReferralRewardsUsed",
+        "ReferralRewardsAvailable",
+        "ReferralAvailablePercent",
+        "ReferralMaxRewards",
+        "ReferralPercentPerReward",
+        "ReferralStatus",
+        "ReferralStatusLabel",
+        "QualifiedOn",
+        "UsedOn",
+        "ListAmountDt",
+        "ReferralRewardPercent",
+        "ReferralRewardsReturned",
+        "ReferralRewardLostBy",
+
         // ── Suspension (Part 6, AC-6.1/6.3/6.4). ⚠️ `SuspensionReason` is the only FREE TEXT this surface returns,
         // so it is the name to think hardest about after the two `Admin*` ones below. It is admissible because of who
         // writes it and about whom: the *vendor* types it about a *practice* (« facturation frauduleuse signalée »),

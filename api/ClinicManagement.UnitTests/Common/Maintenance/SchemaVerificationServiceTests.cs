@@ -149,7 +149,8 @@ public class SchemaVerificationServiceTests
         new(0, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
             IncoherentActivitySnapshots: 0,
             ClinicsWithoutEntitlement: 0, GrandfatheredEntitlementEntries: 3,
-            ClinicsWithPlaintextGoogleToken: 0);
+            ClinicsWithPlaintextGoogleToken: 0,
+            ClinicsWithoutReferralCode: 0, ReferrersOverRewardLimit: 0);
 
     private static SchemaVerificationFinding Finding(SchemaVerificationReport report, string check) =>
         report.Findings.Single(f => f.Check == check);
@@ -903,6 +904,43 @@ public class SchemaVerificationServiceTests
         var report = await CreateService().RunAsync();
 
         Assert.True(IsDrift(Finding(report, "every-clinic-has-an-entitlement")));
+    }
+
+    // clinic-referral. A cabinet with no parrainage code shows an empty card, and the remedy is the migration's own
+    // idempotent backfill — so it is drift, and the detail names that remedy.
+    [Fact]
+    public async Task A_Cabinet_With_No_Referral_Code_Is_Drift_And_Names_The_Backfill()
+    {
+        Arrange(counts: CleanCounts with { ClinicsWithoutReferralCode = 2 });
+
+        var report = await CreateService().RunAsync();
+
+        var finding = Finding(report, "every-clinic-has-a-referral-code");
+        Assert.True(IsDrift(finding));
+        Assert.Contains("BackfillReferralCodesSql", finding.Detail);
+    }
+
+    [Fact]
+    public async Task More_Than_Five_Remises_Spent_By_One_Cabinet_Is_Drift()
+    {
+        Arrange(counts: CleanCounts with { ReferrersOverRewardLimit = 1 });
+
+        var report = await CreateService().RunAsync();
+
+        Assert.True(IsDrift(Finding(report, "referral-rewards-within-limit")));
+        Assert.False(IsDrift(Finding(report, "every-clinic-has-a-referral-code")));
+    }
+
+    [Fact]
+    public async Task The_Referral_Checks_Read_Not_Applicable_Before_The_Columns_Exist()
+    {
+        Arrange(counts: CleanCounts with { ClinicsWithoutReferralCode = null, ReferrersOverRewardLimit = null });
+
+        var report = await CreateService().RunAsync();
+
+        Assert.Contains("not applicable", Finding(report, "every-clinic-has-a-referral-code").Detail,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.False(IsDrift(Finding(report, "referral-rewards-within-limit")));
     }
 
     [Fact]

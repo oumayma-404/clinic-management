@@ -64,6 +64,7 @@ public class PlatformRecordPaymentTests
         new(_harness.Clinics.Object, _harness.Users.Object, _harness.Subscriptions, _ledger,
             session ?? new FakePlatformSession { AccountId = AccountId, Email = AccountEmail },
             _harness.UnitOfWork.Object, scope ?? SystemWideScope(),
+            _harness.Referrals.Object, _harness.StaffNotifications.Object,
             NullLogger<RecordSubscriptionPeriodCommandHandler>.Instance);
 
     private static RecordSubscriptionPeriodCommand Payment(

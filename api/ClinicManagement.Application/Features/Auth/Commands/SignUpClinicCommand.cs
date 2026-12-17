@@ -7,8 +7,10 @@ using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.DTOs;
 using ClinicManagement.Application.Features.Clinics;
+using ClinicManagement.Application.Features.Subscriptions.Referrals;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
+using ClinicManagement.Domain.Services;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -43,6 +45,13 @@ public class SignUpClinicCommand : IRequest<Result<ClinicSignUpResultDto>>
     /// uses — parsing it here would be a second reading of the format and the one that drifts.
     /// </summary>
     public string? WorkingHoursJson { get; set; }
+
+    /// <summary>
+    /// Optional parrainage code (<c>clinic-referral</c>), typed or carried by <c>?parrain=</c>. Refused with
+    /// <c>referral_code_unknown</c> when it names no cabinet — a fact about what was typed, like the password length,
+    /// so it opens no oracle about the address. Resolved to a cabinet again at verification.
+    /// </summary>
+    public string? ReferralCode { get; set; }
 }
 
 /// <summary>
@@ -96,6 +105,7 @@ public class SignUpClinicCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPublicAppUrlProvider _appUrl;
     private readonly ISubscriptionPolicy _subscriptionPolicy;
+    private readonly IReferralRepository _referrals;
     private readonly ILogger<SignUpClinicCommandHandler> _logger;
 
     public SignUpClinicCommandHandler(
@@ -106,6 +116,7 @@ public class SignUpClinicCommandHandler
         IUnitOfWork unitOfWork,
         IPublicAppUrlProvider appUrl,
         ISubscriptionPolicy subscriptionPolicy,
+        IReferralRepository referrals,
         ILogger<SignUpClinicCommandHandler> logger)
     {
         _signupRepository = signupRepository;
@@ -115,6 +126,7 @@ public class SignUpClinicCommandHandler
         _unitOfWork = unitOfWork;
         _appUrl = appUrl;
         _subscriptionPolicy = subscriptionPolicy;
+        _referrals = referrals;
         _logger = logger;
     }
 
@@ -127,6 +139,15 @@ public class SignUpClinicCommandHandler
             if (refusal != null)
             {
                 return Result<ClinicSignUpResultDto>.Failure(refusal);
+            }
+
+            var referralCode = ReferralCodeFormat.Normalize(request.ReferralCode);
+            if (referralCode is not null
+                && (!ReferralCodeFormat.IsWellFormed(referralCode)
+                    || await _referrals.FindByCodeAsync(referralCode, cancellationToken) is null))
+            {
+                return Result<ClinicSignUpResultDto>.Failure(
+                    ReferralRefusals.UnknownCode, ReferralRefusals.UnknownCodeCode);
             }
 
             // Before anything is written (AC-15), and both are equally fatal and silent afterwards: no mail host
@@ -247,7 +268,8 @@ public class SignUpClinicCommandHandler
         {
             signup = ClinicSignup.Create(
                 request.ClinicName, request.FullName, email, passwordHash, tokenHash, nowUtc,
-                request.Phone, request.Address, request.City, doctorInfoJson, request.WorkingHoursJson);
+                request.Phone, request.Address, request.City, doctorInfoJson, request.WorkingHoursJson,
+                ReferralCodeFormat.Normalize(request.ReferralCode));
             signup.RecordEmailSendAttempt();
             await _signupRepository.AddAsync(signup, cancellationToken);
         }
@@ -256,7 +278,8 @@ public class SignUpClinicCommandHandler
             signup = existing;
             signup.Renew(
                 request.ClinicName, request.FullName, passwordHash, tokenHash, nowUtc,
-                request.Phone, request.Address, request.City, doctorInfoJson, request.WorkingHoursJson);
+                request.Phone, request.Address, request.City, doctorInfoJson, request.WorkingHoursJson,
+                ReferralCodeFormat.Normalize(request.ReferralCode));
             signup.RecordEmailSendAttempt();
             await _signupRepository.UpdateAsync(signup, cancellationToken);
         }

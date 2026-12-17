@@ -797,6 +797,18 @@ public class SchemaVerificationService
     {
         var counts = facts.DataMigrations;
 
+        AddReferral("every-clinic-has-a-referral-code", counts.ClinicsWithoutReferralCode,
+            n => n == 0
+                ? "every cabinet has a parrainage code"
+                : $"{n} cabinet(s) have NO parrainage code — a construction door skipped ReferralCodeMinter; re-run "
+                  + "AddClinicReferrals.BackfillReferralCodesSql (it touches NULL rows only)");
+
+        AddReferral("referral-rewards-within-limit", counts.ReferrersOverRewardLimit,
+            n => n == 0
+                ? $"no cabinet has spent more than {ReferralRewardPolicy.MaxRewards} parrainage remises"
+                : $"{n} cabinet(s) have spent more than {ReferralRewardPolicy.MaxRewards} parrainage remises on payments "
+                  + "that still stand — cancel the extra payment in the console to give them back");
+
         AddSubscription("every-clinic-has-an-entitlement", counts.ClinicsWithoutEntitlement,
             n => n == 0
                 ? "every cabinet has an entitlement"
@@ -863,6 +875,17 @@ public class SchemaVerificationService
         AddSubscription("subscription-grandfathered-entries", counts.GrandfatheredEntitlementEntries,
             n => $"{n} cabinet(s) were grandfathered open-ended; compare against the pre-deployment cabinet count",
             _ => true);
+
+        void AddReferral(string check, int? count, Func<int, string> detail)
+        {
+            findings.Add(count is null
+                ? NotApplicableIn("Parrainage", check, "the referral columns do not exist yet")
+                : new SchemaVerificationFinding(
+                    "Parrainage",
+                    check,
+                    detail(count.Value),
+                    count.Value == 0 ? SchemaVerificationSeverity.Info : SchemaVerificationSeverity.Drift));
+        }
 
         void AddSubscription(string check, int? count, Func<int, string> detail, Func<int, bool> ok)
         {

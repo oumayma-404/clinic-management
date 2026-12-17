@@ -110,6 +110,7 @@ public class SignUpClinicTrialCopyTests
             new Mock<IUnitOfWork>().Object,
             appUrl.Object,
             policy.Object,
+            new Mock<IReferralRepository>().Object,
             new Mock<ILogger<SignUpClinicCommandHandler>>().Object);
 
         var result = await handler.Handle(

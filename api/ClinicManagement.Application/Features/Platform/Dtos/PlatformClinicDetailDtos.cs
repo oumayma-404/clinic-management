@@ -34,7 +34,8 @@ public record PlatformClinicDetailDto(
     IReadOnlyList<PlatformActivityMonthDto> Trend,
     IReadOnlyList<PlatformSubscriptionEntryDto> Payments,
     PlatformSuspensionDto? Suspension,
-    PlatformMessagingDto? Messaging);
+    PlatformMessagingDto? Messaging,
+    PlatformClinicReferralDto? Referral = null);
 
 /// <summary>
 /// Why a cabinet is suspended, who suspended it and when (<c>platform-console</c> Part 6, AC-6.1) — <b>null when it
@@ -107,7 +108,9 @@ public record PlatformSubscriptionEntryDto(
     DateTime? CancelledAt,
     string? CancelledBy,
     string? CancelReason,
-    PlatformCancellationPreviewDto? IfCancelled);
+    PlatformCancellationPreviewDto? IfCancelled,
+    decimal? ListAmountDt = null,
+    int ReferralRewardPercent = 0);
 
 /// <summary>
 /// Where the cabinet would stand if <i>this</i> entry were cancelled (<c>platform-console</c> AC-5.3, EC-7) — the
@@ -134,7 +137,9 @@ public record PlatformCancellationPreviewDto(
     DateTime? EndsOn,
     string State,
     string StateLabel,
-    bool MakesReadOnly);
+    bool MakesReadOnly,
+    int ReferralRewardsReturned = 0,
+    string? ReferralRewardLostBy = null);
 
 /// <summary>
 /// What cancelling an entry answers with (<c>platform-console</c> AC-5.3): where the cabinet stands afterwards, read
@@ -239,3 +244,33 @@ public record PlatformPasswordResetDto(
     string TargetRole,
     string OneTimePassword,
     DateTime ResetAt);
+
+/// <summary>
+/// The cabinet's parrainage, as the vendor sees it (<c>clinic-referral</c>): its own code, who invited it, and the
+/// colleagues it invited with where each remise stands. Built from <c>ReferralStandingReader</c> — the same read as the
+/// cabinet's own « Parrainage » card and the payment sheet's remises — so the three cannot count differently.
+/// </summary>
+/// <param name="ReferralFirstPaymentPending">
+/// The cabinet was invited and has not paid yet: its first payment will earn its parrain a remise.
+/// </param>
+public record PlatformClinicReferralDto(
+    string? ReferralCode,
+    Guid? ReferredByClinicId,
+    string? ReferredByName,
+    bool ReferralFirstPaymentPending,
+    int ReferralRewardsUsed,
+    int ReferralRewardsAvailable,
+    int ReferralAvailablePercent,
+    int ReferralMaxRewards,
+    int ReferralPercentPerReward,
+    IReadOnlyList<PlatformReferralItemDto> Items);
+
+/// <summary>One cabinet this one invited: who, and where its remise stands. No figure about its activity or money.</summary>
+public record PlatformReferralItemDto(
+    Guid ClinicId,
+    string Name,
+    string? City,
+    string ReferralStatus,
+    string ReferralStatusLabel,
+    DateTime? QualifiedOn,
+    DateTime? UsedOn);

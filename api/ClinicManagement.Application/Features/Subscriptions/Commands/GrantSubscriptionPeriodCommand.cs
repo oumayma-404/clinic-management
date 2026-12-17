@@ -2,6 +2,7 @@ using ClinicManagement.Application.Common;
 using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
+using ClinicManagement.Application.Features.Subscriptions.Referrals;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
@@ -71,6 +72,8 @@ public class GrantSubscriptionPeriodCommandHandler
     private readonly IClinicRepository _clinics;
     private readonly IUserRepository _users;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IReferralRepository _referrals;
+    private readonly IStaffNotificationRepository _staffNotifications;
     private readonly ILogger<GrantSubscriptionPeriodCommandHandler> _logger;
 
     public GrantSubscriptionPeriodCommandHandler(
@@ -78,12 +81,16 @@ public class GrantSubscriptionPeriodCommandHandler
         IClinicRepository clinics,
         IUserRepository users,
         IUnitOfWork unitOfWork,
+        IReferralRepository referrals,
+        IStaffNotificationRepository staffNotifications,
         ILogger<GrantSubscriptionPeriodCommandHandler> logger)
     {
         _subscriptions = subscriptions;
         _clinics = clinics;
         _users = users;
         _unitOfWork = unitOfWork;
+        _referrals = referrals;
+        _staffNotifications = staffNotifications;
         _logger = logger;
     }
 
@@ -135,6 +142,11 @@ public class GrantSubscriptionPeriodCommandHandler
                 request.RecordedBy);
 
             await _subscriptions.AddEntryAsync(entry, cancellationToken);
+
+            // clinic-referral: the console's door does this too — a referred cabinet's first payment tells its parrain,
+            // whichever way the vendor recorded it.
+            await ReferralQualificationNotice.StageAsync(
+                clinicId, entry, _referrals, _staffNotifications, now, cancellationToken);
 
             var saved = await SubscriptionRefold.SaveAsync(
                 clinicId, subscription, entry, request.Plan,

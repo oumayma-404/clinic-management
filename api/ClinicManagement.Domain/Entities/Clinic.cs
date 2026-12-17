@@ -1,4 +1,5 @@
 using ClinicManagement.Domain.Common;
+using ClinicManagement.Domain.Services;
 
 namespace ClinicManagement.Domain.Entities;
 
@@ -12,6 +13,14 @@ public class Clinic : AggregateRoot<Guid>
     public string? Phone { get; private set; }
     public string? Email { get; private set; }
     public string? Code { get; private set; } // Unique code for joining clinic
+
+    /// <summary>
+    /// The code a cabinet shares to invite colleagues (<c>clinic-referral</c>). Unique, stable for the life of the
+    /// cabinet, and deliberately not <see cref="Code"/> — that one is a credential an admin can regenerate. Null only
+    /// on a row the backfill has not reached; every construction door assigns one.
+    /// </summary>
+    public string? ReferralCode { get; private set; }
+
     public string? LogoUrl { get; private set; } // Logo storage key in MinIO
 
     /// <summary>
@@ -389,6 +398,24 @@ public class Clinic : AggregateRoot<Guid>
     {
         Code = code;
         UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Gives the cabinet its referral code, once. A second call is refused: links already shared carry the first.
+    /// </summary>
+    public void AssignReferralCode(string code)
+    {
+        if (!ReferralCodeFormat.IsWellFormed(code))
+        {
+            throw new ArgumentException("Ce code de parrainage n'est pas valide.", nameof(code));
+        }
+
+        if (ReferralCode is not null && ReferralCode != code)
+        {
+            throw new InvalidOperationException("Ce cabinet a déjà un code de parrainage.");
+        }
+
+        ReferralCode = code;
     }
 
     /// <summary>

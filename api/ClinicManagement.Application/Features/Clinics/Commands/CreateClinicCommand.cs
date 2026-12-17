@@ -7,6 +7,7 @@ using ClinicManagement.Application.DTOs;
 using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Features.ProcedureTypes;
+using ClinicManagement.Application.Features.Subscriptions.Referrals;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
 
@@ -171,6 +172,9 @@ public class CreateClinicCommandHandler : IRequestHandler<CreateClinicCommand, R
             {
                 clinic.SetWorkingHours(normalizedWorkingHours);
             }
+
+            // clinic-referral: every cabinet is born with the code it shares to invite colleagues.
+            await ReferralCodeMinter.AssignAsync(clinic, _clinicRepository, cancellationToken);
 
             await _clinicRepository.AddAsync(clinic, cancellationToken);
 

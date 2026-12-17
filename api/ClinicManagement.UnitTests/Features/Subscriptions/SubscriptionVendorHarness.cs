@@ -111,6 +111,11 @@ internal sealed class SubscriptionVendorHarness
 
     public Mock<IUnitOfWork> UnitOfWork { get; } = new();
 
+    /// <summary>clinic-referral: no referral by default, so the payment commands' notice returns at once.</summary>
+    public Mock<IReferralRepository> Referrals { get; } = new();
+
+    public Mock<IStaffNotificationRepository> StaffNotifications { get; } = new();
+
     public int Saves { get; private set; }
 
     public SubscriptionVendorHarness()

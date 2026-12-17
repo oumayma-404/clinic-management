@@ -247,6 +247,37 @@ export interface PlatformClinicDetail {
    * than a heading over zeros.
    */
   messaging: PlatformMessaging | null;
+  /**
+   * The cabinet's parrainage (`clinic-referral`) — its code, who invited it, and the colleagues it invited with where
+   * each remise stands. Absent from an older API; null where the server has no referral read.
+   */
+  referral?: PlatformClinicReferral | null;
+}
+
+/** The parrainage, as the vendor reads it. Every figure is the server's fold — the same one the payment applies. */
+export interface PlatformClinicReferral {
+  referralCode: string | null;
+  referredByClinicId: string | null;
+  referredByName: string | null;
+  /** Invited and not paid yet: its first payment earns its parrain a remise. */
+  referralFirstPaymentPending: boolean;
+  referralRewardsUsed: number;
+  /** The remises the cabinet's next payment would spend — stacked into `referralAvailablePercent`. */
+  referralRewardsAvailable: number;
+  referralAvailablePercent: number;
+  referralMaxRewards: number;
+  referralPercentPerReward: number;
+  items: PlatformReferralItem[];
+}
+
+export interface PlatformReferralItem {
+  clinicId: string;
+  name: string;
+  city: string | null;
+  referralStatus: "Trial" | "Earned" | "Used" | "BeyondLimit";
+  referralStatusLabel: string;
+  qualifiedOn: string | null;
+  usedOn: string | null;
 }
 
 /**
@@ -456,6 +487,10 @@ export interface PlatformSubscriptionEntry {
    * not the latest one, which is precisely the case a correction is for.
    */
   ifCancelled: PlatformCancellationPreview | null;
+  /** clinic-referral: the tariff before parrainage remises, set only when remises were spent on this payment. */
+  listAmountDt?: number | null;
+  /** The remises spent on this payment, stacked (0 when none). */
+  referralRewardPercent?: number;
 }
 
 /** Where the cabinet would stand if one entry went. Every field is the server's. */
@@ -466,6 +501,10 @@ export interface PlatformCancellationPreview {
   stateLabel: string;
   /** EC-7's headline: the practice could no longer record new work. */
   makesReadOnly: boolean;
+  /** clinic-referral: parrainage remises spent on this payment that cancelling it gives back. */
+  referralRewardsReturned?: number;
+  /** clinic-referral: the parrain whose unspent remise cancelling this first payment takes away. */
+  referralRewardLostBy?: string | null;
 }
 
 /**
@@ -546,6 +585,12 @@ export function redirectIfPasswordChangeRequired(error: unknown): void {
  * sentence cannot silently change what the dialog does.
  */
 export const PERIOD_ALREADY_CANCELLED_CODE = "period_already_cancelled";
+
+/**
+ * clinic-referral: a remise was earned or lost while the payment sheet was open. A state of the world like the one
+ * above — the sheet re-reads the fiche rather than refusing every later press with a count it never refreshes.
+ */
+export const REFERRAL_REWARDS_CHANGED_CODE = "referral_rewards_changed";
 
 /**
  * The two refusals a suspension change can come back with (AC-6.1, AC-6.4) — both **states of the world**, not

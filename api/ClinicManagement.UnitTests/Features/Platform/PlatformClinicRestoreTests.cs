@@ -4,6 +4,7 @@ using ClinicManagement.Application.Features.Backup.Archive;
 using ClinicManagement.Application.Features.Platform;
 using ClinicManagement.Application.Features.Platform.Commands;
 using ClinicManagement.Domain.Entities;
+using ClinicManagement.Domain.Services;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
 using ClinicManagement.UnitTests.Features.Backup;
@@ -36,6 +37,9 @@ public class PlatformClinicRestoreTests
     private const string AdminEmail = "proprietaire@cabinet.tn";
 
     private readonly Mock<IClinicRepository> _clinics = new();
+
+    /// <summary>The cabinet row as the restore wrote it back — an archive never carries its referral code.</summary>
+    private readonly Clinic _restoredClinic = new(ArchivedClinic, ClinicName, city: "Tunis");
     private readonly Mock<IUserRepository> _users = new();
     private readonly Mock<IClinicSubscriptionRepository> _subscriptions = new();
     private readonly Mock<ISubscriptionPolicy> _policy = new();
@@ -80,7 +84,7 @@ public class PlatformClinicRestoreTests
         // Gone when the console looks, back once its rows have been restored — which is the whole shape of DEV-4.
         _clinics.SetupSequence(c => c.GetByIdAsync(ArchivedClinic, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Clinic?)null)
-            .ReturnsAsync(new Clinic(ArchivedClinic, ClinicName, city: "Tunis"));
+            .ReturnsAsync(_restoredClinic);
     }
 
     // ------------------------------------------------------------------ harness
@@ -158,6 +162,21 @@ public class PlatformClinicRestoreTests
         Assert.Equal(AdminEmail, result.Value.AdminEmail);
 
         Assert.Equal(ArchivedClinic, Assert.Single(_entitlements).ClinicId);
+    }
+
+    // [clinic-referral] The archive never carries the referral code (it is unique across the install and redacted on
+    // export), so a re-created cabinet is minted a fresh one — or it could never invite anybody again.
+    [Fact]
+    public async Task A_Restored_Cabinet_Is_Minted_A_Fresh_Referral_Code()
+    {
+        Assert.Null(_restoredClinic.ReferralCode);
+
+        var result = await Handler().Handle(Command(await ArchiveAsync()), CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.True(
+            ReferralCodeFormat.IsWellFormed(_restoredClinic.ReferralCode),
+            $"restored cabinet code: {_restoredClinic.ReferralCode ?? "(none)"}");
     }
 
     // [FR-5] The console records what it did, in its own ledger, in the same transaction as the rows — an

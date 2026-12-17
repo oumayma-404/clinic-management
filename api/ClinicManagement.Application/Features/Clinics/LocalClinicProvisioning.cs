@@ -5,6 +5,7 @@ using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.DTOs;
 using ClinicManagement.Application.Features.ProcedureTypes;
 using ClinicManagement.Application.Features.Subscriptions;
+using ClinicManagement.Application.Features.Subscriptions.Referrals;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
 using Microsoft.Extensions.Logging;
@@ -138,6 +139,9 @@ public static class LocalClinicProvisioning
         {
             clinic.SetWorkingHours(normalizedWorkingHours);
         }
+
+        // clinic-referral: every cabinet is born with the code it shares to invite colleagues.
+        await ReferralCodeMinter.AssignAsync(clinic, clinicRepository, cancellationToken);
 
         await clinicRepository.AddAsync(clinic, cancellationToken);
 

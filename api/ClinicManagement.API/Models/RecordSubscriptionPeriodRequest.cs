@@ -21,4 +21,9 @@ public record RecordSubscriptionPeriodRequest(
     decimal? AmountDt,
     string? Method,
     string? Reference,
-    string? Note);
+    string? Note,
+    // clinic-referral: spend every available parrainage remise on this payment. The count the sheet showed is sent
+    // back so a remise earned meanwhile cannot silently change the price (409 referral_rewards_changed).
+    bool ApplyReferralRewards = false,
+    int? ExpectedReferralRewardCount = null,
+    decimal? ListAmountDt = null);

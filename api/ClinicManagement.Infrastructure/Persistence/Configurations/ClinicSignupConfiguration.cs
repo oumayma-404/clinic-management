@@ -54,6 +54,10 @@ public class ClinicSignupConfiguration : IEntityTypeConfiguration<ClinicSignup>
         builder.Property(s => s.WorkingHoursJson)
             .HasColumnType("text");
 
+        // clinic-referral: the parrainage code typed at sign-up, normalised. Resolved to a cabinet only at verification.
+        builder.Property(s => s.ReferralCode)
+            .HasMaxLength(Domain.Services.ReferralCodeFormat.MaxStoredLength);
+
         // 64 hex characters — SHA-256. Fixed by the algorithm, so the length is a statement rather than a guess.
         builder.Property(s => s.TokenHash)
             .IsRequired()

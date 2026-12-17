@@ -12,6 +12,8 @@ using ClinicManagement.Application.Features.Auth.Commands;
 using ClinicManagement.Application.Features.Auth.Queries;
 using ClinicManagement.Application.Features.Clinics.Commands;
 using ClinicManagement.Application.Features.Relay.Commands;
+using ClinicManagement.Application.Features.Subscriptions.Referrals;
+using ClinicManagement.Application.Features.Subscriptions.Referrals.Queries;
 using ClinicManagement.API.BackgroundJobs;
 using ClinicManagement.API.Models;
 using ClinicManagement.Infrastructure.Auth;
@@ -203,7 +205,8 @@ public class AuthController : ApiControllerBase
             Address = request.Address,
             City = request.City,
             DoctorInfo = request.DoctorInfo,
-            WorkingHoursJson = request.WorkingHoursJson
+            WorkingHoursJson = request.WorkingHoursJson,
+            ReferralCode = request.ReferralCode
         });
 
         if (!result.IsSuccess)
@@ -217,6 +220,33 @@ public class AuthController : ApiControllerBase
 
         // 202: the clinic does not exist yet and may never — the visitor still has to open their email.
         return Accepted(result.Value);
+    }
+
+    /// <summary>
+    /// « Invité par Cabinet … » under the sign-up form's parrainage field (<c>clinic-referral</c>). Anonymous because
+    /// the visitor has no account yet; answers a cabinet's <b>name</b> and nothing else, the name its owner shares by
+    /// sending the code. Rate-limited like the sign-up beside it, and 404 wherever sign-up itself is.
+    /// </summary>
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimiting.AnonymousAuthPolicy)]
+    [OnlineOnly("clinic-referral — a parrainage belongs to the cloud's sign-up, never to a copy.")]
+    [HttpGet("referral-codes/{code}")]
+    public async Task<IActionResult> LookupReferralCode(string code, CancellationToken cancellationToken)
+    {
+        if (!Deployment.AllowsPublicClinicSignup)
+        {
+            return NotFound();
+        }
+
+        var result = await _mediator.Send(new LookupReferralCodeQuery { Code = code }, cancellationToken);
+        if (result.IsSuccess)
+        {
+            return Ok(result.Value);
+        }
+
+        return result.Code == ReferralRefusals.UnknownCodeCode
+            ? HandleFailure(result, StatusCodes.Status404NotFound)
+            : HandleFailure(result);
     }
 
     /// <summary>

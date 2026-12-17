@@ -39,6 +39,9 @@ public class SubscriptionExemptionCoverageTests
         "Auth.SignUp",
         "Auth.VerifySignUp",
         "Auth.Login",
+        // clinic-referral: saying who invited the cabinet records no clinical work, and a trial that has just lapsed
+        // is exactly the one about to make its first payment — refusing it would cost the parrain the remise.
+        "Subscription.ApplyReferralCode",
         // Taking the cabinet's own data out is not recording new work, and the unattended path is the one with
         // nobody present to be told why it stopped (AC-8 / AC-4.2). The token it mints is scoped to the archive
         // download alone, so the exemption cannot be spent on anything else.

@@ -5,6 +5,7 @@ using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.Features.Messaging;
 using ClinicManagement.Application.Features.Platform.Dtos;
 using ClinicManagement.Application.Features.Subscriptions;
+using ClinicManagement.Application.Features.Subscriptions.Referrals;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.Repositories;
@@ -62,6 +63,7 @@ public class GetPlatformClinicDetailQueryHandler
     private readonly IClinicReminderSettingsRepository _reminderSettings;
     private readonly IVendorMessagingAvailability _vendorMessaging;
     private readonly IClinicRelayRepository _relays;
+    private readonly IReferralRepository? _referrals;
     private readonly ILogger<GetPlatformClinicDetailQueryHandler> _logger;
 
     public GetPlatformClinicDetailQueryHandler(
@@ -77,9 +79,11 @@ public class GetPlatformClinicDetailQueryHandler
         IVendorMessagingAvailability vendorMessaging,
         IClinicRelayRepository relays,
         ILogger<GetPlatformClinicDetailQueryHandler> logger,
-        IClinicStoragePolicy? storage = null)
+        IClinicStoragePolicy? storage = null,
+        IReferralRepository? referrals = null)
     {
         _storage = storage;
+        _referrals = referrals;
         _relays = relays;
         _activityRepository = activityRepository;
         _userRepository = userRepository;
@@ -123,7 +127,12 @@ public class GetPlatformClinicDetailQueryHandler
 
             var admin = await _userRepository.GetPrimaryAdminContactAsync(request.ClinicId, cancellationToken);
             var trend = await ReadTrendAsync(request.ClinicId, cancellationToken);
-            var payments = await ReadPaymentsAsync(row, cancellationToken);
+            // clinic-referral: read first — the payment history shows each entry's remises and what cancelling it
+            // would do to them.
+            var referral = _referrals is null
+                ? null
+                : await ReferralStandingReader.ReadAsync(row.ClinicId, _referrals, cancellationToken);
+            var payments = await ReadPaymentsAsync(row, referral, cancellationToken);
             var suspension = await ReadSuspensionAsync(row.ClinicId, cancellationToken);
             var messaging = await ReadMessagingAsync(row, messagingMonth, cancellationToken);
             var relay = await _relays.GetLatestForClinicAsync(row.ClinicId, cancellationToken);
@@ -151,7 +160,8 @@ public class GetPlatformClinicDetailQueryHandler
                 Trend: trend,
                 Payments: payments,
                 Suspension: suspension,
-                Messaging: messaging));
+                Messaging: messaging,
+                Referral: referral is null ? null : ToReferralDto(referral)));
         }
         catch (Exception ex) when (ex is not ConflictException)
         {
@@ -242,9 +252,10 @@ public class GetPlatformClinicDetailQueryHandler
     /// be read through the FR-1 rule, which needs the cabinet's suspension flag.</para>
     /// </summary>
     private async Task<IReadOnlyList<PlatformSubscriptionEntryDto>> ReadPaymentsAsync(
-        PlatformClinicRow row, CancellationToken cancellationToken)
+        PlatformClinicRow row, ReferralStanding? referral, CancellationToken cancellationToken)
     {
         var entries = await _subscriptions.GetEntriesAsync(row.ClinicId, cancellationToken);
+        var referralEffects = await ReferralEffectsAsync(referral, entries, cancellationToken);
         var ledger = entries.Select(e => e.ToLedgerEntry()).ToList();
         var spans = SubscriptionLedger.FoldWithSpans(ledger).Spans.ToDictionary(s => s.EntryId);
         var clinicToday = ClinicClock.ClinicToday();
@@ -274,7 +285,15 @@ public class GetPlatformClinicDetailQueryHandler
                     CancelReason: e.CancelReason,
                     IfCancelled: e.IsCancelled
                         ? null
-                        : PreviewCancellation(ledger, e.Id, row, clinicToday));
+                        : PreviewCancellation(ledger, e.Id, row, clinicToday) is { } preview
+                            ? preview with
+                            {
+                                ReferralRewardsReturned = referralEffects.ReturnedBy(e.Id),
+                                ReferralRewardLostBy = referralEffects.LostBy(e.Id),
+                            }
+                            : null,
+                    ListAmountDt: e.ListAmount,
+                    ReferralRewardPercent: referralEffects.PercentOn(e.Id));
             })
             .ToList();
     }
@@ -418,6 +437,85 @@ public class GetPlatformClinicDetailQueryHandler
     /// paid entry can hand the cover back to the trial, and labelling that « Actif » would describe the state the
     /// cabinet is leaving.</para>
     /// </summary>
+    /// <summary>The cabinet's parrainage, for the vendor (<c>clinic-referral</c>). Newest invitation first.</summary>
+    private static PlatformClinicReferralDto ToReferralDto(ReferralStanding standing) => new(
+        ReferralCode: standing.Code,
+        ReferredByClinicId: standing.ReferredBy?.ClinicId,
+        ReferredByName: standing.Referrer?.Name,
+        ReferralFirstPaymentPending: standing.ReferredBy is not null && standing.OwnFirstPaymentAtUtc is null,
+        ReferralRewardsUsed: standing.Fold.UsedCount,
+        ReferralRewardsAvailable: standing.Fold.AvailableCount,
+        ReferralAvailablePercent: standing.Fold.AvailablePercent,
+        ReferralMaxRewards: ReferralRewardPolicy.MaxRewards,
+        ReferralPercentPerReward: ReferralRewardPolicy.PercentPerReward,
+        Items: standing.Items
+            .OrderByDescending(i => i.Referral.CreatedAtUtc)
+            .ThenBy(i => i.Referral.Id)
+            .Select(i => new PlatformReferralItemDto(
+                ClinicId: i.Referral.ReferredClinicId,
+                Name: i.Friend?.Name ?? "Cabinet",
+                City: i.Friend?.City,
+                ReferralStatus: i.Status.ToString(),
+                ReferralStatusLabel: ReferralLabels.Status(i.Status),
+                QualifiedOn: i.Friend?.FirstPaymentAtUtc is { } paid ? ReferralLabels.Day(paid) : null,
+                UsedOn: i.Status == ReferralRewardStatus.Used && i.Referral.RewardAppliedAtUtc is { } applied
+                    ? ReferralLabels.Day(applied)
+                    : null))
+            .ToList());
+
+    /// <summary>
+    /// What each of this cabinet's payments means for the parrainage: the remises spent on it, the remises cancelling
+    /// it would give back, and — for its first payment — the parrain whose remise cancelling it would take away.
+    /// </summary>
+    private async Task<ReferralEffects> ReferralEffectsAsync(
+        ReferralStanding? standing, IReadOnlyList<SubscriptionPeriod> entries, CancellationToken cancellationToken)
+    {
+        if (standing is null || _referrals is null)
+        {
+            return ReferralEffects.None;
+        }
+
+        var spentOn = standing.Items
+            .Where(i => i.Referral.RewardPeriodId is not null)
+            .GroupBy(i => i.Referral.RewardPeriodId!.Value)
+            .ToDictionary(
+                g => g.Key,
+                g => (Percent: Math.Min(ReferralRewardPolicy.MaxStackedPercent, g.Sum(i => i.Referral.RewardPercent)),
+                      Returned: g.Count(i => i.Status == ReferralRewardStatus.Used)));
+
+        // The one payment whose cancellation would take the parrain's remise away: this cabinet's only live
+        // qualifying payment, while that remise has not been spent.
+        Guid? onlyQualifying = null;
+        var qualifying = entries.Where(e => e.Kind == SubscriptionPeriodKind.Paid && !e.IsCancelled && e.Amount > 0)
+            .ToList();
+        if (qualifying.Count == 1 && standing.ReferredBy is { } by)
+        {
+            // Asked of the parrain's own fold: a remise already spent, or one past its limit, is not lost.
+            var parrain = await ReferralStandingReader.ReadAsync(by.ClinicId, _referrals, cancellationToken);
+            if (parrain.Items.Any(i => i.Referral.Id == by.Id && i.Status == ReferralRewardStatus.Earned))
+            {
+                onlyQualifying = qualifying[0].Id;
+            }
+        }
+
+        return new ReferralEffects(spentOn, onlyQualifying, standing.Referrer?.Name ?? "Le cabinet parrain");
+    }
+
+    private sealed record ReferralEffects(
+        IReadOnlyDictionary<Guid, (int Percent, int Returned)> SpentOn,
+        Guid? OnlyQualifyingEntryId,
+        string ReferrerName)
+    {
+        public static readonly ReferralEffects None =
+            new(new Dictionary<Guid, (int, int)>(), null, string.Empty);
+
+        public int PercentOn(Guid entryId) => SpentOn.TryGetValue(entryId, out var s) ? s.Percent : 0;
+
+        public int ReturnedBy(Guid entryId) => SpentOn.TryGetValue(entryId, out var s) ? s.Returned : 0;
+
+        public string? LostBy(Guid entryId) => OnlyQualifyingEntryId == entryId ? ReferrerName : null;
+    }
+
     private static PlatformCancellationPreviewDto? PreviewCancellation(
         IReadOnlyList<SubscriptionLedgerEntry> ledger, Guid entryId, PlatformClinicRow row, DateTime clinicToday)
     {

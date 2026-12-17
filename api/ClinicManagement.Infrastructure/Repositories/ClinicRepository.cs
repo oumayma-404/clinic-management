@@ -76,6 +76,14 @@ public class ClinicRepository : IClinicRepository
         return await _context.Clinics.AnyAsync(c => c.Code == code, cancellationToken);
     }
 
+    public async Task<bool> ReferralCodeExistsAsync(string code, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return false;
+
+        return await _context.Clinics.AnyAsync(c => c.ReferralCode == code, cancellationToken);
+    }
+
     public async Task<bool> IsMoneyHiddenAsync(Guid clinicId, CancellationToken cancellationToken = default)
     {
         return await _context.Clinics
