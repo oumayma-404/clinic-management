@@ -589,11 +589,11 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       `Nom : ${get('Nom')}`, `Prénom : ${get('Prenom')}`,
       `Email : ${get('Email')}`, `Téléphone : ${get('Telephone')}`, '', get('Message'),
     ].join('\n');
-    return `mailto:contact@apexa.tn?subject=${encodeURIComponent('Demande de démo — apexa.tn')}&body=${encodeURIComponent(body)}`;
+    return `mailto:info@apexa.tn?subject=${encodeURIComponent('Demande de démo — apexa.tn')}&body=${encodeURIComponent(body)}`;
   };
 
   const fail = () => {
-    note.innerHTML = `L’envoi n’a pas abouti. Écrivez-nous directement&nbsp;: <a href="${fallbackLink()}">ouvrir votre messagerie</a>, ou contact@apexa.tn.`;
+    note.innerHTML = `L’envoi n’a pas abouti. Écrivez-nous directement&nbsp;: <a href="${fallbackLink()}">ouvrir votre messagerie</a>, ou info@apexa.tn.`;
     note.hidden = false;
   };
 
@@ -634,4 +634,130 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       btn.removeAttribute('aria-busy');
     }
   });
+})();
+
+/* ── The WhatsApp button ─────────────────────────────────────────────────
+   Without JS it is a plain link to WhatsApp. With JS it opens a small card —
+   WhatsApp, the phone number, the e-mail — because a visitor may prefer to call. */
+(() => {
+  const box = document.querySelector('#wa');
+  const fab = document.querySelector('#wa-fab');
+  const card = document.querySelector('#wa-card');
+  const close = document.querySelector('#wa-x');
+  if (!box || !fab || !card) return;
+
+  fab.setAttribute('role', 'button');
+  fab.setAttribute('aria-controls', 'wa-card');
+  fab.setAttribute('aria-expanded', 'false');
+
+  const set = (open) => {
+    card.hidden = !open;
+    fab.setAttribute('aria-expanded', String(open));
+    if (open) card.querySelector('.wa-go')?.focus({ preventScroll: true });
+  };
+  const shut = () => { set(false); fab.focus({ preventScroll: true }); };
+
+  fab.addEventListener('click', (e) => { e.preventDefault(); set(card.hidden); });
+  // role="button" on a link: Space must press it too.
+  fab.addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); set(card.hidden); } });
+  close?.addEventListener('click', shut);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !card.hidden) shut(); });
+  document.addEventListener('click', (e) => { if (!card.hidden && !box.contains(e.target)) set(false); });
+})();
+
+
+/* ── Tutoriels: the list picks a video, a click on the poster plays it. ───────
+   YouTube is reached only on that click (youtube-nocookie), never on load. */
+(() => {
+  const root = document.querySelector('[data-tuto]');
+  if (!root) return;
+  const stage = root.querySelector('.tuto-stage');
+  const poster = stage.querySelector('img');
+  const btn = stage.querySelector('.tuto-play');
+  const items = [...root.querySelectorAll('.tuto-item')];
+  const now = (k) => root.querySelector('[data-now="' + k + '"]');
+  let current = items[0];
+
+  const load = () => {
+    const id = current.dataset.yt;
+    if (!id) return;
+    const f = document.createElement('iframe');
+    f.src = 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0';
+    f.title = current.dataset.title;
+    f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+    f.allowFullscreen = true;
+    stage.querySelector('iframe')?.remove();
+    btn.hidden = true;
+    stage.append(f);
+  };
+  const pick = (item) => {
+    current = item;
+    items.forEach((i) => i.setAttribute('aria-current', String(i === item)));
+    stage.querySelector('iframe')?.remove();
+    btn.hidden = false;
+    poster.src = item.querySelector('img').src;
+    btn.setAttribute('aria-label', 'Lire la vidéo : ' + item.dataset.title);
+    now('n').textContent = item.dataset.n;
+    now('title').textContent = item.dataset.title;
+    now('line').textContent = item.dataset.line;
+    now('dur').textContent = item.dataset.dur;
+    load();
+    if (matchMedia('(max-width: 61.99rem)').matches) stage.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  btn.addEventListener('click', load);
+  items.forEach((i) => i.addEventListener('click', () => pick(i)));
+})();
+
+
+/* ── The demo tour (demo-cabinet story 8): tabs that advance themselves ─────── */
+(() => {
+  const tour = document.querySelector('.tour');
+  if (!tour) return;
+  const tabs = [...tour.querySelectorAll('.tour-tab')];
+  const slides = [...tour.querySelectorAll('.tour-slide')];
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let current = 0;
+  const show = (i, focus) => {
+    current = (i + tabs.length) % tabs.length;
+    tabs.forEach((t, k) => {
+      const on = k === current;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+      slides[k].classList.toggle('is-active', on);
+      slides[k].setAttribute('aria-hidden', on ? 'false' : 'true');
+    });
+    if (focus) tabs[current].focus();
+    // On a phone the tab row scrolls sideways: bring the active tab in, without moving the page.
+    const row = tabs[current].parentElement;
+    row.scrollTo({ left: tabs[current].offsetLeft - row.offsetLeft - 8, behavior: 'smooth' });
+  };
+  tabs.forEach((t, k) => {
+    t.addEventListener('click', () => show(k));
+    // The progress bar's own animation is the clock: when it ends, the next screen comes.
+    t.querySelector('.tour-tab__bar').addEventListener('animationend', () => { if (!still && k === current) show(current + 1); });
+  });
+  tour.querySelector('.tour-tabs').addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight') { e.preventDefault(); show(current + 1, true); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); show(current - 1, true); }
+  });
+  const reasons = new Set();
+  const pause = (why, on) => { on ? reasons.add(why) : reasons.delete(why); tour.classList.toggle('is-paused', reasons.size > 0); };
+  tour.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') pause('hover', true); });
+  tour.addEventListener('pointerleave', () => pause('hover', false));
+  tour.addEventListener('focusin', () => pause('focus', true));
+  tour.addEventListener('focusout', () => pause('focus', false));
+  document.addEventListener('visibilitychange', () => pause('hidden', document.hidden));
+  let x0 = null;
+  const stage = tour.querySelector('.tour-slides');
+  stage.addEventListener('pointerdown', e => { x0 = e.clientX; });
+  stage.addEventListener('pointerup', e => {
+    if (x0 === null) return;
+    const dx = e.clientX - x0; x0 = null;
+    if (Math.abs(dx) > 40) show(current + (dx < 0 ? 1 : -1));
+  });
+  // Off screen, the clock waits: nobody misses the first screen while reading the hero.
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([en]) => pause('offscreen', !en.isIntersecting), { threshold: 0.5 }).observe(stage);
+  }
 })();
