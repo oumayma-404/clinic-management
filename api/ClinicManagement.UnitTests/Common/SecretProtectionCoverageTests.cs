@@ -135,6 +135,11 @@ public class SecretProtectionCoverageTests
                 "guided-first-days C, the reset token's twin: a SHA-256 of the single-use invitation token, which "
                 + "exists in plaintext only in the e-mail and once on the inviting admin's screen. Encrypting a hash "
                 + "buys nothing, and would put a new colleague's first sign-in behind the key ring.",
+
+            [$"{nameof(PatientReplyLink)}.{nameof(PatientReplyLink.TokenHash)}"] =
+                "patient-replies: a SHA-256 of the reminder link's code, which exists in plaintext only in the SMS "
+                + "(the stored message is masked). It is the lookup key of every anonymous answer, matched by "
+                + "equality, which ciphertext is not.",
         };
 
     /// <summary>Every persisted, non-shadow property whose name looks like a secret.</summary>

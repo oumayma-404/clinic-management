@@ -70,7 +70,7 @@ public sealed class FcmPushSender : HttpPushSender, IPushSender
     }
 
     public static string ChannelFor(NotificationCategory category) =>
-        category == NotificationCategory.StaffChatMessage ? MessagesChannel : AgendaChannel;
+        StaffChatPushQueue.IsChatCategory(category) ? MessagesChannel : AgendaChannel;
 
     private static string TagFor(PushMessage message) =>
         message.Conversation ?? message.AppointmentId?.ToString() ?? message.Category.ToString();

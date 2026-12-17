@@ -13,6 +13,13 @@ public class StaffMessage : Entity<Guid>
     public const int QuickMessageKeyMaxLength = 64;
     public const int QuickMessageLabelMaxLength = 40;
 
+    /// <summary>
+    /// The sender of a message a PATIENT caused (<c>patient-replies</c>: « en retard », « J'annule » from the SMS link).
+    /// Not an account: it rings every active member of its thread and offers « Je m'en occupe » to all of them
+    /// (<see cref="StaffConversation.Alerts"/>), since the dentist must hear it as much as the desk.
+    /// </summary>
+    public const string PatientSender = "patient";
+
     public Guid ClinicId { get; private set; }
     public string ConversationKey { get; private set; } = string.Empty;
 

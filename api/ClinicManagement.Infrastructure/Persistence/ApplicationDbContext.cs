@@ -78,6 +78,8 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<StaffLeaveRequest> StaffLeaveRequests { get; set; }
     public DbSet<StaffLeaveAllowanceEntry> StaffLeaveAllowanceEntries { get; set; }
     public DbSet<AttendanceTerminal> AttendanceTerminals { get; set; }
+    public DbSet<PatientReply> PatientReplies { get; set; }
+    public DbSet<PatientReplyLink> PatientReplyLinks { get; set; }
     public DbSet<AttendanceEntry> AttendanceEntries { get; set; }
     public DbSet<Patient> Patients { get; set; }
     public DbSet<Appointment> Appointments { get; set; }
@@ -400,6 +402,9 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
         modelBuilder.Entity<StaffLeaveRequest>().HasQueryFilter(l => IsSystemWide || l.ClinicId == ScopedClinicId);
         modelBuilder.Entity<StaffLeaveAllowanceEntry>().HasQueryFilter(e => IsSystemWide || e.ClinicId == ScopedClinicId);
         modelBuilder.Entity<AttendanceTerminal>().HasQueryFilter(t => IsSystemWide || t.ClinicId == ScopedClinicId);
+        // patient-replies: the anonymous answer finds its link across clinics, then scopes to the link's clinic.
+        modelBuilder.Entity<PatientReply>().HasQueryFilter(r => IsSystemWide || r.ClinicId == ScopedClinicId);
+        modelBuilder.Entity<PatientReplyLink>().HasQueryFilter(l => IsSystemWide || l.ClinicId == ScopedClinicId);
         modelBuilder.Entity<AttendanceEntry>().HasQueryFilter(e => IsSystemWide || e.ClinicId == ScopedClinicId);
         modelBuilder.Entity<StockItem>().HasQueryFilter(s => IsSystemWide || s.ClinicId == ScopedClinicId);
         modelBuilder.Entity<Supplier>().HasQueryFilter(s => IsSystemWide || s.ClinicId == ScopedClinicId);

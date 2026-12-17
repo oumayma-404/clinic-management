@@ -39,11 +39,26 @@ export const PUBLIC_ROUTES = [
 ] as const;
 
 /**
+ * **Doors whose path carries a value**, matched by prefix — and kept apart from the exact list above on purpose: a
+ * wildcard written into that list would quietly widen every guard that reads it.
+ *
+ * <p>`/r/{code}` (`patient-replies`): the page a reminder SMS links to. A patient has no account by definition; the
+ * code in the path is the only credential, and the page never reads clinic data with a session.</p>
+ */
+export const PUBLIC_ROUTE_PREFIXES = [
+  '/r/',
+] as const;
+
+/**
  * Whether this path is one of the doors above.
  *
- * <p>Exact match, mirroring the middleware's own `includes` — a path the list does not name is guarded, and a
- * guarded path is one where an absent session really is worth reporting.</p>
+ * <p>Exact match for the list, mirroring the middleware's own `includes` — a path the list does not name is
+ * guarded, and a guarded path is one where an absent session really is worth reporting. A prefix door must carry
+ * something after its prefix: `/r/` alone is no page.</p>
  */
 export function isPublicRoute(pathname: string): boolean {
-  return (PUBLIC_ROUTES as readonly string[]).includes(pathname);
+  return (
+    (PUBLIC_ROUTES as readonly string[]).includes(pathname) ||
+    PUBLIC_ROUTE_PREFIXES.some((prefix) => pathname.startsWith(prefix) && pathname.length > prefix.length)
+  );
 }

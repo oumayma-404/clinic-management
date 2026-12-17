@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using ClinicManagement.Application.Common;
+using ClinicManagement.Domain.Entities;
 
 namespace ClinicManagement.Application.Features.Messaging;
 
@@ -16,6 +17,12 @@ public sealed record ReminderTextInput(
 
 /// <summary>The rendered text, and whether it fitted without the last-resort cut.</summary>
 public sealed record RenderedReminder(string Text, bool Fits);
+
+/// <summary>
+/// A reminder with its reply link (<c>patient-replies</c>): <see cref="Text"/> is what the patient receives,
+/// <see cref="Recorded"/> the same text with the code masked — what the outbox row keeps, since the code is a credential.
+/// </summary>
+public sealed record RenderedReminderWithLink(string Text, string Recorded, bool LinkIncluded);
 
 /// <summary>
 /// <b>The one renderer of a patient reminder</b>: its variables, its date format, its GSM-7 alphabet and its length
@@ -179,6 +186,76 @@ public static class ReminderText
     /// <summary>Renders the reminder, shrinking the values until it fits in <paramref name="maxLength"/>.</summary>
     public static RenderedReminder Render(ReminderTextInput input, int maxLength = SmsMaxLength)
     {
+        var (text, fits, _) = RenderCore(input, maxLength);
+        return new RenderedReminder(text, fits);
+    }
+
+    /// <summary>What goes before the link, on its own line.</summary>
+    public const string ReplyLinkLead = "Répondre : ";
+
+    /// <summary>The reply page's path, before the code.</summary>
+    public const string ReplyLinkPath = "/r/";
+
+    /// <summary>Longest host a link may name — past it the link costs more of the SMS than the reminder can give.</summary>
+    public const int MaxLinkHostLength = 40;
+
+    /// <summary>The code as the outbox row records it.</summary>
+    public static readonly string MaskedCode = new('*', PatientReplyLink.CodeLength);
+
+    /// <summary>
+    /// The reminder followed by its reply link on a line of its own (<c>patient-replies</c>). The link is kept only
+    /// when the reminder still fits in one SMS <b>with the cabinet's name whole</b>; otherwise it is dropped and the
+    /// text is exactly <see cref="Render"/>'s — never two SMS, never a cut name to make room for a link.
+    /// </summary>
+    /// <param name="linkHost">The host the link names (« app.apexa.tn »); null or unusable ⇒ no link.</param>
+    public static RenderedReminderWithLink RenderWithLink(ReminderTextInput input, string? linkHost, string code)
+    {
+        if (IsUsableLinkHost(linkHost) && PatientReplyLink.IsWellFormed(code))
+        {
+            var (text, fits, clinicCut) = RenderCore(input, SmsMaxLength - ReplyLinkSuffixLength(linkHost!));
+            if (fits && !clinicCut)
+            {
+                return new RenderedReminderWithLink(
+                    text + ReplyLinkSuffix(linkHost!, code),
+                    text + ReplyLinkSuffix(linkHost!, MaskedCode),
+                    true);
+            }
+        }
+
+        var plain = Render(input);
+        return new RenderedReminderWithLink(plain.Text, plain.Text, false);
+    }
+
+    /// <summary>How many characters the link line costs, its line break included.</summary>
+    public static int ReplyLinkSuffixLength(string linkHost) => ReplyLinkSuffix(linkHost, MaskedCode).Length;
+
+    /// <summary>
+    /// Whether every visit gets its link: <see cref="WorstCaseLength"/> plus the link line fits in one SMS. The
+    /// editor's answer; the send decides per visit, so a short name may still carry it when this says no.
+    /// </summary>
+    public static bool ReplyLinkAlwaysFits(string? template, string clinicName, string linkHost) =>
+        WorstCaseLength(template, clinicName) + ReplyLinkSuffixLength(linkHost) <= SmsMaxLength;
+
+    /// <summary>
+    /// A host a phone autolinks and GSM-7 carries as is: ASCII letters, digits, « . », « - » and a « :port ». Anything
+    /// else would be rewritten by <see cref="Normalise"/> into a link to somewhere else.
+    /// </summary>
+    public static bool IsUsableLinkHost(string? linkHost) =>
+        !string.IsNullOrEmpty(linkHost)
+        && linkHost.Length <= MaxLinkHostLength
+        && linkHost.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or ':');
+
+    /// <summary>The line the link takes: « Répondre : app.apexa.tn/r/K7p2Qx9m ».</summary>
+    public static string ReplyLinkLine(string linkHost, string code) => $"{ReplyLinkLead}{linkHost}{ReplyLinkPath}{code}";
+
+    private static string ReplyLinkSuffix(string linkHost, string code) => "\n" + ReplyLinkLine(linkHost, code);
+
+    /// <summary>
+    /// The renderer itself. <c>ClinicCut</c> says whether the cabinet's name had to give way — the one shrink a reply
+    /// link may never cost.
+    /// </summary>
+    private static (string Text, bool Fits, bool ClinicCut) RenderCore(ReminderTextInput input, int maxLength)
+    {
         var shape = Shape.Of(
             EffectiveTemplate(input.Template), ClinicValue(input.ClinicName), FormatMoment(input.AppointmentUtc));
         var patientForms = PatientForms(NormaliseValue(input.FirstName), NormaliseValue(input.LastName));
@@ -186,7 +263,8 @@ public static class ReminderText
 
         var clinic = shape.Clinic;
         bool Fits(string p, string a, string c) => shape.Compose(p, a, c).Length <= maxLength;
-        RenderedReminder Rendered(string p, string a, string c) => new(shape.Compose(p, a, c), true);
+        (string, bool, bool) Rendered(string p, string a, string c) =>
+            (shape.Compose(p, a, c), true, c.Length < shape.Clinic.Length);
 
         // 1. Shortened, never cut: the acts first (every name, then the first one « +N »), then the patient's name.
         //    Every pairing is tried, so « Sami B. » gives the acts back their « +1 » instead of a cut « Détartrage. ».
@@ -243,7 +321,7 @@ public static class ReminderText
 
         // 6. A template saved before the rule existed: cut hard. Never more than one SMS.
         var text = shape.Compose(patient, acte, clinic);
-        return new RenderedReminder(text[..maxLength].TrimEnd(), false);
+        return (text[..maxLength].TrimEnd(), false, clinic.Length < shape.Clinic.Length);
     }
 
     /// <summary>

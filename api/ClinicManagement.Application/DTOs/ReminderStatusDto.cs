@@ -71,4 +71,12 @@ public sealed record ReminderStatusDto
 
     public required DateTime ScheduledAt { get; init; }
     public DateTime? SentAt { get; init; }
+
+    /// <summary>
+    /// What the patient answered through the reminder's link (<c>patient-replies</c>) — the visit's LATEST answer, so a
+    /// confirmation followed by a cancel request reads as the request. Null when nobody answered, on a recall, and on
+    /// the settings widget (<c>GetClinicReminderStatusQuery</c>), which has no column
+    /// for it: only the « Rappels » log reads it.
+    /// </summary>
+    public PatientReplySummaryDto? Reply { get; init; }
 }

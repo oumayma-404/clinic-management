@@ -98,7 +98,9 @@ public class DeploymentProfileTests
             [nameof(DeploymentProfile.ProtectsKeyRingWithCertificate)] = (false, true, false, true),
             // demo-cabinet: the two capabilities the public demo alone holds.
             [nameof(DeploymentProfile.RefusesWrites)] = (false, false, false, true),
-            [nameof(DeploymentProfile.IssuesDemoSessions)] = (false, false, false, true)
+            [nameof(DeploymentProfile.IssuesDemoSessions)] = (false, false, false, true),
+            // patient-replies: the reminder's reply page needs a public address, and only the cloud sends reminders.
+            [nameof(DeploymentProfile.ServesPatientReplyLinks)] = (false, true, false, false)
         };
 
     private static IEnumerable<PropertyInfo> Capabilities() =>
@@ -168,7 +170,8 @@ public class DeploymentProfileTests
             // demo-cabinet: false on the LAN server — DPAPI protects its ring, and it is never the demo.
             nameof(DeploymentProfile.ProtectsKeyRingWithCertificate),
             nameof(DeploymentProfile.RefusesWrites),
-            nameof(DeploymentProfile.IssuesDemoSessions)
+            nameof(DeploymentProfile.IssuesDemoSessions),
+            nameof(DeploymentProfile.ServesPatientReplyLinks)
         };
 
         foreach (var capability in Capabilities())

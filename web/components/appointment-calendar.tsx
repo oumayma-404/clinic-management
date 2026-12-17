@@ -27,7 +27,10 @@ import {
   CalendarCheck,
   CalendarOff,
   CalendarPlus,
+  CalendarX,
+  Check,
   Clock,
+  Timer,
   Filter,
   CloudOff,
   UploadCloud,
@@ -82,6 +85,8 @@ import {
 import { statusToneClass, type StatusTone } from "@/components/ui/status-tone"
 import { DoctorChip } from "@/components/agenda/doctor-chip"
 import { leadActHex, useAppointmentHue } from "@/lib/agenda/appointment-hue"
+import { usePatientReplies } from "@/lib/hooks/use-patient-replies"
+import { REPLY_TONE_CLASS, replyBadge, type ReplyTone } from "@/lib/patient-replies"
 import {
   layoutDayAppointments,
   overlapClusters,
@@ -1017,6 +1022,8 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     doctorId,
     reloadToken,
   )
+  // What patients answered from the reminder's link (`patient-replies`), over the same window as the visits.
+  const { replies: patientReplies } = usePatientReplies(startDate, endDate)
 
   /**
    * The visible appointments indexed by their day, earliest first within a day.
@@ -1881,6 +1888,8 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     const bookedActPrefix = canonicalStatus === "Completed" ? "prévu : " : ""
     // The booked slot never moves for a retard; this mark is the only place the agenda states one.
     const lateArrival = appointment.lateArrivalMinutes ?? 0
+    const replyRow = patientReplies?.get(appointment.id)
+    const reply = replyBadge(replyRow, appointment.status, lateArrival)
     const doctorName = blockDoctorName(appointment)
     const doctorChip = renderDoctorChip(appointment)
     const blockLabel = `${appointment.patientName} · ${format(aptStart, "HH:mm")}${
@@ -1889,7 +1898,12 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
       doctorName ? ` · avec ${doctorName}` : ""
     }${
       lateArrival > 0 ? ` · arrivé avec ${lateArrival} min de retard` : ""
-    }${actsSummary ? ` · ${bookedActPrefix}${actsSummary}` : ""}${planSeance ? " · séance d'un devis" : ""}`
+    }${reply ? ` · ${reply.sentence}` : ""}${actsSummary ? ` · ${bookedActPrefix}${actsSummary}` : ""}${
+      planSeance ? " · séance d'un devis" : ""
+    }`
+    // An open cancel request is the one answer that asks the desk to act, so it marks the whole block — an
+    // OUTLINE, because the ring and the box-shadow already carry the statut and the hover.
+    const cancelRequestClass = reply?.tone === "cancel" && "outline-2 outline-dashed outline-destructive -outline-offset-2"
 
     /*
      * The phone block is a different shape, not the desktop block scaled down.
@@ -1951,6 +1965,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
             // with `outline`, so the focus state restates the ring.
             cascaded &&
               "outline outline-[1.5px] outline-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+            cancelRequestClass,
             dragClasses,
           )}
           style={{ top: `${top}px`, height: `${height}px`, ...positionStyle, ...colorStyle.style }}
@@ -1981,6 +1996,9 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
               <span aria-hidden="true" className="shrink-0 text-2xs font-semibold tabular-nums text-warning-ink">
                 +{lateArrival}
               </span>
+            )}
+            {!narrowColumn && reply && (
+              <ReplyMark tone={reply.tone} lateMinutes={replyRow?.answer.lateMinutes ?? null} />
             )}
           </span>
           {/* 30, not 40. A 30-minute visit — the default — is exactly 32 px at `HOUR_HEIGHT_PHONE`, so a 40 px
@@ -2028,6 +2046,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
           "@container",
           // D10: painted over a visit still running, so it needs an edge; `box-shadow` is taken (hover, « En cours »).
           cascaded && "outline outline-[1.5px] outline-card",
+          cancelRequestClass,
           dragClasses,
         )}
         style={{ top: `${top}px`, height: `${height}px`, ...positionStyle, ...colorStyle.style }}
@@ -2072,6 +2091,10 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
           {/* A block under 30 px has no second line — a 30-minute visit, the default, is 24 px here — so the
               dentist's initials ride on the name row instead, at a 12 px line to fit (cabinet-de-groupe QA F1). */}
           {isVerySmall && renderDoctorChip(appointment, "leading-3")}
+          {/* A 30-min visit — the default — is 24 px here, so the answer rides on the name row too, at 12 px. */}
+          {isVerySmall && reply && (
+            <ReplyMark tone={reply.tone} lateMinutes={replyRow?.answer.lateMinutes ?? null} className="h-3" />
+          )}
           {!isVerySmall && lateArrival > 0 && (
             <span
               aria-hidden="true"
@@ -2080,6 +2103,14 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
             >
               <Clock className="size-2.5" />+{lateArrival}
             </span>
+          )}
+          {!isVerySmall && reply && (
+            <ReplyMark
+              tone={reply.tone}
+              lateMinutes={replyRow?.answer.lateMinutes ?? null}
+              // The word only in Jour: in a Semaine column it would take the patient's name.
+              word={view === "day" && !isSmall && reply.tone !== "late" ? reply.short : undefined}
+            />
           )}
           {/* The multi-act signal stays a badge: it is a *count*, so it must not be mistaken for the act's name,
               and it is the one thing a grouped séance cannot say any other way at this width. */}
@@ -2414,9 +2445,10 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
     const start = format(new Date(appointment.appointmentDateTime), "HH:mm")
     // The status belongs in the label for the same reason it belongs on the block: the chip now *paints* it.
     const chipDoctor = blockDoctorName(appointment)
+    const chipReply = replyBadge(patientReplies?.get(appointment.id), appointment.status, appointment.lateArrivalMinutes)
     const chipLabel = `${start} · ${appointment.patientName} · ${appointmentStatusLabel(appointment.status)}${
       chipDoctor ? ` · avec ${chipDoctor}` : ""
-    }`
+    }${chipReply ? ` · ${chipReply.sentence}` : ""}`
 
     return (
       <button
@@ -2434,6 +2466,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
           // its content would be the one thing that could clip.
           compact ? "h-4 flex-shrink-0 gap-0.5 px-1 pe-1.5" : "px-1 py-0.5 pe-2",
           colorStyle.className,
+          chipReply?.tone === "cancel" && "outline-1 outline-dashed outline-destructive -outline-offset-1",
           className,
         )}
         style={colorStyle.style}
@@ -2448,6 +2481,7 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
         {!compact && <span className="flex-shrink-0 font-semibold">{start}</span>}
         {!compact && renderDoctorChip(appointment)}
         <span className={cn("min-w-0 truncate", compact && "font-medium")}>{appointment.patientName}</span>
+        {!compact && chipReply && <ReplyMark tone={chipReply.tone} lateMinutes={null} iconOnly />}
       </button>
     )
   }
@@ -4214,5 +4248,46 @@ export function AppointmentCalendar({ view, selectedDate, onDateChange, onTimeSl
       />
       <AllDoctorLeavesDialog open={allLeavesOpen} onOpenChange={setAllLeavesOpen} />
     </div>
+  )
+}
+
+const REPLY_MARK_ICON: Record<ReplyTone, typeof Check> = {
+  confirmed: Check,
+  late: Timer,
+  cancel: CalendarX,
+  kept: Check,
+}
+
+/**
+ * The patient's answer to the reminder, on an agenda block (`patient-replies`). `aria-hidden`: the block's own label
+ * states it in words. ⚠️ `Timer`, not the recorded retard's `Clock`: one is announced, the other measured.
+ */
+function ReplyMark({
+  tone,
+  lateMinutes,
+  word,
+  iconOnly,
+  className,
+}: {
+  tone: ReplyTone
+  lateMinutes: number | null
+  word?: string
+  iconOnly?: boolean
+  className?: string
+}) {
+  const Icon = REPLY_MARK_ICON[tone]
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full px-1 text-2xs font-semibold leading-none tabular-nums",
+        REPLY_TONE_CLASS[tone],
+        className,
+      )}
+    >
+      <Icon className="size-2.5" />
+      {!iconOnly && tone === "late" && lateMinutes !== null && `+${lateMinutes}`}
+      {!iconOnly && word && <span className="truncate">{word}</span>}
+    </span>
   )
 }

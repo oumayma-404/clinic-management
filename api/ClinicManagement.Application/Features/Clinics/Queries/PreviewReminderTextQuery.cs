@@ -26,6 +26,21 @@ public sealed record ReminderPreviewDto
     public string? Refusal { get; init; }
 
     public string? RefusalCode { get; init; }
+
+    /// <summary>Whether this deployment sends a reply link at all (<c>patient-replies</c>) — the switch shows only then.</summary>
+    public bool ReplyLinkOffered { get; init; }
+
+    /// <summary>The switch as the editor has it now, else as saved.</summary>
+    public bool ReplyLinkEnabled { get; init; }
+
+    /// <summary>
+    /// Whether every visit's SMS keeps its link with this wording (the worst case). False ⇒ a long name or act
+    /// drops it — never a refusal: the save is allowed and the SMS goes without the link.
+    /// </summary>
+    public bool ReplyLinkFits { get; init; }
+
+    /// <summary>How many characters the link line takes, its line break included. 0 when no link is offered.</summary>
+    public int ReplyLinkLength { get; init; }
 }
 
 /// <summary>
@@ -42,6 +57,9 @@ public sealed class PreviewReminderTextQuery : IRequest<Result<ReminderPreviewDt
     /// blank ⇒ the cabinet's own name. The same tri-state the save reads.
     /// </summary>
     public string? ClinicName { get; init; }
+
+    /// <summary>The reply-link switch as the editor has it now — null ⇒ as saved.</summary>
+    public bool? ReplyLinkEnabled { get; init; }
 }
 
 public sealed class PreviewReminderTextQueryHandler
@@ -52,17 +70,24 @@ public sealed class PreviewReminderTextQueryHandler
     private const string SampleLastName = "Ben Abdallah";
     /// <summary>One ordinary act, so « pour {acte} » reads as most reminders will.</summary>
     private static readonly IReadOnlyList<string> SampleActs = ["Détartrage"];
+    /// <summary>Any well-formed code: the preview shows it masked, as the outbox records it.</summary>
+    private const string SampleCode = "Ab3dEf7h";
 
     private readonly ICurrentClinicResolver _clinicResolver;
     private readonly IClinicRepository _clinics;
     private readonly IClinicReminderSettingsRepository _settings;
+    private readonly IReminderReplyLinks _replyLinks;
 
     public PreviewReminderTextQueryHandler(
-        ICurrentClinicResolver clinicResolver, IClinicRepository clinics, IClinicReminderSettingsRepository settings)
+        ICurrentClinicResolver clinicResolver,
+        IClinicRepository clinics,
+        IClinicReminderSettingsRepository settings,
+        IReminderReplyLinks replyLinks)
     {
         _clinicResolver = clinicResolver;
         _clinics = clinics;
         _settings = settings;
+        _replyLinks = replyLinks;
     }
 
     public async Task<Result<ReminderPreviewDto>> Handle(
@@ -77,23 +102,39 @@ public sealed class PreviewReminderTextQueryHandler
             }
 
             var clinic = await _clinics.GetByIdAsync(clinicId.Value, cancellationToken);
+            var saved = request.ClinicName is null || request.ReplyLinkEnabled is null
+                ? await _settings.GetByClinicIdAsync(clinicId.Value, cancellationToken)
+                : null;
             var smsName = request.ClinicName is null
-                ? (await _settings.GetByClinicIdAsync(clinicId.Value, cancellationToken))?.SmsClinicName
+                ? saved?.SmsClinicName
                 : string.IsNullOrWhiteSpace(request.ClinicName) ? null : request.ClinicName.Trim();
             var clinicName = smsName ?? clinic?.Name ?? string.Empty;
 
             var tomorrowAt1430 = ClinicClock.ToUtc(ClinicClock.ClinicToday().AddDays(1).AddHours(14).AddMinutes(30));
-            var rendered = ReminderText.Render(new ReminderTextInput(
-                request.Template, SampleFirstName, SampleLastName, tomorrowAt1430, SampleActs, clinicName));
+            var sample = new ReminderTextInput(
+                request.Template, SampleFirstName, SampleLastName, tomorrowAt1430, SampleActs, clinicName);
             var refusal = ReminderTemplateRules.CheckTemplate(request.Template, clinicName);
+
+            // patient-replies — the sample carries the link exactly as a send would, the code masked as the outbox
+            // keeps it, so the editor shows the SMS the patient receives.
+            var linkHost = _replyLinks.LinkHost;
+            var linkEnabled = request.ReplyLinkEnabled ?? saved?.ReplyLinkEnabled ?? true;
+            var text = linkHost is not null && linkEnabled
+                ? ReminderText.RenderWithLink(sample, linkHost, SampleCode).Recorded
+                : ReminderText.Render(sample).Text;
 
             return Result<ReminderPreviewDto>.Success(new ReminderPreviewDto
             {
-                Text = rendered.Text,
+                Text = text,
                 UsedLength = ReminderText.WorstCaseLength(request.Template, clinicName),
                 MaxLength = ReminderText.SmsMaxLength,
                 Refusal = refusal?.Sentence,
                 RefusalCode = refusal?.Code,
+                ReplyLinkOffered = linkHost is not null,
+                ReplyLinkEnabled = linkEnabled,
+                ReplyLinkFits = linkHost is not null
+                    && ReminderText.ReplyLinkAlwaysFits(request.Template, clinicName, linkHost),
+                ReplyLinkLength = linkHost is null ? 0 : ReminderText.ReplyLinkSuffixLength(linkHost),
             });
         }
         catch (Exception ex) when (ex is not ConflictException)

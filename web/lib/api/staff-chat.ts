@@ -12,6 +12,12 @@ export interface StaffColleagueDto {
   tone: number | null
 }
 
+/**
+ * The sender of a message a PATIENT caused (`patient-replies`: « en retard », « J'annule » from the reminder link) —
+ * the server's `StaffMessage.PatientSender`. Not an account: nobody can reply to it, and anyone may take it.
+ */
+export const PATIENT_SENDER = "patient"
+
 export interface StaffMessageDto {
   id: string
   conversation: string

@@ -58,7 +58,7 @@ public sealed class StaffChatPushQueue : IStaffChatPushQueue
             var audience = recipients.Where(id => id != message.SenderUserId).Distinct().ToList();
             await PushFanOut.QueueAsync(
                 _devices, _deliveries, _unitOfWork, _configuration, message.ClinicId,
-                NotificationCategory.StaffChatMessage, audience, appointmentId: null, message.Id,
+                CategoryOf(message), audience, appointmentId: null, message.Id,
                 message.SentAt + Grace, cancellationToken);
             // Leave as soon as the grace is over, not at the next minutely tick.
             _wake.Request(message.SentAt + Grace + TimeSpan.FromSeconds(1));
@@ -68,4 +68,14 @@ public sealed class StaffChatPushQueue : IStaffChatPushQueue
             _logger.LogError(ex, "Staff chat message {MessageId} saved but its phone notification was not queued", message.Id);
         }
     }
+
+    /// <summary>A patient's answer reads « Réponse d'un patient » on the lock screen; every other line « Nouveau message ».</summary>
+    public static NotificationCategory CategoryOf(StaffMessage message) =>
+        message.SenderUserId == StaffMessage.PatientSender
+            ? NotificationCategory.PatientReply
+            : NotificationCategory.StaffChatMessage;
+
+    /// <summary>The categories a chat message is pushed under — both re-read the read marker and open the thread.</summary>
+    public static bool IsChatCategory(NotificationCategory category) =>
+        category is NotificationCategory.StaffChatMessage or NotificationCategory.PatientReply;
 }

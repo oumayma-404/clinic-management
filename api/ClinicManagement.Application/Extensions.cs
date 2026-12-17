@@ -58,6 +58,9 @@ public static class Extensions
         services.AddScoped<Features.Team.AttendanceLockEvaluator>();
         // The pointage's setup rows (« créez votre schéma », borne installée / non reçue, schéma bloqué), post-commit.
         services.AddScoped<Features.Team.AttendanceNotifier>();
+        // patient-replies: the anonymous reply page (code → cabinet → visit) and the URGENT ring a late/cancel answer posts.
+        services.AddScoped<Features.PatientReplies.PatientReplyPages>();
+        services.AddScoped<Features.PatientReplies.PatientReplyAlert>();
         // Fire-and-forget, connectivity-gated Google Calendar sync for appointment create/update.
         services.AddScoped<IAppointmentGoogleSyncDispatcher, AppointmentGoogleSyncDispatcher>();
         services.AddScoped<Features.Relay.IRelayReturnAftermath, Features.Relay.RelayReturnAftermath>();

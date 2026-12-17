@@ -4,6 +4,7 @@ using ClinicManagement.Application.Common.Exceptions;
 using ClinicManagement.Application.Common.Interfaces;
 using ClinicManagement.Application.Common.Models;
 using ClinicManagement.Application.DTOs;
+using ClinicManagement.Application.Features.PatientReplies;
 using ClinicManagement.Domain.Common;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
@@ -51,19 +52,22 @@ public class GetClinicReminderLogQueryHandler : IRequestHandler<GetClinicReminde
     private readonly IClinicContext _clinicContext;
     private readonly IReminderSettingsProvider _settingsProvider;
     private readonly IVendorMessagingAvailability _messaging;
+    private readonly IPatientReplyRepository _replies;
 
     public GetClinicReminderLogQueryHandler(
         INotificationRepository notificationRepository,
         IUserRepository userRepository,
         IClinicContext clinicContext,
         IReminderSettingsProvider settingsProvider,
-        IVendorMessagingAvailability messaging)
+        IVendorMessagingAvailability messaging,
+        IPatientReplyRepository replies)
     {
         _notificationRepository = notificationRepository;
         _userRepository = userRepository;
         _clinicContext = clinicContext;
         _settingsProvider = settingsProvider;
         _messaging = messaging;
+        _replies = replies;
     }
 
     public async Task<Result<ReminderLogDto>> Handle(
@@ -108,6 +112,16 @@ public class GetClinicReminderLogQueryHandler : IRequestHandler<GetClinicReminde
             var counts = await _notificationRepository.GetClinicLogCountsAsync(
                 user.ClinicId, todayFrom, todayTo, failedSince, cancellationToken);
 
+            // patient-replies: the « Réponse » column — one read for the whole page, never one per row.
+            var visitIds = page.Items
+                .Where(n => n.Appointment is not null)
+                .Select(n => n.Appointment!.Id)
+                .Distinct()
+                .ToList();
+            var answers = (await _replies.LatestForAppointmentsAsync(visitIds, cancellationToken))
+                .Where(r => r.ClinicId == user.ClinicId)
+                .ToDictionary(r => r.AppointmentId);
+
             var settings = await _settingsProvider.ResolveAsync(user.ClinicId, cancellationToken);
             var sending = new[] { NotificationType.SMS, NotificationType.WhatsApp }
                 .Where(settings.CanSend)
@@ -116,7 +130,12 @@ public class GetClinicReminderLogQueryHandler : IRequestHandler<GetClinicReminde
 
             return Result<ReminderLogDto>.Success(new ReminderLogDto(
                 new PagedResult<ReminderStatusDto>(
-                    page.Items.Select(ReminderStatusMapper.ToDto).ToList(),
+                    page.Items.Select(n => ReminderStatusMapper.ToDto(n) with
+                    {
+                        Reply = n.Appointment is { } visit && answers.TryGetValue(visit.Id, out var answer)
+                            ? PatientReplyLabels.ToSummaryDto(answer, visit.Status)
+                            : null,
+                    }).ToList(),
                     page.Page,
                     page.PageSize,
                     page.TotalCount),

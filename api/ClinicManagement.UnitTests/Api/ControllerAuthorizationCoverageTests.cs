@@ -132,6 +132,11 @@ public class ControllerAuthorizationCoverageTests
                                      // single-use token IS the credential, gated by InvitesStaffByLink.
         "Auth.AcceptInvitation",     // the other half: sets her first password and spends the link. Like the reset,
                                      // it issues NO session — she signs in at /login afterwards.
+        "PublicPatientReplies.Lookup", // patient-replies: the page a reminder SMS links to. A patient has no account;
+                                     // the 8-character code (hashed, in the body) IS the credential, every « no » is
+                                     // one 404, rate-limited per address, 404 where no public page is served.
+        "PublicPatientReplies.Answer", // the other half: records one answer on that visit and nothing else — it never
+                                     // writes the appointment. Same code, same refusal, same rate limit.
         "CspReport.Receive",         // the CSP violation sink (hosted-security-hardening FR-4.5). Anonymous by
                                      // necessity: a violation fires most usefully on the LOGIN page, before any
                                      // session exists — the report that matters most is the one from the screen

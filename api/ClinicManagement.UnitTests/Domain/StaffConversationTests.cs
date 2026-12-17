@@ -1,3 +1,4 @@
+using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Enums;
 using ClinicManagement.Domain.ValueObjects;
 using Xunit;
@@ -200,5 +201,37 @@ public class StaffConversationTests
         var dentistDemoted = Roster.Select(m => m.UserId == OtherDentist ? m with { IsSecretary = true } : m).ToList();
         Assert.False(StaffConversation.Desk(OtherDentist).IsMember(OtherDentist, dentistDemoted));
         Assert.True(StaffConversation.Desk(Dentist).IsMember(OtherDentist, dentistDemoted));
+    }
+
+    [Fact]
+    public void A_Patients_Answer_Rings_The_Dentist_And_Every_Secretary_Of_His_Desk() // patient-replies
+    {
+        var alerted = StaffConversation.Desk(Dentist).AlertsFor(StaffMessage.PatientSender, Roster);
+
+        Assert.Equal(new[] { Dentist, Salma, Amel }, alerted);
+    }
+
+    [Fact]
+    public void A_Patients_Answer_In_The_Cabinets_Thread_Rings_Every_Active_Account() // patient-replies
+    {
+        var roster = Roster.Select(m => m.UserId == Amel ? m with { IsActive = false } : m).ToList();
+
+        var alerted = StaffConversation.Clinic.AlertsFor(StaffMessage.PatientSender, roster);
+
+        Assert.Equal(new[] { Dentist, OtherDentist, Salma }, alerted);
+    }
+
+    [Fact]
+    public void Any_Active_Reader_Of_The_Thread_May_Take_A_Patients_Answer() // patient-replies
+    {
+        var desk = StaffConversation.Desk(Dentist);
+
+        Assert.True(desk.OffersClaim(StaffMessage.PatientSender, Dentist, Roster));
+        Assert.True(desk.OffersClaim(StaffMessage.PatientSender, Salma, Roster));
+        Assert.False(desk.OffersClaim(StaffMessage.PatientSender, OtherDentist, Roster)); // not a reader of that desk
+        Assert.True(StaffConversation.Clinic.OffersClaim(StaffMessage.PatientSender, OtherDentist, Roster));
+
+        var amelGone = Roster.Select(m => m.UserId == Amel ? m with { IsActive = false } : m).ToList();
+        Assert.False(desk.OffersClaim(StaffMessage.PatientSender, Amel, amelGone));
     }
 }

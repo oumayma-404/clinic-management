@@ -115,6 +115,9 @@ public sealed record ReminderSettingsDto
     /// <summary>Longest <see cref="SmsClinicName"/> the save accepts.</summary>
     public int SmsClinicNameMaxLength { get; init; } = Domain.Entities.ClinicReminderSettings.SmsClinicNameMaxLength;
 
+    /// <summary>« Lien de réponse dans le SMS » (<c>patient-replies</c>) — on unless the cabinet turned it off.</summary>
+    public bool ReplyLinkEnabled { get; init; } = true;
+
     /// <summary>
     /// Round-tripped by the settings sheet so two tabs cannot silently overwrite each other's channel configuration.
     /// <c>0</c> means « not supplied » and skips the check — which is what it was doing for every save.
@@ -150,6 +153,12 @@ public sealed record UpdateReminderSettingsRequest
     /// channels sheet never sends it), blank ⇒ cleared (the cabinet's own name is used), a value ⇒ set.
     /// </summary>
     public string? SmsClinicName { get; init; }
+
+    /// <summary>
+    /// « Lien de réponse dans le SMS ». <b>Tri-state</b> like <see cref="SmsClinicName"/>: null ⇒ unchanged (the
+    /// channels sheet never sends it), a value ⇒ set.
+    /// </summary>
+    public bool? ReplyLinkEnabled { get; init; }
 
     // Outbound email (SMTP). Non-secret fields replace/clear as above; SmtpPassword is write-only like the two
     // other secrets — omitted/blank leaves the stored one untouched.
@@ -187,4 +196,7 @@ public sealed record PreviewReminderTextRequest
 
     /// <summary>The cabinet's name as typed in the editor; null ⇒ what is saved, blank ⇒ the cabinet's own name.</summary>
     public string? ClinicName { get; init; }
+
+    /// <summary>The reply-link switch as the editor has it; null ⇒ as saved.</summary>
+    public bool? ReplyLinkEnabled { get; init; }
 }

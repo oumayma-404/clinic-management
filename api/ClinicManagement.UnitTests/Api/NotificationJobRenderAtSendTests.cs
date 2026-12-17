@@ -89,7 +89,7 @@ public class NotificationJobRenderAtSendTests
                 new Mock<IClinicReminderSettingsRepository>().Object, clinics.Object,
                 new Mock<IAuditActorProvider>().Object, new Mock<ITenantScope>().Object,
                 ClinicManagement.UnitTests.Common.TestFence.None,
-                NullLogger<NotificationJob>.Instance);
+                ClinicManagement.UnitTests.Common.TestReplyLinks.None, NullLogger<NotificationJob>.Instance);
         }
 
         public Notification Row { get; }

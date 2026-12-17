@@ -121,7 +121,7 @@ public class NotificationJobTests
             new Mock<IClinicRepository>().Object, new Mock<IAuditActorProvider>().Object,
             new Mock<ITenantScope>().Object,
             fence ?? ClinicManagement.UnitTests.Common.TestFence.None,
-            NullLogger<NotificationJob>.Instance);
+            ClinicManagement.UnitTests.Common.TestReplyLinks.None, NullLogger<NotificationJob>.Instance);
     }
 
     // [clinic-pc-copy D15, AC-5.4] A reminder of a cabinet on its PC de secours is not SENT: the row could not be marked
@@ -408,7 +408,7 @@ public class NotificationJobTests
             new Mock<IClinicRepository>().Object, new Mock<IAuditActorProvider>().Object,
             new Mock<ITenantScope>().Object,
             ClinicManagement.UnitTests.Common.TestFence.None,
-            NullLogger<NotificationJob>.Instance);
+            ClinicManagement.UnitTests.Common.TestReplyLinks.None, NullLogger<NotificationJob>.Instance);
 
         await job.ProcessPendingNotifications();
 
@@ -467,7 +467,7 @@ public class NotificationJobTests
             new Mock<IClinicRepository>().Object, new Mock<IAuditActorProvider>().Object,
             new Mock<ITenantScope>().Object,
             ClinicManagement.UnitTests.Common.TestFence.None,
-            NullLogger<NotificationJob>.Instance);
+            ClinicManagement.UnitTests.Common.TestReplyLinks.None, NullLogger<NotificationJob>.Instance);
 
         await job.ProcessPendingNotifications();
 
@@ -532,7 +532,7 @@ public class NotificationJobTests
             new Mock<IClinicRepository>().Object, new Mock<IAuditActorProvider>().Object,
             new Mock<ITenantScope>().Object,
             ClinicManagement.UnitTests.Common.TestFence.None,
-            NullLogger<NotificationJob>.Instance);
+            ClinicManagement.UnitTests.Common.TestReplyLinks.None, NullLogger<NotificationJob>.Instance);
 
         await job.ProcessPendingNotifications();
 
@@ -752,7 +752,7 @@ public class NotificationJobTests
             new Mock<IClinicReminderSettingsRepository>().Object,
             new Mock<IClinicRepository>().Object, new Mock<IAuditActorProvider>().Object, new Mock<ITenantScope>().Object,
             ClinicManagement.UnitTests.Common.TestFence.None,
-            NullLogger<NotificationJob>.Instance);
+            ClinicManagement.UnitTests.Common.TestReplyLinks.None, NullLogger<NotificationJob>.Instance);
     }
 
     /// <summary>

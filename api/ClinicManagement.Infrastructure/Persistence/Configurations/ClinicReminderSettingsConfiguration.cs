@@ -36,6 +36,8 @@ public class ClinicReminderSettingsConfiguration : IEntityTypeConfiguration<Clin
         builder.Property(s => s.LeadTimeHours).HasMaxLength(200);
         builder.Property(s => s.MessageTemplateBody).HasColumnType("text");
         builder.Property(s => s.SmsClinicName).HasMaxLength(ClinicReminderSettings.SmsClinicNameMaxLength);
+        builder.Property(s => s.ReplyLinkDisabled).IsRequired();
+        builder.Ignore(s => s.ReplyLinkEnabled);
 
         // Outbound email (SMTP) — the channel that delivers generated documents. Lengths mirror the sibling
         // channels: identity fields bounded, the URL-ish host at 255, the address at the RFC's 320.

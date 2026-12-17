@@ -1,4 +1,4 @@
-import type { StaffConversationDto, StaffMessageDto } from "@/lib/api/staff-chat"
+import { PATIENT_SENDER, type StaffConversationDto, type StaffMessageDto } from "@/lib/api/staff-chat"
 
 /** What a message of a secretariat thread offers this person about « Je m'en occupe » (FR-6). */
 export type ClaimView =
@@ -21,7 +21,21 @@ export function claimViewFor(
   conversation: StaffConversationDto,
   viewerId: string | undefined,
 ): ClaimView {
-  if (message.localId || message.sender.userId !== deskOwnerOf(conversation)) return null
+  if (message.localId) return null
+
+  // patient-replies: a patient's answer is taken by whoever calls back — dentist or secretary, in any thread
+  // (`StaffConversation.OffersClaim`'s patient arm).
+  if (message.sender.userId === PATIENT_SENDER) {
+    if (message.claimedBy) {
+      return message.claimedBy.userId === viewerId
+        ? { kind: "mine" }
+        : { kind: "taken", name: message.claimedBy.name, at: message.claimedBy.at }
+    }
+    const member = conversation.members.find((m) => m.userId === viewerId)
+    return member?.active ? { kind: "offer" } : null
+  }
+
+  if (message.sender.userId !== deskOwnerOf(conversation)) return null
 
   if (message.claimedBy) {
     return message.claimedBy.userId === viewerId

@@ -10,11 +10,13 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { LoadFailureNotice } from "@/components/ui/load-failure"
+import type { PatientReplySummaryDto } from "@/lib/api/patient-replies"
 import type { WaitingRoomDto, WaitingRoomOtherDayVisitDto, WaitingRoomVisitDto } from "@/lib/api/types"
 import { waitingRoomApi } from "@/lib/api/waiting-room"
 import { quoteFr } from "@/lib/format"
 import { patientResultDetail, usePatientSearch } from "@/lib/patient-search"
 import { runBoardAction } from "@/lib/hooks/use-waiting-room"
+import { replyBadge, replyBadgeWords } from "@/lib/patient-replies"
 import { cn } from "@/lib/utils"
 import { availableDentists, boardTime, phoneDigits } from "@/lib/waiting-room"
 
@@ -34,6 +36,8 @@ import { availableDentists, boardTime, phoneDigits } from "@/lib/waiting-room"
 interface ArrivalSearchProps {
   board: WaitingRoomDto
   reload: () => Promise<void>
+  /** What patients answered from the reminder's link (`patient-replies`). */
+  replies?: Map<string, PatientReplySummaryDto> | null
 }
 
 type Pending = { patientId: string; patientName: string }
@@ -42,7 +46,7 @@ function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim()
 }
 
-export function ArrivalSearch({ board, reload }: ArrivalSearchProps) {
+export function ArrivalSearch({ board, reload, replies }: ArrivalSearchProps) {
   const inputId = useId()
   const [term, setTerm] = useState("")
   const [creating, setCreating] = useState<string | null>(null)
@@ -212,17 +216,22 @@ export function ArrivalSearch({ board, reload }: ArrivalSearchProps) {
         <div className="mt-3 grid gap-3" role="region" aria-label="Résultats">
           {todays.length > 0 && (
             <ResultGroup title="Rendez-vous d'aujourd'hui">
-              {todays.map((visit) => (
+              {todays.map((visit) => {
+                const reply = replyBadge(replies?.get(visit.appointmentId), visit.status)
+                return (
                 <ResultRow
                   key={visit.appointmentId}
                   name={visit.patientName}
-                  detail={`RDV ${boardTime(visit.appointmentDateTime)}${visit.acts ? ` · ${visit.acts}` : ""}`}
+                  detail={`RDV ${boardTime(visit.appointmentDateTime)}${reply ? ` · ${replyBadgeWords(reply)}` : ""}${
+                    visit.acts ? ` · ${visit.acts}` : ""
+                  }`}
                   icon={CalendarCheck}
                   action="Arrivé"
                   disabled={busy}
                   onPick={() => void markArrived(visit)}
                 />
-              ))}
+                )
+              })}
             </ResultGroup>
           )}
 

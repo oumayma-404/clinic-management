@@ -2681,7 +2681,8 @@ check(
     "cabinet ended on `/login?returnTo=%2Fsignup`. Nothing else can catch it — both files are correct on " +
     "their own, the endpoint is right to refuse, the redirect is right for a guarded route, and it " +
     "type-checks. The list lives in `lib/auth/public-routes.ts`; compare a path against it with " +
-    "`isPublicRoute()` rather than against a literal of your own.",
+    "`isPublicRoute()` rather than against a literal of your own. A door whose path carries a value " +
+    "(`/r/{code}`) is a PREFIX there, in `PUBLIC_ROUTE_PREFIXES`, and is read by this check the same way.",
   () => {
     const OWNER = "lib/auth/public-routes.ts";
     const ownerFile = tsx().find((f) => rel(f) === OWNER);
@@ -2707,6 +2708,90 @@ check(
       // there. Only a test *of the current path*, or a second list, is another answer to this question.
       /pathname|PUBLIC_ROUTE/i.test(line),
     );
+  },
+);
+
+check(
+  "patient-reply-page-never-signs-in",
+  "N62",
+  "The patient's reply page (`/r/{code}`) reaches no module that talks to the API as a signed-in user",
+  "A patient opening the reminder's link has no account, by definition: the code in the address is the only " +
+    "credential the page has. `lib/api/client.ts` reads a 401 as « Session expirée » and sends the visitor to " +
+    "the login screen — a dead end for somebody who never had a password — and it fetches `/bff/auth/token` " +
+    "first, so a staff member opening the link on her own phone would answer AS HERSELF. The page therefore " +
+    "talks to the API through `lib/public/patient-reply.ts` alone (a plain `fetch`, `credentials: \"omit\"`). " +
+    "Nothing else can see a regression: an import of a hook that imports a module that imports the client " +
+    "type-checks, builds, and works for every tester who is signed in. So this walks the page's whole import " +
+    "graph — every file under `app/r/`, `components/patient-reply/` and `lib/public/`, then everything they " +
+    "reach through `@/` or a relative path — and fails on reaching the client or the session seam.",
+  () => {
+    const ROOTS = [/^app\/r\//, /^components\/patient-reply\//, /^lib\/public\//];
+    const FORBIDDEN = new Set(["lib/api/client.ts", "lib/auth/session.tsx", "lib/api/auth-client.ts"]);
+    const byRel = new Map(tsx().map((f) => [rel(f), f]));
+
+    const resolve = (fromRel, spec) => {
+      let base;
+      if (spec.startsWith("@/")) base = spec.slice(2);
+      else if (spec.startsWith(".")) {
+        const parts = fromRel.split("/").slice(0, -1);
+        for (const seg of spec.split("/")) {
+          if (seg === "..") parts.pop();
+          else if (seg !== ".") parts.push(seg);
+        }
+        base = parts.join("/");
+      } else return null; // a package — outside this app's own graph
+      for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`]) {
+        if (byRel.has(candidate)) return candidate;
+      }
+      return null;
+    };
+
+    const entries = [...byRel.keys()].filter((r) => ROOTS.some((root) => root.test(r)));
+    if (!entries.some((r) => r.startsWith("app/r/"))) {
+      return [{ file: "app/r", line: 0, text: "the reply page is gone — retarget or retire this check" }];
+    }
+
+    // Breadth-first, remembering who brought each file in, so a failure names the whole chain.
+    const via = new Map(entries.map((r) => [r, null]));
+    const queue = [...entries];
+    const offenders = [];
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (FORBIDDEN.has(current)) {
+        const chain = [];
+        for (let at = current; at !== null; at = via.get(at)) chain.unshift(at);
+        offenders.push({ file: chain[0], line: 0, text: `reaches ${current}`, full: chain.join(" → ") });
+        continue;
+      }
+      const text = read(byRel.get(current));
+      for (const m of text.matchAll(/(?:import|export)[^'"]*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g)) {
+        const target = resolve(current, m[1] ?? m[2]);
+        if (target && !via.has(target)) {
+          via.set(target, current);
+          queue.push(target);
+        }
+      }
+    }
+    return offenders;
+  },
+);
+
+check(
+  "patient-reply-words-have-one-owner",
+  "N63",
+  "A patient's answer to the reminder is read through `lib/patient-replies.ts`, never by testing its `kind` in place",
+  "The agenda's badge, the RDV window, the salle d'attente and the « Rappels » log all show what a patient answered " +
+    "from the reminder's link. Which answers are worth a badge, in which tone and with which words is one decision " +
+    "(`replyView` · `replyBadge` · `replyLogView`), and a screen testing `answer.kind === \"Late\"` itself is how « " +
+    "Confirmé » ends up green on one screen and absent on the next. The patient's own page (`components/" +
+    "patient-reply/`) is outside the rule: it speaks to the patient, from its own wire type.",
+  () => {
+    const OWNERS = new Set(["lib/patient-replies.ts", "lib/api/patient-replies.ts"]);
+    const files = tsx().filter((f) => {
+      const r = rel(f);
+      return !OWNERS.has(r) && !r.startsWith("components/patient-reply/") && !r.startsWith("lib/public/");
+    });
+    return scanLines(files, /\.kind\s*[!=]==?\s*["'](?:Confirmed|Late|CancelRequested)["']/);
   },
 );
 

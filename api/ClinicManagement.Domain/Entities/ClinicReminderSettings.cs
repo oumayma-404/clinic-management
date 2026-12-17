@@ -45,6 +45,14 @@ public class ClinicReminderSettings : Entity<Guid>
     /// <summary>Longest <see cref="SmsClinicName"/> accepted — a third of one SMS.</summary>
     public const int SmsClinicNameMaxLength = 60;
 
+    /// <summary>
+    /// « Lien de réponse dans le SMS » turned OFF (patient-replies). Negative sense on purpose: the column defaults
+    /// to false, i.e. ON, with no store default for EF's sentinel to fight.
+    /// </summary>
+    public bool ReplyLinkDisabled { get; private set; }
+
+    public bool ReplyLinkEnabled => !ReplyLinkDisabled;
+
     // WhatsApp Embedded-Signup connection metadata (Cloud onboarding). Populated by ApplyWhatsAppConnection
     // on a successful connect and reset by ClearWhatsAppConnection; the manual path leaves them at defaults.
     public string? WhatsAppBusinessAccountId { get; private set; }
@@ -140,6 +148,14 @@ public class ClinicReminderSettings : Entity<Guid>
         }
 
         SmsClinicName = tidy;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>Turns the reply link in the reminder SMS on or off; links already sent keep showing the visit.</summary>
+    public void SetReplyLinkEnabled(bool enabled)
+    {
+        if (ReplyLinkEnabled == enabled) return;
+        ReplyLinkDisabled = !enabled;
         UpdatedAt = DateTime.UtcNow;
     }
 

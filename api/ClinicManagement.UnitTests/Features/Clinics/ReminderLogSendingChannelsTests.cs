@@ -17,6 +17,15 @@ public class ReminderLogSendingChannelsTests
 {
     private static readonly Guid ClinicId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
+    /// <summary>No patient answered any reminder (Moq's default for a collection read is null).</summary>
+    internal static IPatientReplyRepository NoAnswers()
+    {
+        var replies = new Mock<IPatientReplyRepository>();
+        replies.Setup(r => r.LatestForAppointmentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<PatientReply>());
+        return replies.Object;
+    }
+
     private static ResolvedReminderSettings Sms(bool enabled, bool configured) => new()
     {
         EnabledChannels = enabled ? [NotificationType.SMS] : [],
@@ -50,7 +59,8 @@ public class ReminderLogSendingChannelsTests
         provider.Setup(p => p.ResolveAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(settings);
 
         var result = await new GetClinicReminderLogQueryHandler(
-                notifications.Object, users.Object, context.Object, provider.Object, Mock.Of<IVendorMessagingAvailability>())
+                notifications.Object, users.Object, context.Object, provider.Object, Mock.Of<IVendorMessagingAvailability>(),
+                NoAnswers())
             .Handle(new GetClinicReminderLogQuery(), CancellationToken.None);
 
         Assert.True(result.IsSuccess, result.Error);

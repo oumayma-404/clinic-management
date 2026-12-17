@@ -102,6 +102,9 @@ public static class ClinicArchiveScope
         // pointage-borne: its secret lives only in the device's cookie, so a restored row names a borne nobody can
         // reach; the lines travel and keep the borne's name.
         nameof(AttendanceTerminal),
+        // patient-replies: a link is a credential for one visit's answers, live only on the hosted backend — a
+        // restored row would re-arm a code, and a PC de secours serves no link. The answers themselves travel.
+        nameof(PatientReplyLink),
         nameof(ClinicReminderSettings),
         nameof(PlatformAccount),
         nameof(PlatformRecoveryCode),

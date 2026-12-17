@@ -4,7 +4,13 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { pushDevicesApi } from "@/lib/api/push-devices"
 import { subscribeWebPush, webPushCapability, webPushPublicKey, workerRegistration } from "@/lib/push/web-push"
 import { useDemo } from "@/lib/demo/demo-context"
-import { staffChatApi, type StaffChatUnreadDto, type StaffMessageDto, type StaffQuickMessageDto } from "@/lib/api/staff-chat"
+import {
+  PATIENT_SENDER,
+  staffChatApi,
+  type StaffChatUnreadDto,
+  type StaffMessageDto,
+  type StaffQuickMessageDto,
+} from "@/lib/api/staff-chat"
 import { useClinicRealtimeSubscribe } from "@/lib/realtime/clinic-realtime-provider"
 import { formatChatTime } from "./format"
 import { installAudioUnlock, isAudioBlocked, onAudioBlockedChange, playChime, resumeAudio } from "./chime"
@@ -40,6 +46,12 @@ const isUrgent = (message: StaffMessageDto) => Boolean(message.quickMessage?.urg
 
 /** A dentist's « Patient suivant ». Its in-app notice names the patient; the OS notification never does (AC-4.1). */
 export const isCallIn = (message: StaffMessageDto) => message.quickMessage?.key === CALL_IN_KEY
+
+/**
+ * A patient's answer to the reminder (`patient-replies`): « Retard annoncé » or « Annulation demandée ». Like the
+ * call-in, its in-app notice names the patient (the message's body) and the OS notification never does.
+ */
+export const isPatientReply = (message: StaffMessageDto) => message.sender.userId === PATIENT_SENDER
 
 // ── The notices ──────────────────────────────────────────────────────────────────────────────────────────────
 

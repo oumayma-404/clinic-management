@@ -214,7 +214,7 @@ public class NotificationJobMessagingTests
                 Availability.Object, Allowances.Object, ReminderSettings.Object,
                 new Mock<IClinicRepository>().Object, new Mock<IAuditActorProvider>().Object, new Mock<ITenantScope>().Object,
                 ClinicManagement.UnitTests.Common.TestFence.None,
-                NullLogger<NotificationJob>.Instance);
+                ClinicManagement.UnitTests.Common.TestReplyLinks.None, NullLogger<NotificationJob>.Instance);
         }
     }
 

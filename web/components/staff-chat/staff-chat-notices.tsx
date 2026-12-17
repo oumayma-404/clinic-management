@@ -7,7 +7,7 @@ import { AlertTriangle, BellRing, Loader2, MessageSquare, Volume2, X } from "luc
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { useClockStatus } from "@/components/team/clock-in-gate"
-import type { StaffQuickMessageDto } from "@/lib/api/staff-chat"
+import { staffChatApi, type StaffQuickMessageDto } from "@/lib/api/staff-chat"
 import { useSession } from "@/lib/auth/session"
 import { showErrorToast } from "@/lib/errors"
 import { useStaffQuickMessages } from "@/lib/hooks/use-staff-chat"
@@ -18,6 +18,7 @@ import {
   dismissNotice,
   holdNotice,
   isCallIn,
+  isPatientReply,
   noticeText,
   replyFromNotice,
   useAlertPreferences,
@@ -76,6 +77,35 @@ function NoticeCard({ notice, replies }: { notice: StaffNotice; replies: StaffQu
   const calledVisit = callIn && message.appointment && !message.appointment.missing && !message.appointment.cancelled
     ? message.appointment.id
     : null
+  // patient-replies: « Retard annoncé » / « Annulation demandée ». The body names the patient, the time and the
+  // answer; nobody can reply to a patient here, so the quick replies give way to « Je m'en occupe ».
+  const fromPatient = isPatientReply(message)
+  const answeredVisit = fromPatient && message.appointment && !message.appointment.missing
+    ? message.appointment.id
+    : null
+
+  const take = async () => {
+    setSending("claim")
+    try {
+      await staffChatApi.claim(message.id)
+      dismissNotice(message.id)
+      toast.success("Vous vous en occupez.")
+    } catch (err) {
+      showErrorToast(err, "Impossible de prendre ce message.")
+    } finally {
+      setSending(null)
+    }
+  }
+
+  const openVisit = (appointmentId: string) => {
+    dismissNotice(message.id)
+    // Already on the agenda, a same-route push does not remount it: hand the id to its deep-link listener.
+    if (window.location.pathname === "/appointments") {
+      window.dispatchEvent(new CustomEvent("clinic:deeplink", { detail: { appointmentId } }))
+    } else {
+      router.push(`/appointments?appointmentId=${appointmentId}`)
+    }
+  }
 
   const notHere = async (appointmentId: string) => {
     setSending("not-here")
@@ -142,6 +172,9 @@ function NoticeCard({ notice, replies }: { notice: StaffNotice; replies: StaffQu
             {noticeText(message)}
           </p>
           {calledName && <p className="truncate text-base font-bold text-foreground">{calledName}</p>}
+          {fromPatient && message.body && (
+            <p className="break-words text-base font-bold text-foreground">{message.body}</p>
+          )}
         </div>
         <Button
           variant="ghost"
@@ -179,18 +212,31 @@ function NoticeCard({ notice, replies }: { notice: StaffNotice; replies: StaffQu
             Pas là
           </Button>
         )}
-        <Button
-          size="sm"
-          variant={callIn ? "outline" : "default"}
-          className="coarse:min-h-11"
-          onClick={() => {
-            dismissNotice(message.id)
-            openConversation(message.conversation)
-          }}
-        >
-          Ouvrir
-        </Button>
-        {replies.map((item) => (
+        {fromPatient && (
+          <Button size="sm" className="coarse:min-h-11" disabled={sending !== null} onClick={() => void take()}>
+            {sending === "claim" && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+            Je m&apos;en occupe
+          </Button>
+        )}
+        {answeredVisit && (
+          <Button size="sm" variant="outline" className="coarse:min-h-11" onClick={() => openVisit(answeredVisit)}>
+            Voir le rendez-vous
+          </Button>
+        )}
+        {!fromPatient && (
+          <Button
+            size="sm"
+            variant={callIn ? "outline" : "default"}
+            className="coarse:min-h-11"
+            onClick={() => {
+              dismissNotice(message.id)
+              openConversation(message.conversation)
+            }}
+          >
+            Ouvrir
+          </Button>
+        )}
+        {!fromPatient && replies.map((item) => (
           <Button
             key={item.key}
             size="sm"

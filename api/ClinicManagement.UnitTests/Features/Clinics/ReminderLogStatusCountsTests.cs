@@ -45,7 +45,7 @@ public class ReminderLogStatusCountsTests
 
         var handler = new GetClinicReminderLogQueryHandler(
             notifications.Object, users.Object, context.Object, provider.Object,
-            Mock.Of<IVendorMessagingAvailability>());
+            Mock.Of<IVendorMessagingAvailability>(), ReminderLogSendingChannelsTests.NoAnswers());
         return (handler, notifications);
     }
 
