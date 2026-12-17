@@ -1,356 +1,291 @@
-# Feature Review: endo-canal-record
+# Feature Review: endo-canal-record (round 2)
 
 **Status:** INCOMPLETE
 **Challenged:** No
 **Date:** 2026-12-16
 **Parent Branch:** main
-**Merge Base:** d900b8c4 (origin/main is now 7 commits ahead: #147, #148, #149)
-**Files Reviewed:** 44 changed files (+3358 lines, −22 lines)
+**Merge Base:** 194e91c5
+**PR tip:** 949e7bb0 (`origin/feature/endo-canal-record`, PR #152)
+**Files Reviewed:** 47 code files (+4042 / −27) of 82 changed files (+12892 / −32)
+**Excluded:** `features/**` (docs, QA shots, plans), migration `*.Designer.cs` + `*ModelSnapshot.cs` (read directly by the breaking-changes agent instead), `*.png`
+**Review method:** 6 agents in parallel — code quality · error handling (adapted to `Result<T>`, no ROP in this repo) · business logic · breaking changes · device & UX · frontend logic. Run against a detached worktree at 949e7bb0, so the review did not touch the live test stack.
+**Round 1:** `feature-review-round-1.md` (41 findings). Its challenged items (12, 16, 18) and skipped items (38–41) were not raised again.
+**Base drift:** `origin/main` (e417842a) is 2 commits ahead of the merge — #151, console only (`console/**` + one notes file). No overlap with this PR, no migrations.
 
-**Review method:** working-tree review — everything is uncommitted, so new files were folded in with `git add -N`,
-diffed against `HEAD`, then the index restored. Excluded: the migration `.Designer.cs`, `ApplicationDbContextModelSnapshot.cs`
-(both read directly by the breaking-changes agent) and `features/**`. Diff split into backend (16 files) · tests (8) · web (20).
-
-**Agent set (6):** code quality · error handling (adapted from ROP to MediatR + `Result<T>`) · business logic ·
-breaking changes (told to read outside the diff and to merge-simulate against origin/main) · frontend logic ·
-device & UX (required: 20 rendering files). Findings flagged by several agents are merged and keep the higher severity.
+**Checked and clean (breaking changes):** the migration Designer matches the snapshot from line 20 · every `DentalRecordActInput` copy uses `with` or `ToInput()` · the archive writes `Endo` as a plain column and the PC de secours relay copies it as SQL text · N36 covers `endo` both ways · the merge with main lost nothing.
 
 ## Findings
 
 ### Finding 1
 - **Severity:** Major
-- **Category:** Business Logic
-- **File:** web/lib/endo/tooth-endo.ts
-- **Line:** 281
-- **Anchor:** `effectiveEndoBlocks` / `seededState` (via `endoToSave`, patient-record-modal.tsx:2109)
-- **Comment:** Raised by 3 agents (business logic, frontend logic, breaking changes). The default canal state only follows `act.isUnfinished`, and `act-card.tsx:580` hides « À continuer » on a card carried by a devis, so that flag is always false there. On séance 1 of a 2-séance « Retraitement endodontique », every seeded canal is therefore saved **« Bouché »**, even if nobody opened the section. The server withholds the chart state correctly through `ToothChartingRules`. The client does not: `toothEndoHistory` reads « bouché », and the tooltip, the panel (« Bouché le … », « Radio de contrôle à 6 mois ») and `endodontie.csv` all claim the treatment is finished while the devis says it is running. This is the documented « chart asserted it from the FIRST séance » trap, reborn on the client. Fix: seed and follow with `unfinished = act.isUnfinished || (carried by a plan step that is not the last)`. The modal already knows the step through `PlanItemOption.steps`.
+- **Category:** Frontend Logic / Device & UX
+- **File:** web/components/odontogram.tsx
+- **Line:** 994
+- **Anchor:** `ToothCell` — the `useDirtyGuard` close callback
+- **Comment:** « Planifier » calls `router.push(href)` inside the guard's close callback. The guard's cleanup then runs `history.back()`, and Next drops the push: the sheet closes and the dentist stays on the patient page. The round-1 #9 fix moved the push here but never re-tested it — `qa/walk.mjs:363` still clicks a link and the e2e spec has no row for it. Fix: `if (href) afterDialogGuardReleased(() => router.push(href))` (the helper is `use-dirty-guard.ts:186`, already used by `saisie-libre-sheet.tsx:194`), then re-run QA A10.
 
 ### Finding 2
 - **Severity:** Major
 - **Category:** Business Logic
-- **File:** web/components/record/endo/endo-canal-row.tsx
-- **Line:** 70
-- **Anchor:** `DraftNumber` onChange → `onCommit(parse(text))`
-- **Comment:** Raised by 3 agents (business logic, frontend logic, device & UX). Unreadable text (« 20,5 mm », « 2O,5 », « 4% ») commits `null`. The field turns red with no words, the save is not refused, and the measurement is gone on reopen. A seeded LT is erased the same way. The docstring says « flagged, never dropped ». The price field already solves this: the raw text stays on the act and `hasInvalidPrice` blocks the save through `refuseSave`. Do the same: keep a client-only « unreadable » marker, refuse the save with a sentence naming the field (« Longueur de travail illisible — canal MV, dent 36 »), keep the last committed value, and let `parseMm` accept a trailing « mm ».
+- **File:** web/lib/endo/tooth-endo.ts
+- **Line:** 339
+- **Anchor:** `effectiveEndoBlocks` / `endoToSave` (server side: `EndoCharting.ChartsCanalTreatment`, `EndoCharting.cs:12`)
+- **Comment:** A new endo act can be saved with `endo: null`, and the server reads null as a legacy row and charts « Traitement de canal » — even when the act is ticked « à continuer ». `ClearDiagnosesForTreatedTeethAsync` then deletes the tooth's « à traiter » too. Two paths reach it: (a) the patient's history read is still loading or failed (`ctx.records == null`, so nothing is seeded); (b) on a reopened fiche, « Changer d'acte » turns an act into an endo act and `applyProcedure` keeps `endoSeeds: false`. Fix: refuse the save of a seeding endo card while the read is unresolved, with a remedy (« Renseigner sans l'historique » / « Réessayer »); set `endoSeeds: true` when `applyProcedure` turns an act into endo.
 
 ### Finding 3
 - **Severity:** Major
 - **Category:** Business Logic
-- **File:** web/lib/endo/tooth-endo.ts
-- **Line:** 310
-- **Anchor:** `endoToSave` (called from patient-record-modal.tsx:2109)
-- **Comment:** Raised by 3 agents (frontend logic, business logic, breaking changes). While `dentalRecordsApi.list` is in flight, or after it fails, `endoSeedContext.records` is `null`. `latestEndoSeed` treats that as `[]`, `seededBlock` falls back to the tooth-type defaults (no LT, Bouché), and the save stores them. Séance 2 then hides séance 1's LTs from the tooltip and panel, because history reads the newest row, and séance 3 seeds from the blank séance 2. The UI handles this state (FICHE-52 « n'ont pas pu être lues »); the save does not. This is « a failed read rendering as empty data » on the write side. Fix: while `records == null`, a card that would seed must either refuse the save with a named reason and « Réessayer », or send nothing for its seeded teeth.
+- **File:** web/components/patient-record-modal.tsx
+- **Line:** 1438
+- **Anchor:** `carriedActContinues`
+- **Comment:** « Does this carried act continue? » is decided once per fiche from the lead `billedPlanItem`, not per card. `markCarriedOnPlan` sets `billedOnPlan` on every other devis act, so a one-séance endo beside a 3-step couronne seeds its canals « En cours » for good, and a 2-step retraitement beside a 1-step lead seeds « Bouché » while the server withholds the chart. The « À continuer » box is hidden on `billedOnPlan` cards, so the dentist cannot correct it. Fix: decide per card, from that card's own plan item and its steps.
 
 ### Finding 4
 - **Severity:** Major
-- **Category:** Business Logic
-- **File:** web/lib/endo/tooth-endo.ts
-- **Line:** 139
-- **Anchor:** `toothEndoHistory` (status) + `canalsAreClosed` (line 59)
-- **Comment:** Raised by 2 agents (frontend logic, business logic). The status comes only from acts that carry `endo`, so nothing can end « en cours ». An extraction (« Extrait / Absent ») or an implant charted later keeps the dashed canals, the dashed ring and « Ca(OH)₂ depuis le … » forever, and so does a tooth whose canals are all « Non accessible ». The rule also differs from `EndoCharting.ChartsCanalTreatment`. When the latest endo act has a séance but no canals for that tooth, the client reaches back to an older séance's « En cours » while the server charts the solid state, so both glyphs show at once. It also ignores `resultingCondition` and reads only the last of two acts. Fix in `lib/endo`, which N62/N65 make the one owner: close the history when a later fiche charts `ExtraitAbsent`/`Implant`, and mirror the server rule (no reach-back when the latest act is not unfinished).
+- **Category:** Device & UX
+- **File:** web/components/record/endo/endo-section.tsx
+- **Line:** 64
+- **Anchor:** `EndoSection.remove`
+- **Comment:** The « Annuler » action on the toast after « Retirer » (round-1 #37 fix) cannot be pressed while the fiche is open. The Radix modal sets `pointer-events: none` on `body`, sonner's toaster has no `pointer-events: auto` (`globals.css:1035`), and it is not in `ui/floating-notice.ts` `FLOATING_OVER_DIALOGS`. A tap lands on the overlay (opens the discard confirm) or, on a tablet, on « Enregistrer la séance » below it. Fix: drop the toast; show an inline « Endodontie retirée · Rétablir » line in the section until the save.
 
 ### Finding 5
 - **Severity:** Major
-- **Category:** Business Logic
-- **File:** web/components/record/endo/endo-canal-row.tsx
-- **Line:** 109
-- **Anchor:** `EndoCanalRow` name input (server side: `EndoTooth.Normalize`, EndoRecord.cs:60)
-- **Comment:** Raised by 2 agents (frontend logic, business logic). Only an empty name is flagged. Two canals whose names differ only by case are accepted on screen, but `Normalize` keeps the first and drops the second, LT included, with no error. Repro: on 36, add a canal, type « mv », LT 19,5, save, reopen, and the row is gone. `endo-tooth-block.tsx:54` already builds `taken` for the suggestion chips. Fix: mark the duplicate `aria-invalid` with « nom déjà utilisé pour cette dent », and refuse the save while one exists.
+- **Category:** Device & UX
+- **File:** web/components/patient-record-modal.tsx
+- **Line:** 2062
+- **Anchor:** `handleSave` → `refuseSave`
+- **Comment:** An endo refusal scrolls the acts pile to `block: "center"`, but the sentence sits at the foot of a tall endo card. At 320 / 390 px and at 1536 × 730 it is off screen, so the dentist sees the save do nothing. Fix: scroll to and focus the first `[aria-invalid="true"]` field in that card, and show the sentence inside the endo section.
 
 ### Finding 6
-- **Severity:** Major
+- **Severity:** Minor
 - **Category:** Breaking Change
-- **File:** api/ClinicManagement.Domain/Services/EndoCharting.cs
-- **Line:** 15
-- **Anchor:** `EndoCharting.ChartsCanalTreatment` (DEV-1 fallback `return !actIsUnfinished`)
-- **Comment:** Existing rows chart differently, which contradicts progress.md's « Impact: none on existing data ». Before this branch, an old act with `ResultingCondition = TraitementDeCanal` and `IsUnfinished = true` charted « Traitement de canal ». All legacy rows have `Endo = null`, so they now take `!actIsUnfinished` and the state is withheld on every re-draw: an ordinary re-save, and `ToothChartingSync` after Mark done, Unmark or Stop. The « à traiter » diagnosis the first save deleted is not restored, so after a typo fix the tooth shows nothing at all. Exposure starts with « non terminé » (2026-09-11). Dev DB: 0 rows. Prod: not measured (`SELECT count(*) FROM "DentalRecordActs" WHERE "ResultingCondition"=4 AND "IsUnfinished";`). Fix: `if (endo is null) return true;` so legacy rows chart as before. New endo cards always carry a seeded record.
+- **File:** api/ClinicManagement.Application/DTOs/DentalRecordDto.cs
+- **Line:** 378
+- **Anchor:** `DentalActInput.Endo`
+- **Comment:** A web bundle older than this deploy (a tab left open across it, or the image-swap window) posts acts with no `endo` key, and `SetActs` replaces the whole list — so the next ordinary re-save erases the endo record. Narrow window, and the same class already exists for `isUnfinished` and the bridge lists. Fix: a web build stamp checked on fiche writes (426 « rechargez la page »). Likely a follow-up rather than this PR.
 
 ### Finding 7
-- **Severity:** Major
-- **Category:** Breaking Change
-- **File:** web/scripts/check-responsive.mjs
-- **Line:** 4845
-- **Anchor:** checks `endo-fold-has-one-owner` (N62) / `endo-passes-through-whole` (N63)
-- **Comment:** origin/main (#148, #149) already uses N62 (`role-labels-have-one-owner`) and N63 (`patient-pickers-search-the-server`). Both sides insert at the same spot, so a 3-way merge gives 2 conflict hunks. Keeping both sides leaves two N62s and two N63s, and every doc citing them becomes ambiguous. Fix: renumber the endo checks to N64/N65, and update the citations in `web/components/CLAUDE.md` (row `record/endo/*`), `features/endo-canal-record/progress.md` and `features/e2e-hot-paths/scenarios.md` FICHE-45's « Defends » cell.
+- **Severity:** Minor
+- **Category:** Code Quality / Frontend Logic
+- **File:** web/lib/endo/tooth-endo.ts
+- **Line:** 395
+- **Anchor:** `endoSaveRefusal` (+ `endo-tooth-block.tsx:29` `MAX_CANALS`, `endo-canal-row.tsx:120/143`, `endo-session-chips.tsx:80`)
+- **Comment:** The client limits are hand-copied and incomplete. `MAX_CANALS` and the `maxLength` 6 / 40 / 60 are literals with no link to `EndoRules`. `endoSaveRefusal` checks only unreadable numbers and duplicate names — not LT 5–40, ISO 6–140, conicité 2–12, or a missing name — so those come back as a server toast that disappears. Rounding is `Math.round(x*10)/10` vs the server's `AwayFromZero`. Fix: one exported `ENDO_LIMITS`, asserted against `EndoRules` by `EndoVocabularyMirrorTests`, and refuse all of them before the save.
 
 ### Finding 8
-- **Severity:** Major
-- **Category:** Code Quality
-- **File:** api/ClinicManagement.Domain/Entities/DentalRecordAct.cs
-- **Line:** 187
-- **Anchor:** `DentalRecordAct.ToInput`
-- **Comment:** `ToInput()` re-lists all 13 positional arguments of `DentalRecordActInput`, and `ToothChartingSync` now depends on it. A 14th optional field would compile and be silently dropped on every re-draw. This is the repo's own trap: a positional copy of `DentalRecordActInput`, cf. `TreatmentPlanItemStepInput`'s fourth argument. Fix: add a derived guard that reflects over `DentalRecordActInput`'s properties and asserts that `ToInput()` round-trips each one (a test that builds an act with every field set, then compares).
+- **Severity:** Minor
+- **Category:** Business Logic / Code Quality
+- **File:** web/lib/endo/tooth-endo.ts
+- **Line:** 56
+- **Anchor:** `isClosed` / `toothSeances` (line 118)
+- **Comment:** The charting rule lives in C# (`EndoCharting`) and TS with no shared corpus, and they already disagree: the client skips `endo == null` acts, which the server charts as finished. Result: a dashed « en cours » ring and « En cours » text over a solid canal glyph, and stale re-seeding from an older séance. Fix: count a later null-endo `TraitementDeCanal` act as deciding; add a shared corpus JSON read by `EndoChartingTests` and by a `check:responsive` check.
 
 ### Finding 9
-- **Severity:** Major
-- **Category:** Device & UX
-- **File:** web/components/odontogram-endo-panel.tsx
-- **Line:** 89
-- **Anchor:** `OdontogramEndoPanel` « Planifier »
-- **Comment:** At every width, inside the « Dent NN » sheet or dialog. « Planifier » is a plain Next `<Link>` inside a dialog whose `useDirtyGuard` only catches `onOpenChange` and back. A diagnosis note typed in the same sheet is lost on navigation with no prompt, which breaks frontend-web.md § 5 « confirms before discarding, on every channel ». Fix: make it a button that closes through `guard.onOpenChange(false)` and calls `router.push` only once the dialog has closed.
+- **Severity:** Minor
+- **Category:** Code Quality
+- **File:** web/lib/endo/tooth-endo.ts
+- **Line:** 442
+- **Anchor:** `canonicalEndo`
+- **Comment:** Lists the endo fields by hand, so a field added later is ignored by the 409 « Recharger » merge and the dirty check. Build it generically, like `prescriptionSnapshot`.
 
 ### Finding 10
 - **Severity:** Minor
-- **Category:** Breaking Change
-- **File:** api/ClinicManagement.Infrastructure/Migrations/20261215202650_AddDentalRecordActEndo.Designer.cs
-- **Line:** 1
-- **Anchor:** `AddDentalRecordActEndo.BuildTargetModel`
-- **Comment:** The snapshot itself merges cleanly with main once line endings are normalised. The Designer is the problem: it lacks main's `SubscriptionPeriod.IncludesReminders` / `RemindersStartedAtUtc`, yet it sorts after main's `20261215200307` and becomes the last migration. EF 8 `Migrate()` doesn't care, but a later `migrations remove` would rebuild the snapshot without main's columns, and the next `add` would re-scaffold them. Fix: after rebasing on main, restore main's snapshot, delete both endo migration files, re-run `migrations add AddDentalRecordActEndo`, and check `Up()` for a stray `xmin`. The dev DB has no `Endo` column yet.
+- **Category:** Code Quality
+- **File:** web/lib/api/types.ts
+- **Line:** 1361
+- **Anchor:** `EndoCanalDto`
+- **Comment:** The wire type carries screen-only `clientKey` and `unreadable`. Move them to an `EndoCanalDraft` type in `lib/endo/` so the DTO stays the wire shape.
 
 ### Finding 11
 - **Severity:** Minor
-- **Category:** Breaking Change
-- **File:** features/e2e-hot-paths/scenarios.md
-- **Line:** 849
-- **Anchor:** coverage totals table
-- **Comment:** Main adds `| HP-23 RDV de pose | 6 | 0 |` and sets the totals to 299/143; this branch sets 304/147. The correct merge keeps the HP-23 row with **Total 310 / 147**. Separately, `check-coverage.mjs --report` now lists FICHE-45, 46, 48 and 49 as tier-0 rows with no test, taking the backlog from 64 to 68.
+- **Category:** Code Quality
+- **File:** api/ClinicManagement.Domain/ValueObjects/EndoRecord.cs
+- **Line:** 6
+- **Anchor:** `EndoRecord` / `EndoTooth` / `EndoSession`
+- **Comment:** Records with list members compare by reference, so the EF value comparer has to serialize on every compare and hash, and the Domain test imports Infrastructure to get equality. Give the records value equality (override `Equals`/`GetHashCode` over the lists).
 
 ### Finding 12
+- **Severity:** Minor
+- **Category:** Code Quality
+- **File:** api/ClinicManagement.Infrastructure/Services/PatientDossierPackager.cs
+- **Line:** 292
+- **Anchor:** `PatientDossierPackager.Endodontics`
+- **Comment:** Invents `EndoTooth(0, …)` as a placeholder for session-only rows; ~55 lines, 4 nested loops and a 23-argument `Row`. Split into a row iterator that yields typed rows.
+
+### Finding 13
+- **Severity:** Minor
+- **Category:** Code Quality
+- **File:** api/ClinicManagement.UnitTests/Domain/EndoRoundTripTests.cs
+- **Line:** 138
+- **Anchor:** `ToInput_Carries_The_Endo_Record`
+- **Comment:** Redundant with `DentalRecordActToInputTests`, and the `with`-expression test at line 144 cannot fail. Delete both.
+
+### Finding 14
+- **Severity:** Minor
+- **Category:** Business Logic
+- **File:** web/components/odontogram-endo-panel.tsx
+- **Line:** 46
+- **Anchor:** control line (`CONTROL_AFTER_MONTHS`, line 20 / label line 88)
+- **Comment:** « Radio de contrôle à 6 mois » always shows `closedOn` + 6 months, even years later, and the 12-month control is never offered. The label hard-codes « 6 » next to the constant. Fix: once past, say « à faire depuis … » or move on to the 12-month control; interpolate the constant into the label.
+
+### Finding 15
 - **Severity:** Minor
 - **Category:** Error Handling
 - **File:** api/ClinicManagement.Infrastructure/Persistence/EndoJson.cs
 - **Line:** 20
-- **Anchor:** `EndoJson.Deserialize` (EF value converter)
-- **Comment:** Raised by 2 agents (error handling, breaking changes). An unknown enum name, from a rollback after a later build appended a member, or bad JSON throws during EF materialisation. That breaks every read of that patient's fiches: `GetDentalRecordsQuery`, `ToothChartingSync`, the dossier export, the archive, backups and the fiche save. Fix: read leniently. Map an unknown name to null for the nullable fields and to `EnCours` for `State`, log it, and never fail the row.
-
-### Finding 13
-- **Severity:** Minor
-- **Category:** Error Handling
-- **File:** api/ClinicManagement.Application/Features/Patients/EndoMapping.cs
-- **Line:** 48
-- **Anchor:** `EndoMapping.ToDomain`
-- **Comment:** « Valeur inconnue : X. » names neither the field nor the tooth, and echoes the raw value untrimmed. Name the field and the tooth the way the range refusals already do.
-
-### Finding 14
-- **Severity:** Minor
-- **Category:** Code Quality
-- **File:** api/ClinicManagement.Domain/ValueObjects/EndoRecord.cs
-- **Line:** 8
-- **Anchor:** `EndoRecord` `Max*` constants
-- **Comment:** The limits live on `EndoRecord` while `EndoRules` claims to be their one owner. Move them to `EndoRules`.
-
-### Finding 15
-- **Severity:** Minor
-- **Category:** Code Quality
-- **File:** api/ClinicManagement.Application/Features/Patients/EndoMapping.cs
-- **Line:** 89
-- **Anchor:** `EndoMapping.Label`
-- **Comment:** A second French label set with no guard. It already differs from `endo-vocabulary.ts` on 4 words (Pulpe normale/Normale, Nécrose pulpaire/Nécrose, Apex normal/Normal, Condensation verticale à chaud/Verticale à chaud), so the CSV and the screen name the same value differently. Align the labels and extend `EndoVocabularyMirrorTests` to compare labels, not just keys.
+- **Anchor:** `EndoJson.Deserialize`
+- **Comment:** The strict read (kept on purpose, round-1 #12) means one unreadable `Endo` row breaks clinic-wide reads: `DentalRecordRepository.GetWithUnfinishedActsAsync` (« Suites à planifier » for the whole clinic), every nightly recovery point (« Échec inattendu … (JsonException) ») and `RestoreTableAsync`. The error names no row (`EnableDetailedErrors` is off). Fix: the worklist projects only the columns it reads; add a `verify-schema` check that lists the failing act ids.
 
 ### Finding 16
 - **Severity:** Minor
-- **Category:** Code Quality
-- **File:** api/ClinicManagement.Application/Features/Patients/EndoMapping.cs
-- **Line:** 134
-- **Anchor:** `EndoMapping.Parse` / `UnknownEndoValueException`
-- **Comment:** An expected refusal travels as an exception. Use a `TryParse` that returns the refusal, matching the repo's `Result.Failure` idiom.
+- **Category:** Device & UX
+- **File:** web/components/record/endo/endo-canal-row.tsx
+- **Line:** 15
+- **Anchor:** `ROW_GRID`
+- **Comment:** The `@2xl` hinge (672 px) is 12 px under the section width in the 780 px fiche. A Windows layout scrollbar takes ~15 px, so every Windows desktop gets the phone cards instead of the table. Use about `@[39rem]`.
 
 ### Finding 17
 - **Severity:** Minor
-- **Category:** Code Quality
-- **File:** api/ClinicManagement.Infrastructure/Services/PatientDossierPackager.cs
-- **Line:** 299
-- **Anchor:** `PatientDossierPackager.Endodontics`
-- **Comment:** LT is formatted by hand with a local fr culture, bypassing `CsvCell`. Add `CsvCell.Decimal` (or `Millimetres`) so the formatting has one owner.
+- **Category:** Device & UX
+- **File:** web/components/record/endo/endo-section.tsx
+- **Line:** 118
+- **Anchor:** `LoadFailureNotice` (+ `patient-record-modal.tsx:1445` `retry`)
+- **Comment:** The inline « Réessayer » is ~16 px tall with no coarse sizing, and `retry` never resets `endoRecordsFailed`, so nothing shows while the re-read runs. Reset the flag on retry and use the banner variant or `coarse:min-h-11`.
 
 ### Finding 18
 - **Severity:** Minor
-- **Category:** Code Quality
-- **File:** api/ClinicManagement.Domain/ValueObjects/EndoRecord.cs
-- **Line:** 17
-- **Anchor:** `EndoRecord.Normalize`
-- **Comment:** Null lists are guarded on write but not on read, so a stored row with a missing list reaches code that assumes non-null. Normalize missing lists to empty in `EndoJson.Deserialize`.
+- **Category:** Device & UX
+- **File:** web/components/record/endo/endo-canal-row.tsx
+- **Line:** 205
+- **Anchor:** canal ✕ button
+- **Comment:** In the table form on a tablet, the ✕ sits 6 px from the État chevron; one stray tap deletes the canal with no undo. Add an inline « Canal MV retiré · Rétablir » line.
 
 ### Finding 19
 - **Severity:** Minor
-- **Category:** Code Quality
-- **File:** api/ClinicManagement.Infrastructure/Persistence/EndoJson.cs
-- **Line:** 11
-- **Anchor:** `EndoJson.Options`
-- **Comment:** `JsonSerializerOptions` is public and mutable, so any caller can change how every row is read. Make it private.
+- **Category:** Device & UX
+- **File:** web/components/odontogram.tsx
+- **Line:** 1450
+- **Anchor:** tooth sheet description
+- **Comment:** « Dent NN » says « Aucun état enregistré » right above an « Endodontie · En cours » block. Mention the endo in the description.
 
 ### Finding 20
 - **Severity:** Minor
-- **Category:** Code Quality
-- **File:** api/ClinicManagement.UnitTests/Domain/EndoChartingTests.cs
-- **Line:** 82
-- **Anchor:** `A_Tooth_The_Record_Does_Not_Name_Falls_Back_To_The_Tick`
-- **Comment:** Only the not-ticked branch is asserted. Make it a Theory over both tick values.
+- **Category:** Business Logic
+- **File:** web/lib/endo/tooth-endo.ts
+- **Line:** 254
+- **Anchor:** `seededState`
+- **Comment:** When séance 2 is ticked « à continuer », canals already « Bouché » at séance 1 are reset to « En cours ». Carry `Bouche` forward the way `NonAccessible` is.
 
 ### Finding 21
 - **Severity:** Minor
 - **Category:** Business Logic
 - **File:** web/lib/endo/tooth-endo.ts
-- **Line:** 256
-- **Anchor:** `newCanal`
-- **Comment:** Raised by 2 agents (business logic, frontend logic). On incisors and canines, « Ajouter un canal » pre-fills the reference (« Bord incisif », « Pointe canine »), so a row added by mistake is never « wholly blank ». The save is then refused with « Nom de canal vide (dent 31) », while on a molar the same empty row is silently dropped. Fix: set the default reference only once a name is typed, or drop rows that are blank apart from the reference before sending.
+- **Line:** 171
+- **Anchor:** `toothEndoHistory`
+- **Comment:** The fold (lines 171/176) does not stop at an earlier closed treatment, so a retraitement shows the old Ca(OH)₂ date and the old diagnoses. Restrict to rows after the last closed séance.
 
 ### Finding 22
 - **Severity:** Minor
 - **Category:** Business Logic
 - **File:** web/lib/endo/tooth-endo.ts
-- **Line:** 327
-- **Anchor:** `followUnfinished`
-- **Comment:** Toggling « à continuer » rewrites every canal's state, overwriting choices the dentist made per canal (e.g. one canal Bouché, one Non accessible). Fix: only move canals still at the value the previous toggle set.
+- **Line:** 143
+- **Anchor:** `toothRemovedAfter`
+- **Comment:** Misses an extraction on the same fiche (failed endo then extraction) and an extraction marked directly on the odontogramme, so a missing tooth still gets an endo panel and seeds. Check later acts on the same fiche and the tooth's latest charted state.
 
 ### Finding 23
 - **Severity:** Minor
-- **Category:** Business Logic
-- **File:** web/lib/endo/tooth-endo.ts
-- **Line:** 210
-- **Anchor:** `latestEndoSeed`
-- **Comment:** Seeds from the newest endo block whatever its state. So a retreatment inherits the finished 2024 treatment's LTs, and a diagnosis-only block with zero canals seeds zero canals. Fix: seed only from an unfinished treatment, and fall back to tooth-type defaults when the source has no canals.
+- **Category:** Frontend Logic
+- **File:** web/lib/endo/mm.ts
+- **Line:** 14
+- **Anchor:** `parseWhole`
+- **Comment:** Rejects the ways a dentist writes a conicité: « .04 », « 0,06 », « 4 % ». Accept and normalise them to the whole number.
 
 ### Finding 24
 - **Severity:** Minor
-- **Category:** Business Logic
-- **File:** api/ClinicManagement.Infrastructure/Services/PatientDossierPackager.cs
-- **Line:** 284
-- **Anchor:** `PatientDossierPackager.Endodontics`
-- **Comment:** `endodontie.csv` leaves out the incidents, the intracanal medication, the sensitivity tests and the sealer. An act that has séance data but no tooth block prints nothing at all. Fix: add the columns and emit a séance-only line.
+- **Category:** Frontend Logic
+- **File:** web/components/patient-record-modal.tsx
+- **Line:** 1987
+- **Anchor:** `adoptSaved`
+- **Comment:** After a stay-open save the card keeps `endo: null` with `endoSeeds: true`, so a later 409 merge flags « Actes » as changed when nothing was. Write the saved endo back onto the card and set `endoSeeds: false`.
 
 ### Finding 25
 - **Severity:** Minor
-- **Category:** Device & UX
-- **File:** web/components/record/endo/endo-tooth-block.tsx
-- **Line:** 153
-- **Anchor:** `EndoToothBlock` canal rows `key={index}`
-- **Comment:** Raised by 2 agents (frontend logic, device & UX). This happens at every width. `DraftNumber` keeps an unreadable draft after blur, so removing an earlier canal moves that red text onto the next canal's LT or cône, and a correction then writes to the wrong canal. Fix: give each canal a stable client key that is never sent (set in `newCanal`, `seededBlock` and `actFromDto`).
+- **Category:** Business Logic
+- **File:** api/ClinicManagement.Application/Services/ToothChartingSync.cs
+- **Line:** 86
+- **Anchor:** `ToothChartingSync.ApplyAsync` (via `MarkTreatmentPlanItemDoneCommand`)
+- **Comment:** A devis « Retraitement » marked « Réalisé » without an obturation fiche keeps the dashed ring forever; before this PR it charted. Refuse with a named reason, or close the canals on that path; update both docstrings.
 
 ### Finding 26
-- **Severity:** Minor
-- **Category:** Business Logic
-- **File:** web/components/patient-record-modal.tsx
-- **Line:** 531
-- **Anchor:** `useDirtyGuard(open, onOpenChange)`
-- **Comment:** The guard only listens for `input`/`change` events. Every `EndoChip` is a `<button>`, and the Radix Selects fire no `change`, so a dentist who only tapped chips or picked diagnoses loses it all on Esc, ✕ or back, with no prompt. Fix: pass `alsoDirty`, derived from the acts differing from their opened copy (`canonicalAct` already exists).
+- **Severity:** Suggestion
+- **Category:** Code Quality
+- **File:** api/ClinicManagement.Domain/ValueObjects/EndoRecord.cs
+- **Line:** 55
+- **Anchor:** `EndoTooth.Normalize`
+- **Comment:** Silently drops a duplicate canal while the client refuses it. Move the check to `EndoRules.FirstRefusal` so the server refuses too.
 
 ### Finding 27
-- **Severity:** Minor
-- **Category:** Business Logic
-- **File:** web/components/record/endo/endo-session-chips.tsx
-- **Line:** 70
-- **Anchor:** `EndoSessionChips` ciment field
-- **Comment:** Turning the obturation off hides the ciment field but keeps `sealer`, so « AH Plus » is saved with no obturation and shown nowhere. Fix: clear `sealer` in the same patch whenever `obturation` becomes null.
+- **Severity:** Suggestion
+- **Category:** Code Quality
+- **File:** api/ClinicManagement.Application/Mapping/EndoMapping.cs
+- **Line:** 35
+- **Anchor:** unnamed-canal label
+- **Comment:** An unnamed canal renders with a double space. Use « sans nom ».
 
 ### Finding 28
-- **Severity:** Minor
-- **Category:** Business Logic
+- **Severity:** Suggestion
+- **Category:** Code Quality
 - **File:** web/components/patient-record-modal.tsx
-- **Line:** 645
-- **Anchor:** endo records effect / `endoContext`
-- **Comment:** With no `patientId` (the guide's `ExampleFicheHost`), the effect returns early, so `endoContext` stays undefined and the Endodontie section never renders in the example fiche, even after picking « Traitement de canal ». Fix: with no patient, treat the records as `[]`.
+- **Line:** 637
+- **Anchor:** endo records read
+- **Comment:** Extract `usePatientEndoRecords` from the 3,702-line modal, and reset `endoEdited` beside the dirty guard.
 
 ### Finding 29
-- **Severity:** Minor
-- **Category:** Business Logic
-- **File:** web/components/odontogram-endo-panel.tsx
-- **Line:** 78
-- **Anchor:** `OdontogramEndoPanel` séances list key
-- **Comment:** The key `${recordId}-${procedureName}` is not unique when one fiche holds two acts of the same name on the tooth (allowed, only flagged `duplicate`), so React may reuse or drop a row. Fix: add the act index.
+- **Severity:** Suggestion
+- **Category:** Code Quality
+- **File:** web/lib/endo/tooth-endo.ts
+- **Line:** 333
+- **Anchor:** `isEndo`
+- **Comment:** Recomputed at 4 call sites, and `EndoSection` passes a literal `true`. Compute once per card and pass it down.
 
 ### Finding 30
-- **Severity:** Minor
-- **Category:** Device & UX
-- **File:** web/components/record/endo/endo-canal-row.tsx
-- **Line:** 127
-- **Anchor:** `EndoCanalRow` remove button
-- **Comment:** In the table form (section ≥ `@xl`, about 768 px and up, including a tablet with a keyboard), the X is drawn last with `@xl:order-last` but comes third in the DOM. So Tab goes from LT to « Retirer le canal MV, dent 36 », and Tab then Enter deletes the canal being filled in. Fix: put the X last in the DOM and rebalance the card-form columns.
+- **Severity:** Suggestion
+- **Category:** Business Logic
+- **File:** web/lib/endo/default-canals.ts
+- **Line:** 9
+- **Anchor:** default canals
+- **Comment:** Deciduous molars (x4 / x5) get one « Canal ». Map them like the permanent molars.
 
 ### Finding 31
-- **Severity:** Minor
-- **Category:** Device & UX
-- **File:** web/components/record/endo/endo-canal-row.tsx
-- **Line:** 14
-- **Anchor:** `ROW_GRID`
-- **Comment:** At every table width (820/1180/1440/1536), État shows « Non accessi… ». The row container query trips from about 670 px, so between about 670 and 710 px (landscape phone, Split View) Référence reads « Cuspide » for MV, ML and DV alike: the reference the LT is measured from. Fix: switch to the table at `@2xl` and widen État to `8rem`.
+- **Severity:** Suggestion
+- **Category:** Code Quality
+- **File:** web/scripts/check-responsive.mjs
+- **Line:** 4858
+- **Anchor:** N67
+- **Comment:** The regex misses destructuring, `endo!.` and `["endo"]`. Widen it.
 
 ### Finding 32
-- **Severity:** Minor
-- **Category:** Device & UX
-- **File:** web/components/record/endo/endo-tooth-block.tsx
-- **Line:** 90
-- **Anchor:** `EndoToothBlock` pulp / apical Select
-- **Comment:** At 320 px, « Pulpite irréversible symptomatique » and « …asymptomatique » both show as « Pulpite irréversible … », and the apical pair truncates the same way: the word that separates two opposite diagnoses is the part cut off. Fix: let these two triggers wrap (`h-auto min-h-9 py-1.5 *:data-[slot=select-value]:whitespace-normal`), lines 90 and 112.
+- **Severity:** Suggestion
+- **Category:** Code Quality
+- **File:** web/lib/endo/tooth-endo.ts
+- **Line:** 228
+- **Anchor:** `latestEndoSeed`
+- **Comment:** Sorts all records twice on every render. Memoise once per `records`.
 
 ### Finding 33
-- **Severity:** Minor
-- **Category:** Device & UX
-- **File:** web/components/record/endo/endo-tooth-block.tsx
-- **Line:** 82
-- **Anchor:** `EndoToothBlock` Labels / `EndoSessionChips` group (endo-session-chips.tsx:35)
-- **Comment:** With a screen reader, « Nerf (pulpe) » and « Bout de la racine » don't name the tooth, so an act on 36 and 37 announces identical comboboxes. The séance group has no act name either. Fix: add an sr-only « , dent {tooth} », and name the group « Séance d'endodontie — {procedureName} ».
-
-### Finding 34
-- **Severity:** Minor
-- **Category:** Device & UX
-- **File:** web/components/record/endo/endo-tooth-block.tsx
-- **Line:** 180
-- **Anchor:** `EndoToothBlock` « + MV2 » / « + DL »
-- **Comment:** `EndoChip` always sets `aria-pressed`, so the add-canal action is announced as a toggle that never turns on. Fix: make `on` optional and leave out `aria-pressed` when it isn't given, or use an outline `Button`.
-
-### Finding 35
-- **Severity:** Minor
-- **Category:** Device & UX
-- **File:** web/components/patient-record-modal.tsx
-- **Line:** 667
-- **Anchor:** `PatientRecordModal` `endoContext`
-- **Comment:** There is no loading state. While the fiches are read, the section isn't drawn; it then appears late and pushes « Détails / Changer d'acte » under a finger about to tap. On a reopened fiche, stored canals wait for a read they don't need. Fix: render the frame with `role="status"` « Lecture des séances précédentes… », and show stored blocks immediately.
-
-### Finding 36
-- **Severity:** Minor
-- **Category:** Device & UX
-- **File:** web/components/odontogram.tsx
-- **Line:** 865
-- **Anchor:** `Odontogram` legend
-- **Comment:** On a patient whose only open work is a canal treatment with no devis (common), the dashed ring is drawn, but its legend row shows only when `treatments.size > 0`, so nothing on a tablet explains it. Fix: show the row when `treatments.size > 0 || anyEndoInProgress`, and compute that once (it is already inline at line 839).
-
-### Finding 37
-- **Severity:** Minor
-- **Category:** Device & UX
-- **File:** web/components/record/endo/endo-section.tsx
-- **Line:** 71
-- **Anchor:** `EndoSection` « Retirer »
-- **Comment:** One tap on a ghost « Retirer » wipes the act's whole endo record (diagnoses, tests, canals with LT, séance chips), with no confirm and no undo, and the next save makes it permanent. Fix: keep the previous `endo` and offer the app's 5 s « Annuler » toast (« Endodontie retirée de {acte} »).
-
-### Finding 38
-- **Severity:** Suggestion
-- **Category:** Error Handling
-- **File:** api/ClinicManagement.Domain/ValueObjects/EndoRecord.cs
-- **Line:** 60
-- **Anchor:** `EndoTooth.Normalize`
-- **Comment:** The dedupe is O(n²) and runs before the 6-canal cap. Cap the raw count in `ToDomain` first.
-
-### Finding 39
 - **Severity:** Suggestion
 - **Category:** Code Quality
-- **File:** api/ClinicManagement.Application/Features/Patients/DentalRecordActParser.cs
-- **Line:** 79
-- **Anchor:** `DentalRecordActParser.Parse`
-- **Comment:** The `Normalize` + `FirstRefusal` pair is called in two places. One `EndoRules.Prepare` entry point would keep them in step.
-
-### Finding 40
-- **Severity:** Suggestion
-- **Category:** Code Quality
-- **File:** api/ClinicManagement.Infrastructure/Services/PatientDossierPackager.cs
-- **Line:** 286
-- **Anchor:** `PatientDossierPackager.Endodontics`
-- **Comment:** `Cast<Domain.ValueObjects.EndoCanal?>` is unneeded.
-
-### Finding 41
-- **Severity:** Suggestion
-- **Category:** Device & UX
-- **File:** web/components/record/endo/endo-chip.tsx
-- **Line:** 14
-- **Anchor:** `EndoChip`
-- **Comment:** This is the third on/off chip, after `ui/list-toolbar.tsx`'s `FilterChip` and the private one in `feedback/feedback-dialog.tsx:430`, and it is the only copy with correct row sizing on touch (`coarse:min-h-11`, not an overlay). Move it to `ui/toggle-chip.tsx`, with `pressed` optional (see Finding 34).
+- **File:** api/ClinicManagement.UnitTests/Domain/DentalRecordActToInputTests.cs
+- **Line:** 41
+- **Anchor:** `IsDefault`
+- **Comment:** Blind to value-type fields (a `bool` or `int` left at its default passes). Use `Activator.CreateInstance` to get the default for value types.
 
 ## Review Summary
 
 | Severity | Count |
 |----------|-------|
 | Critical | 0 |
-| Major | 9 |
-| Minor | 28 |
-| Suggestion | 4 |
-| **Total** | 41 |
+| Major | 5 |
+| Minor | 20 |
+| Suggestion | 8 |
+| **Total** | 33 |
