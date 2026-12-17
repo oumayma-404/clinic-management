@@ -92,7 +92,9 @@ work with this model; the LinTO model (Apache) would need a different engine.
 branch was brought onto `fiche-from-text` — main had moved and the old snapshot no longer matched. The `Up()` is
 byte-identical to the first one, `xmin` removed by hand as before.
 
-It was then re-timestamped `20261207120000_AddSeanceDictations`, so it sorts after main's `20261204194522` (EF applies
+It was then re-timestamped `20261207120000_AddSeanceDictations`, and on 2026-12-17 re-scaffolded again as
+`20261217101502_AddSeanceDictations` when main was merged in (main had added `20261215193903` and `20261215200307`);
+`Up()` still byte-identical, `xmin` still removed by hand. Either way it must sort after main's last migration (EF applies
 migrations in id order; one older than the last applied would be skipped on a database that already has main's).
 ⚠️ A database that applied the old id holds a history row EF no longer knows: the private `clinic_fiche_qa` was
 renamed by hand; any other one must be renamed (or the table dropped and re-created) before this branch starts there,
