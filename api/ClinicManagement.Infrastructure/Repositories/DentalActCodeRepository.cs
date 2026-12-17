@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using ClinicManagement.Domain.Entities;
 using ClinicManagement.Domain.Repositories;
@@ -55,10 +56,30 @@ public class DentalActCodeRepository : IDentalActCodeRepository
         }
 
         return await query
-            .OrderBy(e => e.Category)
+            .OrderBy(SectionRank)
+            .ThenBy(e => e.Category)
             .ThenBy(e => e.CodeActe)
             .ThenBy(e => e.Id)
             .ToPagedResultAsync(paging, cancellationToken);
+    }
+
+    // The STMDLP's section order (Consultation, Actes isolés, I … IX); a clinic's own category sorts after them.
+    private static readonly Expression<Func<DentalActCode, int>> SectionRank = BuildSectionRank();
+
+    private static Expression<Func<DentalActCode, int>> BuildSectionRank()
+    {
+        var act = Expression.Parameter(typeof(DentalActCode), "e");
+        var category = Expression.Property(act, nameof(DentalActCode.Category));
+        Expression rank = Expression.Constant(DentalActCatalogSeed.Sections.Count);
+        for (var i = DentalActCatalogSeed.Sections.Count - 1; i >= 0; i--)
+        {
+            rank = Expression.Condition(
+                Expression.Equal(category, Expression.Constant(DentalActCatalogSeed.Sections[i])),
+                Expression.Constant(i),
+                rank);
+        }
+
+        return Expression.Lambda<Func<DentalActCode, int>>(rank, act);
     }
 
     public async Task<bool> CodeActeExistsAsync(string codeActe, Guid? excludeId = null, CancellationToken cancellationToken = default)

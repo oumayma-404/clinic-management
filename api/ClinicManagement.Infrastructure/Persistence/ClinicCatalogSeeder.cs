@@ -81,34 +81,42 @@ public class ClinicCatalogSeeder : IClinicCatalogSeeder
             seededAnything = true;
         }
 
-        // Dental act catalog (chapitre DCH)
-        if (!await _context.DentalActCodes.IgnoreQueryFilters().AnyAsync(a => a.ClinicId == clinicId, cancellationToken))
+        // Dental acts — the DCH codes and the two consultations — topped up BY CODE, never by « the catalogue is
+        // empty »: a clinic seeded before a code existed (Cd/Cds, then the STMDLP's 44 new codes) would otherwise never get it.
+        // Self-terminating: a code that exists is not re-added, and an admin who deactivates one is not overruled on
+        // the next startup, because deactivation keeps the row.
+        var existingActs = await _context.DentalActCodes
+            .IgnoreQueryFilters()
+            .Where(a => a.ClinicId == clinicId)
+            .Select(a => new { a.Id, a.CodeActe })
+            .ToListAsync(cancellationToken);
+        var existingCodes = existingActs.Select(a => a.CodeActe).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existingIds = existingActs.Select(a => a.Id).ToHashSet();
+
+        // ⚠️ The id is checked too: an admin may have re-coded a seeded row, which keeps its deterministic id, and
+        // re-adding the code would then collide on the primary key and stop the startup.
+        bool Missing(string codeActe, Guid id) => !existingCodes.Contains(codeActe) && !existingIds.Contains(id);
+
+        foreach (var a in DentalActCatalogSeed.Acts)
         {
-            foreach (var a in DentalActCatalogSeed.Acts)
+            var id = DentalActCatalogSeed.DeterministicGuid($"{clinicId}:dental-act:{a.CodeActe}");
+            if (!Missing(a.CodeActe, id))
             {
-                await _context.DentalActCodes.AddAsync(new DentalActCode(
-                    DentalActCatalogSeed.DeterministicGuid($"{clinicId}:dental-act:{a.CodeActe}"),
-                    clinicId, a.CodeActe, a.DesignationFr, a.Category,
-                    DentalActCatalogSeed.LettreCle, coefficient: null, defaultFee: null,
-                    requiresAccordPrealable: a.RequiresAccordPrealable, isProvisional: true), cancellationToken);
+                continue;
             }
+
+            // A row with no cotation is seeded « à vérifier », and `NamesOfficialAct` never confirms it.
+            await _context.DentalActCodes.AddAsync(new DentalActCode(
+                id, clinicId, a.CodeActe, a.DesignationFr, a.Category,
+                a.LettreCle, coefficient: a.Coefficient, defaultFee: a.Honoraire,
+                requiresAccordPrealable: a.RequiresAccordPrealable, isProvisional: a.Coefficient is null), cancellationToken);
             seededAnything = true;
         }
 
-        // Consultation acts (Cd/Cds) — matched by CODE, not by « the catalogue is empty ». Every clinic seeded
-        // before feature single-act-catalogue already holds the 100 DCH acts, so the guard above would skip them
-        // for ever. Self-terminating: a code that exists is not re-added, and an admin who deletes one is not
-        // overruled on the next startup because deactivation keeps the row.
-        var consultationCodes = DentalActCatalogSeed.ConsultationActs.Select(c => c.CodeActe).ToList();
-        var existingConsultations = await _context.DentalActCodes
-            .IgnoreQueryFilters()
-            .Where(a => a.ClinicId == clinicId && consultationCodes.Contains(a.CodeActe))
-            .Select(a => a.CodeActe)
-            .ToListAsync(cancellationToken);
-
         foreach (var c in DentalActCatalogSeed.ConsultationActs)
         {
-            if (existingConsultations.Contains(c.CodeActe, StringComparer.OrdinalIgnoreCase))
+            var id = DentalActCatalogSeed.DeterministicGuid($"{clinicId}:dental-act:{c.CodeActe}");
+            if (!Missing(c.CodeActe, id))
             {
                 continue;
             }
@@ -116,9 +124,8 @@ public class ClinicCatalogSeeder : IClinicCatalogSeeder
             // isProvisional: false — unlike a DCH act, both figures behind these two are sourced from the
             // convention's own honoraires table, so there is nothing for an admin to go and verify.
             await _context.DentalActCodes.AddAsync(new DentalActCode(
-                DentalActCatalogSeed.DeterministicGuid($"{clinicId}:dental-act:{c.CodeActe}"),
-                clinicId, c.CodeActe, c.DesignationFr, DentalActCatalogSeed.Consultation,
-                c.LettreCle, coefficient: DentalActCatalogSeed.ConsultationSeed.Cotation, defaultFee: null,
+                id, clinicId, c.CodeActe, c.DesignationFr, DentalActCatalogSeed.Consultation,
+                c.LettreCle, coefficient: DentalActCatalogSeed.ConsultationSeed.Cotation, defaultFee: c.Honoraire,
                 requiresAccordPrealable: false, isProvisional: false), cancellationToken);
             seededAnything = true;
         }
@@ -137,8 +144,10 @@ public class ClinicCatalogSeeder : IClinicCatalogSeeder
 
     /// <summary>
     /// Re-applies the shared seed's <b>corrected</b> defaults to a clinic that was seeded with a superseded one.
-    /// Two corrections today: the CNAM valeurs de la lettre clé (the convention in force since 01/01/2021) and the
-    /// Prothèse accord-préalable flag (cleared since April 2019).
+    /// Three corrections today: the CNAM valeurs de la lettre clé (the convention in force since 01/01/2021), the
+    /// Prothèse accord-préalable flag (cleared since April 2019), and the official designation / lettre clé /
+    /// cotation of each DCH act (feature <c>cnam-official-nomenclature</c>). Last, a row naming its official act is
+    /// confirmed (<see cref="DentalActCatalogSeed.NamesOfficialAct"/>): the owner validated the list on 2026-12-10.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -155,6 +164,13 @@ public class ClinicCatalogSeeder : IClinicCatalogSeeder
     /// fails the predicate on every subsequent startup. A clinic whose admin has already fixed its own values is a
     /// no-op that writes nothing, and the divergence it leaves behind is surfaced on <c>/cnam-nomenclature</c> as a
     /// prompt the admin can accept — never applied behind their back.
+    /// </para>
+    /// <para>
+    /// ⚠️ <b>The third correction has a different predicate, on purpose</b>: field by field against what we shipped
+    /// (<see cref="DentalActCatalogSeed.CorrectionFor"/>), never <c>UpdatedAt</c> or <c>IsProvisional</c>. The
+    /// accord-préalable correction below stamped <c>UpdatedAt</c> on every DCH060 row it cleared, and « Confirmer »
+    /// confirms the whole catalogue in one press — either test would keep our own wrong labels as if an admin had
+    /// chosen them. It runs <b>after</b> the flag correction, whose predicate still needs an unstamped row.
     /// </para>
     /// </remarks>
     private async Task CorrectSupersededDefaultsAsync(Guid clinicId, CancellationToken cancellationToken)
@@ -190,31 +206,86 @@ public class ClinicCatalogSeeder : IClinicCatalogSeeder
 
         var dentalActs = await _context.DentalActCodes
             .IgnoreQueryFilters()
-            .Where(a => a.ClinicId == clinicId && a.RequiresAccordPrealable)
+            .Where(a => a.ClinicId == clinicId)
             .ToListAsync(cancellationToken);
 
+        var feesFilled = 0;
         foreach (var act in dentalActs)
         {
-            if (act.UpdatedAt is not null || !act.IsProvisional || !DentalActCatalogSeed.SupersededAccordPrealable(act.CodeActe))
+            if (act.RequiresAccordPrealable
+                && act.UpdatedAt is null
+                && act.IsProvisional
+                && DentalActCatalogSeed.SupersededAccordPrealable(act.CodeActe))
             {
-                continue;
+                // No single-field mutator exists, so every current field is echoed back with only the flag changed.
+                // Update() stamps UpdatedAt, which is what makes this run once.
+                act.Update(
+                    act.CodeActe,
+                    act.DesignationFr,
+                    act.LettreCle,
+                    act.Coefficient,
+                    act.Category,
+                    act.DefaultFee,
+                    requiresAccordPrealable: false);
+                corrections++;
+                _logger.LogInformation(
+                    "Clinic {ClinicId}: cleared the accord-préalable flag on {CodeActe} ({Designation}) — dental "
+                    + "prostheses have been covered without a demande d'accord préalable since April 2019.",
+                    clinicId, act.CodeActe, act.DesignationFr);
             }
 
-            // No single-field mutator exists, so every current field is echoed back with only the flag changed.
-            // Update() stamps UpdatedAt, which is what makes this run once.
-            act.Update(
-                act.CodeActe,
-                act.DesignationFr,
-                act.LettreCle,
-                act.Coefficient,
-                act.Category,
-                act.DefaultFee,
-                requiresAccordPrealable: false);
-            corrections++;
+            var official = DentalActCatalogSeed.CorrectionFor(act.CodeActe, act.DesignationFr, act.LettreCle, act.Coefficient, act.DefaultFee);
+            // Null when not a code we shipped, already official, or an admin changed any field (the row stays whole).
+            if (official is not null)
+            {
+                var moved = new List<string>(3);
+                if (!string.Equals(official.DesignationFr, act.DesignationFr, StringComparison.Ordinal)) moved.Add("désignation");
+                if (!string.Equals(official.LettreCle, act.LettreCle, StringComparison.OrdinalIgnoreCase)) moved.Add("lettre clé");
+                if (official.Coefficient != act.Coefficient) moved.Add("cotation");
+
+                // Echoes code, category, fee, active state and the accord-préalable flag unchanged.
+                act.Update(
+                    act.CodeActe,
+                    official.DesignationFr,
+                    official.LettreCle,
+                    official.Coefficient,
+                    act.Category,
+                    act.DefaultFee,
+                    act.RequiresAccordPrealable);
+                corrections++;
+                _logger.LogInformation(
+                    "Clinic {ClinicId}: {CodeActe} now carries the official {Fields} (STMDLP nomenclature 2018).",
+                    clinicId, act.CodeActe, string.Join(", ", moved));
+            }
+
+            // After the correction, so a row it just made official gets its fee in the same pass.
+            var fee = DentalActCatalogSeed.FeeFor(act.CodeActe, act.DesignationFr, act.LettreCle, act.Coefficient, act.DefaultFee);
+            if (fee is not null)
+            {
+                act.Update(
+                    act.CodeActe,
+                    act.DesignationFr,
+                    act.LettreCle,
+                    act.Coefficient,
+                    act.Category,
+                    fee,
+                    act.RequiresAccordPrealable);
+                corrections++;
+                feesFilled++;
+            }
+
+            // The list is the STMDLP's, validated by the owner (2026-12-10): a row naming its official act is no longer « à vérifier ».
+            if (act.IsProvisional && DentalActCatalogSeed.NamesOfficialAct(act.CodeActe, act.DesignationFr, act.LettreCle, act.Coefficient))
+            {
+                act.Confirm();
+                corrections++;
+            }
+        }
+
+        if (feesFilled > 0)
+        {
             _logger.LogInformation(
-                "Clinic {ClinicId}: cleared the accord-préalable flag on {CodeActe} ({Designation}) — dental "
-                + "prostheses have been covered without a demande d'accord préalable since April 2019.",
-                clinicId, act.CodeActe, act.DesignationFr);
+                "Clinic {ClinicId}: {Count} act(s) now suggest the STMDLP honoraire.", clinicId, feesFilled);
         }
 
         if (corrections > 0)

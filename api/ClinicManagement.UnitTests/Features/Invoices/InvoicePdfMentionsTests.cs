@@ -40,7 +40,6 @@ public class InvoicePdfMentionsTests
     private readonly Mock<IClinicRepository> _clinics = new();
     private readonly Mock<IPatientRepository> _patients = new();
     private readonly Mock<IPdfGenerationService> _pdf = new();
-    private readonly Mock<ICnamBillingCalculator> _cnam = new();
     private readonly Mock<ICurrentClinicResolver> _clinicResolver = new();
 
     private InvoicePdfData? _captured;
@@ -51,11 +50,6 @@ public class InvoicePdfMentionsTests
             .ReturnsAsync(Result<Guid>.Success(ClinicId));
         _clinics.Setup(r => r.GetByIdAsync(ClinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Clinic(ClinicId, "Cabinet Test"));
-        _cnam.Setup(c => c.ComputeAsync(
-                It.IsAny<IReadOnlyCollection<CnamBillingLine>>(), It.IsAny<decimal>(),
-                It.IsAny<DateTime?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<CnamBillingLine> _, decimal total, DateTime? _, DateTime _, CancellationToken _)
-                => new CnamSplit(0m, total));
         _pdf.Setup(p => p.GenerateInvoicePdfAsync(It.IsAny<InvoicePdfData>(), It.IsAny<CancellationToken>()))
             .Callback((InvoicePdfData data, CancellationToken _) => _captured = data)
             .ReturnsAsync(new byte[] { 0x25, 0x50, 0x44, 0x46 });
@@ -93,7 +87,7 @@ public class InvoicePdfMentionsTests
     private async Task<InvoicePdfData> RenderAsync(Invoice invoice)
     {
         var handler = new GetInvoicePdfQueryHandler(
-            _invoices.Object, _clinics.Object, _patients.Object, _pdf.Object, _cnam.Object,
+            _invoices.Object, _clinics.Object, _patients.Object, _pdf.Object,
             _clinicResolver.Object, NullLogger<GetInvoicePdfQueryHandler>.Instance);
 
         var result = await handler.Handle(new GetInvoicePdfQuery { Id = invoice.Id }, CancellationToken.None);
@@ -210,5 +204,21 @@ public class InvoicePdfMentionsTests
         var data = await RenderAsync(invoice);
 
         Assert.Equal(1.000m, data.StampDutyAmount);
+    }
+
+    // A note whose line carries a CNAM code prints no « Dont estimation CNAM »: the product states no estimate.
+    [Fact]
+    public async Task A_Coded_Line_Prints_No_Cnam_Estimate()
+    {
+        PatientHas(null);
+        var invoice = new Invoice(Guid.NewGuid(), ClinicId, PatientId);
+        invoice.SetLines(new[] { ("Obturation", 1, 100m, (Guid?)null, (Guid?)Guid.NewGuid(), (string?)"DCH020010") });
+        invoice.Issue("2026-0002");
+        _invoices.Setup(r => r.GetByIdAsync(invoice.Id, It.IsAny<CancellationToken>())).ReturnsAsync(invoice);
+
+        var data = await RenderAsync(invoice);
+
+        Assert.Equal(0m, data.CnamReimbursable);
+        Assert.Equal(0m, data.PatientOutOfPocket);
     }
 }

@@ -6,9 +6,11 @@ namespace ClinicManagement.Domain.Services;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Source: <b>Convention sectorielle des médecins dentistes de libre pratique</b> (CNAM + STMDLP, décembre 2020),
-/// approuvée par l'<b>arrêté du ministre des affaires sociales du 3 février 2021</b>, JORT 2021-014. The values
-/// took effect <b>01/01/2021</b>.
+/// Source: <b>Convention sectorielle des médecins dentistes de libre pratique</b> (CNAM + STMDLP), signed on
+/// <b>17/12/2020</b>, honoraires annex p. 22 (<c>features/cnam-official-nomenclature/sources/</c>). The values took
+/// effect <b>01/01/2021</b> and are unchanged in CNAM's December-2022 tariff table.
+/// ⚠️ An « arrêté du 3 février 2021, JORT 2021-014 » approving it used to be cited here; no such text was found
+/// anywhere (2026-12-08), so it is not cited. Do not put it back without the JORT page.
 /// </para>
 /// <para>
 /// ⚠️ <b>Why this is a shared table and not five numbers inside the seed.</b> The seed had shipped
@@ -43,7 +45,7 @@ public static class CnamConventionTariffs
     /// <summary>Human-readable provenance, shown beside the prompt so an admin can check the primary text.</summary>
     public const string Source =
         "Convention sectorielle des médecins dentistes de libre pratique (CNAM/STMDLP), "
-        + "arrêté du 3 février 2021 — JORT 2021-014";
+        + "signée le 17/12/2020";
 
     // Keyed on the lettre clé as stored (see CnamCatalogSeed's CD/CDS/D/VD/RD constants). Ordinal-ignore-case
     // because the convention writes them « Cd »/« Cds »/« D » and the catalogue stores them uppercase.

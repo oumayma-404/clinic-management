@@ -1,3 +1,9 @@
+> ⚠️ **Superseded (2026-12-08, and again 2026-12-09).** The authority for the DCH codes is now
+> [`features/cnam-official-nomenclature/sources/dch-transcription.json`](../cnam-official-nomenclature/sources/dch-transcription.json):
+> the **STMDLP** nomenclature's 144 acts, read from page images — not CNAM's « Liste des actes » this file
+> describes, which numbers 55 of its 100 codes onto other acts. This file was also built from `pdftotext` output,
+> and its rows for DCH020060/070/080 name the wrong tooth group. Do not seed from it.
+
 # Dental Act Nomenclature — Seed Source (Tunisia, CNAM/STMDLP)
 
 **Source:** CNAM « Liste des actes des professions de santé » (`RBactes.pdf`, pages 33–37) — *Actes effectués par les médecins dentistes, Titre III, Chapitre VII: Dents et Gencives*. Tariff values from the CNAM *Convention sectorielle des médecins dentistes de libre pratique* (Déc. 2020) + `TARIFS-v1.pdf`.

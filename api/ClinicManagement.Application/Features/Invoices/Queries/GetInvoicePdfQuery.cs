@@ -21,7 +21,6 @@ public class GetInvoicePdfQueryHandler : IRequestHandler<GetInvoicePdfQuery, Res
     private readonly IClinicRepository _clinicRepository;
     private readonly IPatientRepository _patientRepository;
     private readonly IPdfGenerationService _pdfGenerationService;
-    private readonly ICnamBillingCalculator _cnamBillingCalculator;
     private readonly ICurrentClinicResolver _clinicResolver;
     private readonly ILogger<GetInvoicePdfQueryHandler> _logger;
 
@@ -30,7 +29,6 @@ public class GetInvoicePdfQueryHandler : IRequestHandler<GetInvoicePdfQuery, Res
         IClinicRepository clinicRepository,
         IPatientRepository patientRepository,
         IPdfGenerationService pdfGenerationService,
-        ICnamBillingCalculator cnamBillingCalculator,
         ICurrentClinicResolver clinicResolver,
         ILogger<GetInvoicePdfQueryHandler> logger)
     {
@@ -38,7 +36,6 @@ public class GetInvoicePdfQueryHandler : IRequestHandler<GetInvoicePdfQuery, Res
         _clinicRepository = clinicRepository;
         _patientRepository = patientRepository;
         _pdfGenerationService = pdfGenerationService;
-        _cnamBillingCalculator = cnamBillingCalculator;
         _clinicResolver = clinicResolver;
         _logger = logger;
     }
@@ -68,17 +65,8 @@ public class GetInvoicePdfQueryHandler : IRequestHandler<GetInvoicePdfQuery, Res
             var clinic = await _clinicRepository.GetByIdAsync(clinicId, cancellationToken);
             var patient = await _patientRepository.GetByIdAsync(invoice.PatientId, cancellationToken);
 
+            // No CNAM estimate on a printed note: the product states none anywhere (owner, 2026-12-10).
             var data = BuildPdfData(invoice, clinic, patient?.GetFullName() ?? string.Empty, FormatAddress(patient));
-
-            // Indicative CNAM split over the coded lines (reimbursable + out-of-pocket == TTC).
-            var careDate = invoice.IssueDate ?? invoice.CreatedAt;
-            var cnamLines = invoice.Lines
-                .Select(l => new CnamBillingLine(l.DentalActCodeId, l.LineTotalHt))
-                .ToList();
-            var split = await _cnamBillingCalculator.ComputeAsync(
-                cnamLines, invoice.TotalTtc, patient?.DateOfBirth, careDate, cancellationToken);
-            data.CnamReimbursable = split.Reimbursable;
-            data.PatientOutOfPocket = split.OutOfPocket;
 
             var bytes = await _pdfGenerationService.GenerateInvoicePdfAsync(data, cancellationToken);
 

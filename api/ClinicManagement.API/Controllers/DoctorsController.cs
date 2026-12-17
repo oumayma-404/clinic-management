@@ -128,6 +128,23 @@ public class DoctorsController : ApiControllerBase
         return HandleFailure(result, status);
     }
 
+    /// <summary>The CNAM code typed on a bulletin or an arrêt, saved to the practitioner's profile.</summary>
+    [HttpPut("{id:guid}/code-professionnel-sante")]
+    public async Task<ActionResult<DoctorCodeProfessionnelSanteDto>> SetCodeProfessionnelSante(
+        Guid id, [FromBody] SetDoctorCodeProfessionnelSanteRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new SetDoctorCodeProfessionnelSanteCommand { DoctorId = id, Code = request.Code }, cancellationToken);
+        if (result.IsSuccess) return Ok(result.Value);
+        var status = result.Code switch
+        {
+            SetDoctorCodeProfessionnelSanteCommand.NotFoundCode => StatusCodes.Status404NotFound,
+            SetDoctorCodeProfessionnelSanteCommand.LockedCode => StatusCodes.Status403Forbidden,
+            _ => StatusCodes.Status400BadRequest,
+        };
+        return HandleFailure(result, status);
+    }
+
     /// <summary>The cabinet's congés touching the inclusive day window — what the agenda draws.</summary>
     [HttpGet("leaves")]
     public async Task<ActionResult<IEnumerable<DoctorLeaveDto>>> GetClinicLeaves(

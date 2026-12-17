@@ -37,13 +37,15 @@ interface PractitionerSelectProps {
   labelClassName?: string
   /** To match a form whose fields are taller than the trigger's default (`data-[size=default]:h-11`). */
   triggerClassName?: string
+  /** Printed after each name (« — 1234 »), for a form that needs the practitioner's code to choose. */
+  optionDetail?: (doctor: DoctorDto) => string
 }
 
 /** One « Praticien » picker for the records a cabinet de groupe credits to a dentist (cabinet de groupe A1, A2, A6). */
 export const PractitionerSelect = forwardRef<HTMLButtonElement, PractitionerSelectProps>(function PractitionerSelect(
   {
     id, label, value, onChange, allDoctors, keepId, disabled, placeholder, error, className, hideLabel,
-    labelClassName, triggerClassName,
+    labelClassName, triggerClassName, optionDetail,
   },
   ref,
 ) {
@@ -68,6 +70,7 @@ export const PractitionerSelect = forwardRef<HTMLButtonElement, PractitionerSele
           {options.map((d) => (
             <SelectItem key={d.id} value={d.id as string}>
               {d.isActive === false ? `${d.name} (retiré)` : d.name}
+              {optionDetail ? ` — ${optionDetail(d)}` : null}
             </SelectItem>
           ))}
         </SelectContent>

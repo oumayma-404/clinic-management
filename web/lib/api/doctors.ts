@@ -23,6 +23,19 @@ export interface DoctorAgendaColorDto {
   isAutomatic: boolean;
 }
 
+/** A practitioner's CNAM code after a save from a bulletin or an arrêt. */
+export interface DoctorCodeProfessionnelSanteDto {
+  doctorId: string;
+  codeProfessionnelSante: string | null;
+}
+
+/** The server's refusal codes for that save. */
+export const DoctorCodeError = {
+  Locked: 'doctor_code_locked',
+  TooLong: 'doctor_code_too_long',
+  NotFound: 'doctor_not_found',
+} as const;
+
 /** The server's refusal codes for an agenda colour — branched on, never on the sentence. */
 export const AgendaColorCode = {
   Taken: 'agenda_color_taken',
@@ -82,6 +95,10 @@ export const doctorsApi = {
    */
   setAgendaColor: async (doctorId: string, colorHex: string | null): Promise<DoctorAgendaColorDto> =>
     apiPut<DoctorAgendaColorDto>(`/doctors/${doctorId}/agenda-color`, { colorHex }),
+
+  /** The CNAM code typed on a bulletin or an arrêt, saved to the practitioner — never the roster save. */
+  setCodeProfessionnelSante: async (doctorId: string, code: string): Promise<DoctorCodeProfessionnelSanteDto> =>
+    apiPut<DoctorCodeProfessionnelSanteDto>(`/doctors/${doctorId}/code-professionnel-sante`, { code }),
 
   // Per-dentist working hours (AC-3.3). Empty list = no override (clinic-wide hours apply).
   getWorkingHours: async (doctorId: string): Promise<WorkingDay[]> =>

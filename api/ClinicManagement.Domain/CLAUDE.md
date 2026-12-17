@@ -179,6 +179,15 @@
   act, a practice that does no endodontics never sees it offered, and renaming an act cannot break the mapping.
   `NeedsTreatment` is the set that seeds a plan and feeds « N dents à traiter »; `DentIncluse` and `ExtraitAbsent`
   carry treatments but are **excluded** from it, since both are findings rather than outstanding work.
+- **`CnamActList`** (`Services/CnamActList.cs`, `cnam-official-nomenclature`) — the 48 STMDLP codes CNAM's own
+  « Liste des actes » does not carry (implants, blanchiment, occlusodontie, couronnes…). `IsAbsent(code)` is what
+  `CnamReimbursementCalculator` asks before estimating, so all four callers (both estimate reads, the BS1 editor
+  through the batch read, `CnamBillingCalculator`'s split and ceiling) refuse such an act an estimate, with
+  `ReimbursementUnavailability.NotOnCnamList`. ⚠️ It means « **no estimate** », never « non remboursable » —
+  nothing says CNAM refuses them, only that its list does not name them. ⚠️ A blank or unknown code is **not**
+  absent: only a positive match withholds the estimate, or a hand-typed act would lose its own. The set is derived
+  from `dch-transcription.json` (`cnamCodes: []`) and `DentalActOfficialTranscriptionTests` asserts it equal,
+  both ways.
 - **`InvoiceCalculator`** (`Services/InvoiceCalculator.cs`) — pure, testable Tunisian money arithmetic (no persistence). `RoundMoney` (millime, away-from-zero), `LineTotal`, and `Compute(totalHt, vatApplicable, vatRate, stampDutyAmount) → InvoiceTotals(HT, VAT, TTC)`. The single rounding authority reused by `Invoice`, `TreatmentPlan`, `Installment`, `DentalRecord`, and their lines.
 - **`SubscriptionLedger`** (`Services/SubscriptionLedger.cs`) — folds a cabinet's append-only ledger into the one
   date the product enforces on. Pure, total, and **clock-free**. `FoldWithSpans` is the implementation and `Fold` a

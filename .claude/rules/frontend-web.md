@@ -439,7 +439,8 @@ pre-check and `acceptHint(policy)` for the helper line.
 
 **A `blob:` PDF in an `<iframe>` is not a preview on a finger.** Android WebView renders it **blank** and iOS Safari
 as one non-scrollable page, so any embedded-PDF surface needs two trees behind `coarse:` with the file itself as the
-second — `patient-file-pdf-preview.tsx` is the shape, and `document-editor-content.tsx`'s official forms follow it.
+second — `patient-file-pdf-preview.tsx` is the shape. The official forms (BS1, P 061) instead draw the PDF as page images
+(`lib/pdf-page-images.ts`), which works on every device.
 Where that surface is also the **print** path, printing *through* the frame prints nothing: check the frame is really
 rendered (`offsetParent !== null`) and otherwise hand the file to the OS through `downloadBlob`, whose viewer prints.
 

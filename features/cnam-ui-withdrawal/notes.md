@@ -79,6 +79,15 @@ d'extinction** : à la réactivation, un patient soigné entre-temps aura un pla
 Rien à faire côté `api/` : il n'a pas bougé. Les dossiers `features/cnam-*` (spec, stories) décrivent toujours
 ce qui a été construit et restent la référence.
 
+## Rallumé — 2026-12-08
+
+Par [`cnam-official-nomenclature`](../cnam-official-nomenclature/notes.md), une fois les codes recopiés mot pour
+mot des textes officiels. Pas un simple `git revert` : la reprise a été ré-appliquée aux versions actuelles des
+fichiers. Deux écarts avec la liste ci-dessus :
+- **le plafond annuel n'est pas revenu** — les codes CNAM ne servent plus qu'aux documents, donc rien n'alimente
+  plus `InvoiceLine.DentalActCodeId` (voir § « La conséquence qu'un revert ne défera pas ») ;
+- la page s'appelle « Codes CNAM », et son entrée de menu et la page ne sont montrées qu'aux administrateurs ; l'API, elle, accepte les écritures de tout rôle du cabinet, comme pour chaque catalogue (décision du 2026-11-28).
+
 ## Vérifié
 
 `tsc --noEmit` · `check:responsive` **64/64** · `next build` (la route `/dental-acts` a bien disparu de la

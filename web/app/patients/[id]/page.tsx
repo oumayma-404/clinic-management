@@ -3178,7 +3178,7 @@ procedureTypeId: it.procedureTypeId ?? null,
                       size="compact"
                       chipClassName={zoneChipClass(ZONES.daily)}
                       title="Aucun document enregistré"
-                      description="Ordonnances, certificats et lettres de liaison apparaîtront ici."
+                      description="Ordonnances, certificats et bulletins CNAM apparaîtront ici."
                       action={documentTemplateActions}
                     />,
                   )

@@ -40,6 +40,8 @@ public class GetReimbursementEstimatesQuery : IRequest<Result<List<Reimbursement
 /// </summary>
 public class ReimbursementEstimateItem
 {
+    /// <summary>The act's DCH code, when it has one: an act off CNAM's list gets no estimate.</summary>
+    public string? CodeActe { get; set; }
     public string LettreCle { get; set; } = string.Empty;
     public decimal Coefficient { get; set; }
     public DateTime? CareDate { get; set; }
@@ -101,10 +103,10 @@ public class GetReimbursementEstimatesQueryHandler
                     return new ReimbursementEstimateDto
                     {
                         Estimate = CnamReimbursementCalculator.Estimate(
-                            item.Coefficient, vlc, request.PatientDateOfBirth, careDate),
+                            item.CodeActe, item.Coefficient, vlc, request.PatientDateOfBirth, careDate),
                         RateApplied = CnamReimbursementCalculator.RateForPatient(
                             request.PatientDateOfBirth, careDate),
-                        UnavailableReason = CnamReimbursementCalculator.UnavailableReason(item.Coefficient, vlc),
+                        UnavailableReason = CnamReimbursementCalculator.UnavailableReason(item.CodeActe, item.Coefficient, vlc),
                     };
                 })
                 .ToList();

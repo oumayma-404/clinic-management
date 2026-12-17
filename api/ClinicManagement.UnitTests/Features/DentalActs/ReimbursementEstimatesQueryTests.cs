@@ -233,6 +233,41 @@ public class ReimbursementEstimatesQueryTests
     }
 
     [Fact]
+    public async Task An_Act_Off_Cnams_List_Is_Refused_An_Estimate_By_Both_Reads()
+    {
+        // DCH090010 (implant) carries the STMDLP's D 200 and D has a valeur — so only the code can stop a figure.
+        WireLetterValues(("D", 3m));
+        _catalog.Setup(r => r.GetLetterValueByCleAsync("D", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CnamLetterValue(Guid.NewGuid(), ClinicId, "D", 3m));
+
+        var batch = await Handler().Handle(
+            new GetReimbursementEstimatesQuery
+            {
+                Items = new()
+                {
+                    new ReimbursementEstimateItem { CodeActe = "DCH090010", LettreCle = "D", Coefficient = 200m },
+                    new ReimbursementEstimateItem { CodeActe = "DCH020010", LettreCle = "D", Coefficient = 10m },
+                },
+            },
+            CancellationToken.None);
+
+        var single = await new GetReimbursementEstimateQueryHandler(
+                _catalog.Object, NullLogger<GetReimbursementEstimateQueryHandler>.Instance)
+            .Handle(
+                new GetReimbursementEstimateQuery { CodeActe = "DCH090010", LettreCle = "D", Coefficient = 200m },
+                CancellationToken.None);
+
+        Assert.True(batch.IsSuccess);
+        Assert.Null(batch.Value![0].Estimate);
+        Assert.Equal(nameof(ReimbursementUnavailability.NotOnCnamList), batch.Value![0].UnavailableReason);
+        Assert.Equal(10m * 3m * 0.60m, batch.Value![1].Estimate);
+
+        Assert.True(single.IsSuccess);
+        Assert.Null(single.Value!.Estimate);
+        Assert.Equal(nameof(ReimbursementUnavailability.NotOnCnamList), single.Value!.UnavailableReason);
+    }
+
+    [Fact]
     public async Task The_Single_Act_Read_Reports_The_Same_Absence_Reason_As_The_Batch()
     {
         WireLetterValues(("D", 3m));

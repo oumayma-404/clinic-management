@@ -9,8 +9,9 @@ namespace ClinicManagement.Infrastructure.Migrations
     /// Retires the invented CNAM act catalogue (feature <c>single-act-catalogue</c>): <c>DentalActCodes</c>, whose
     /// 100 <c>DCH</c> codes are the ones the CNAM actually publishes, is the only act catalogue now.
     ///
-    /// <para>Also drops the <c>VD</c> valeur de la lettre clé. « Visite dentaire » appears in neither the NGAP
-    /// arrêté du 1er juin 2006 art. 4 nor any CNAM tariff table, so it was a key nothing could ever value.</para>
+    /// <para>Also drops the <c>VD</c> valeur de la lettre clé. « Visite dentaire » is listed by the NGAP arrêté du
+    /// 1er juin 2006 art. 4, but neither the convention nor any CNAM tariff table values it, so it was a key nothing
+    /// could ever price.</para>
     ///
     /// <para>⚠️ <b>The two consultation acts (Cd/Cds) are deliberately NOT inserted here.</b>
     /// <c>ClinicCatalogSeeder</c> tops them up by code on every startup, for every clinic, which reaches an

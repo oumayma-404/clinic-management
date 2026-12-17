@@ -1,0 +1,2406 @@
+{
+  "about": "Les actes dentaires de la « Nomenclature des actes dentaires — Honoraires minimales 2018 » du Syndicat Tunisien des Médecins Dentistes de Libre Pratique (STMDLP) : codes, désignations, lettres clés et cotations, transcrits des images de page. Chaque acte nomme aussi le ou les codes de la « Liste des actes » CNAM (cnam-liste-des-actes.json) qui désignent le même acte — c'est de là que vient l'accord préalable, que la STMDLP n'imprime pas. Voir README.md.",
+  "transcribedOn": "2026-12-09",
+  "honorairesReadFrom": "La colonne « Honoraire » de la même liste (p.1 à p.6) : chaque acte coté D vaut sa cotation × 3,000 DT ; les deux radiographies (Z) sont imprimées 15,000 et 45,000 DT.",
+  "cotationsConfirmedBy": "La propriétaire du produit, le 2026-12-09 : le PDF lui a été remis par un médecin dentiste en exercice comme la liste en vigueur.",
+  "letterValues": [
+    {
+      "lettreCle": "CD",
+      "label": "Consultation du médecin dentiste",
+      "value": "30,000 DT"
+    },
+    {
+      "lettreCle": "D",
+      "label": "Acte réalisé par un médecin dentiste",
+      "value": "3,000 DT"
+    }
+  ],
+  "rules": [
+    {
+      "section": "I",
+      "text": "L'anesthésie locale ou régionale par infiltration pratiquée pour des actes de cette section ne donne pas lieu à cotation."
+    },
+    {
+      "section": "I",
+      "text": "Soins de la pulpe et des canaux (ces soins ne peuvent être cotés que si l'obturation a été effectuée à l'aide d'une pâte radio-opaque)."
+    },
+    {
+      "section": "II",
+      "text": "L'anesthésie locale ou régionale par infiltration pratiquée pour des actes de cette section ne donne pas lieu à cotation."
+    },
+    {
+      "section": "II",
+      "text": "Extraction dentaire (soins post-opératoires compris)."
+    },
+    {
+      "section": "II",
+      "text": "Extraction chirurgicale et exérèse chirurgicale d'un kyste : une radiographie préopératoire est obligatoire."
+    },
+    {
+      "section": "VI",
+      "text": "Dispositifs médicaux intrabuccaux surmesure (Les prothèses adjointes et complètes ne peuvent être remplacées qu'après un délai de 3 ans)."
+    },
+    {
+      "section": "NB",
+      "text": "Pour les visites, le médecin dentiste est tenu d'appliquer les règles fixées par la nomenclature (CD x coefficient). Le coefficient est égal à 1,5 pour les visites de jour et de 2 pour les visites la nuit, le dimanche et les jours fériés."
+    }
+  ],
+  "acts": [
+    {
+      "code": "DCH000010",
+      "designation": "Anesthésie locale isolée (sans acte associé)",
+      "section": "Actes isolés",
+      "category": "Actes isolés",
+      "lettreCle": "D",
+      "cotation": 6,
+      "honoraire": 18,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH000020",
+      "designation": "Anesthésie loco-régionale (sans acte associé)",
+      "section": "Actes isolés",
+      "category": "Actes isolés",
+      "lettreCle": "D",
+      "cotation": 10,
+      "honoraire": 30,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH000030",
+      "designation": "Dent par technique intra buccale, film occlusal ou rétro-alvéolaire",
+      "section": "Actes isolés",
+      "category": "Actes isolés",
+      "lettreCle": "Z",
+      "cotation": 8,
+      "honoraire": 15,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH000040",
+      "designation": "Bilan radiologique complet par technique intrabucale (Status) quel que soit le nombre de clichets, minimum 06 clichets",
+      "section": "Actes isolés",
+      "category": "Actes isolés",
+      "lettreCle": "Z",
+      "cotation": 25,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH010010",
+      "designation": "Cavité simple : Traitement global (l'obturation de plusieurs cavités simples sur la même face ne peut être comptée que pour une seule obturation composée intéressant deux faces)",
+      "section": "I",
+      "category": "Soins conservateurs",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH010010"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH010020",
+      "designation": "Cavité simple : Traitement global (l'obturation de plusieurs cavités simples sur la même face ne peut être comptée que pour une seule obturation composée intéressant deux faces), si dent permanente d'un enfant de moins de 14 ans",
+      "section": "I",
+      "category": "Soins conservateurs",
+      "lettreCle": "D",
+      "cotation": 18,
+      "honoraire": 54,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH010020"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH010030",
+      "designation": "Supplément pour technique adhésive quel que soit le nombre de faces traitées",
+      "section": "I",
+      "category": "Soins conservateurs",
+      "lettreCle": "D",
+      "cotation": 10,
+      "honoraire": 30,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH010040",
+      "designation": "Cavité composée : Traitement global intéressant deux faces",
+      "section": "I",
+      "category": "Soins conservateurs",
+      "lettreCle": "D",
+      "cotation": 23,
+      "honoraire": 69,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH010030"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH010050",
+      "designation": "Cavité composée : Traitement global intéressant deux faces, si dent permanente d'un enfant de moins de 14 ans",
+      "section": "I",
+      "category": "Soins conservateurs",
+      "lettreCle": "D",
+      "cotation": 26,
+      "honoraire": 78,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH010040"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH010060",
+      "designation": "Cavité composée : Traitement global intéressant trois faces et plus",
+      "section": "I",
+      "category": "Soins conservateurs",
+      "lettreCle": "D",
+      "cotation": 30,
+      "honoraire": 90,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH010050"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH010070",
+      "designation": "Cavité composée : Traitement global intéressant trois faces et plus, si dent permanente d'un enfant de moins de 14 ans",
+      "section": "I",
+      "category": "Soins conservateurs",
+      "lettreCle": "D",
+      "cotation": 36,
+      "honoraire": 108,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH010080",
+      "designation": "Coiffage pulpaire pulpectomie coronaire simple et à l'exclusion de l'obturation définitive",
+      "section": "I",
+      "category": "Soins conservateurs",
+      "lettreCle": "D",
+      "cotation": 10,
+      "honoraire": 30,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH010070"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH010090",
+      "designation": "Pulpectomie coronaire et radiculaire avec obturation des canaux et soins consécutifs à une gangrène pulpaire (traitement global à l'exclusion de l'obturation définitive) : Groupe incisivo-canin",
+      "section": "I",
+      "category": "Soins conservateurs",
+      "lettreCle": "D",
+      "cotation": 18,
+      "honoraire": 54,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH010080"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH010100",
+      "designation": "Pulpectomie coronaire et radiculaire avec obturation des canaux et soins consécutifs à une gangrène pulpaire (traitement global à l'exclusion de l'obturation définitive) : Groupe prémolaire",
+      "section": "I",
+      "category": "Soins conservateurs",
+      "lettreCle": "D",
+      "cotation": 23,
+      "honoraire": 69,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH010090"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH010110",
+      "designation": "Pulpectomie coronaire et radiculaire avec obturation des canaux et soins consécutifs à une gangrène pulpaire (traitement global à l'exclusion de l'obturation définitive) : Groupe molaire",
+      "section": "I",
+      "category": "Soins conservateurs",
+      "lettreCle": "D",
+      "cotation": 30,
+      "honoraire": 90,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH010100"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH010120",
+      "designation": "Restauration d'une perte de substance intéressant deux faces et plus d'une dent par matériaux insérés en phase plastique avec ancrage radiculaire",
+      "section": "I",
+      "category": "Soins conservateurs",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020010",
+      "designation": "Resection de capuchon muqueux d'une dent de sagesse",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 10,
+      "honoraire": 30,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020010"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH020020",
+      "designation": "Incision d'abcès et drainage",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 10,
+      "honoraire": 30,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.1",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020020"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH020030",
+      "designation": "Extraction dentaire simple y compris le curetage alvéolaire, la régularisation immédiate des bords alvéolaires et le tamponnement immédiat de l'hémorragie",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020030",
+        "DCH020040",
+        "DCH020050"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH020040",
+      "designation": "Extraction de plusieurs dents au cours d'une même séance : chaque dent suivante",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 5,
+      "honoraire": 15,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020060",
+        "DCH020070",
+        "DCH020080"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH020050",
+      "designation": "Extraction au cours d'accidents inflammatoires ou osseux aigus (y compris éventuellement l'incision de l'abcès ou de la collection) : Majoration pour la première",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 6,
+      "honoraire": 18,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020090"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH020060",
+      "designation": "Extraction au cours d'accidents inflammatoires ou osseux aigus (y compris éventuellement l'incision de l'abcès ou de la collection) : Majoration pour chacune des suivantes",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 3,
+      "honoraire": 9,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020100"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH020070",
+      "designation": "Extraction de la ou des racines d'une dent par alvéolectomie",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020110"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH020080",
+      "designation": "Extraction d'une dent en malposition",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020120"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.33"
+    },
+    {
+      "code": "DCH020090",
+      "designation": "Tamponnement alvéolaire pour hémorragie post-opératoire dans une séance autre que celle de l'extraction",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 10,
+      "honoraire": 30,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020130"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020100",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : D'une dent enclavée",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 40,
+      "honoraire": 120,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020140"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020110",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : D'une dent incluse",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 60,
+      "honoraire": 180,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020140"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020120",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : D'un odontoïde",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020160"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020130",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : D'une dent en désinclusion, non enclavée dont la couronne est partiellement ou entièrement sous muqueuse",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 25,
+      "honoraire": 75,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020170"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020140",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : D'une dent en désinclusion dont la couronne est sous-muqueuse en position palatine ou linguale",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 40,
+      "honoraire": 120,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020180"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020150",
+      "designation": "Extraction chirurgicale (une radiographie préopératoire est obligatoire) : D'une dent ectopique et incluse (coroné, gonion, branche montante, bord basilaire de la branche et du monton sinus)",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 80,
+      "honoraire": 240,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020190"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020160",
+      "designation": "Germectomie",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 30,
+      "honoraire": 90,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020200"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020170",
+      "designation": "Germectomie d'une dent de sagesse",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020210"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020180",
+      "designation": "Extraction chirurgicale d'une dent permanente, incluse, traitement radiculaire, réimplantation, contention : Une dent",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 100,
+      "honoraire": 300,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020220"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020190",
+      "designation": "Extraction chirurgicale d'une dent permanente, incluse, traitement radiculaire, réimplantation, contention : Deux dents",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 150,
+      "honoraire": 450,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020230"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020200",
+      "designation": "Dégagement chirurgical de la couronne d'une dent permanente incluse",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 40,
+      "honoraire": 120,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020240"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020210",
+      "designation": "Régularisation localisée d'une crête alvéolaire",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020250"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020220",
+      "designation": "Régularisation étendue de la crête alvéolaire (y compris suture)",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020260"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020230",
+      "designation": "Régularisation de crête concernant un hémimaxillaire ou de canine à canine",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 30,
+      "honoraire": 90,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020270"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020240",
+      "designation": "Curetage périapical par trépanation vestibulaire avec ou sans résection apicale (traitement du canal compris)",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 40,
+      "honoraire": 120,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020280"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020250",
+      "designation": "Exérèse chirurgicale d'un kyste : (une radiographie préopératoire est obligatoire) : kyste de petit volume par voie alvéolaire élargie",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020290"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020260",
+      "designation": "Exérèse chirurgicale d'un kyste : (une radiographie préopératoire est obligatoire) : kyste étendu aux apex de deux dents nécessitant une trépanation osseuse",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 30,
+      "honoraire": 90,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020300"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020270",
+      "designation": "Exérèse chirurgicale d'un kyste : (une radiographie préopératoire est obligatoire) : kyste étendu à un segment important du maxillaire",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 60,
+      "honoraire": 180,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020310"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020280",
+      "designation": "Exérèse chirurgicale d'un kyste : (une radiographie préopératoire est obligatoire) : kyste corono-dentaire",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 40,
+      "honoraire": 120,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020320"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020290",
+      "designation": "Curetage d'un kyste par marsupialisation",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 25,
+      "honoraire": 75,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020330"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020300",
+      "designation": "Désinsertion musculaire vestibulaire partielle",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020340"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020310",
+      "designation": "Désinsertion musculaire étendue à tout le vestibule",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 60,
+      "honoraire": 180,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020350"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020320",
+      "designation": "Désinsertion musculaire du plancher de la bouche avec section des myo-hyoïdiens",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 80,
+      "honoraire": 240,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020360"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020330",
+      "designation": "Approfondissement d'un vestibule par greffe cutanée",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH020370"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH020340",
+      "designation": "désépaicissement d'une crête flotante ou d'une hyperplasie localisée",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 30,
+      "honoraire": 90,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020350",
+      "designation": "désépaicissement d'une crête flotante ou d'une hyperplasie étendue",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 40,
+      "honoraire": 120,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.2",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020360",
+      "designation": "Incision d'un abcès de la langue ou du plancher de la bouche par voie buccale",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020370",
+      "designation": "Excision et suture d'une bride fibreuse ou du frein hypertrophié",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020380",
+      "designation": "Incision d'un abcès ou phlegmon de la base de la langue ou du plancher de la bouche par voie sous-hyoïdienne",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 40,
+      "honoraire": 120,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020390",
+      "designation": "Excision par voie buccale d'un kyste du plancher de la bouche",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 30,
+      "honoraire": 90,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020400",
+      "designation": "Injection de substance de contraste dans les glandes salivaires (cliché non compris)",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020410",
+      "designation": "Traitement chirurgical par voie buccale d'une lithiase salivaire : Ablation d'un calcul antérieur par incision muqueuse simple",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020420",
+      "designation": "Traitement chirurgical par voie buccale d'une lithiase salivaire : Ablation d'un calcul postérieur par dissection complète du canal excréteur",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 30,
+      "honoraire": 90,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020430",
+      "designation": "Traitement chirurgical d'une lésion bénigne d'une glande salivaire autre que la parotide",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020440",
+      "designation": "Traitement des fractures des procès alvéolaires avec conservation des dents mobiles et déplacées, traitement radiculaire non compris",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020450",
+      "designation": "Traitement orthopédique d'une fracture complète sans déplacement (appareillage compris)",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 60,
+      "honoraire": 180,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020460",
+      "designation": "Curetage et ablation des séquestres pour osteïtes et nécroses des maxillaires circonscrites à la région alvéolaire",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 25,
+      "honoraire": 75,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020470",
+      "designation": "Traitement orthopédique de luxation uni ou bilatérale récente de la mandibule",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020480",
+      "designation": "Prélèvement en vue d'un examen de laboratoire d'une lésion intrabuccale de l'oropharynx",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020490",
+      "designation": "Exérèse d'une tumeur bénigne de la muqueuse buccale (épulis)",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 25,
+      "honoraire": 75,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020500",
+      "designation": "Diathermo-coagulation d'une leucoplasie, d'un lupus ou d'une tumeur bénigne",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020510",
+      "designation": "Contention sur arc d'une dent subluxée, après réduction",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 80,
+      "honoraire": 240,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020520",
+      "designation": "Contention sur arc de deux dents subluxées ou plus, après réduction",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 100,
+      "honoraire": 300,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020530",
+      "designation": "Contention d'une fracture alvéolodentaire du groupe incisivo-canin, après réduction",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 120,
+      "honoraire": 360,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020540",
+      "designation": "Traitement orthopédique d'une fracture mandibulaire non déplacée (par arc mandibulaire)",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 150,
+      "honoraire": 450,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH020550",
+      "designation": "Blocage bimaxillaire sur arcs maxillaire et mandibulaire d'une fracture mandibulaire non déplacée",
+      "section": "II",
+      "category": "Soins chirurgicaux",
+      "lettreCle": "D",
+      "cotation": 200,
+      "honoraire": 600,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH030010",
+      "designation": "Détartrage complet sus gingival (quel que soit le nombre de séances)",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH030010"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH030020",
+      "designation": "Traitement des gingivites : détartrage sus et sous gingival, curetage et surfaçage radiculaire (quatres séances maximum)",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 25,
+      "honoraire": 75,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH030020"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH030030",
+      "designation": "Gingivectomie quelle que soit la technique : Partielle",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 25,
+      "honoraire": 75,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH030030"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH030040",
+      "designation": "Gingivectomie quelle que soit la technique : Etendue à une hémi arcade ou de canine à canine",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH030040"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.34"
+    },
+    {
+      "code": "DCH030050",
+      "designation": "Intervention à lambeaux quelle que soit la technique avec curetage, surfaçage radiculaire et suture : De une à trois dents",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH030050"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH030060",
+      "designation": "Intervention à lambeaux quelle que soit la technique avec curetage, surfaçage radiculaire et suture : Par dent supplémentaire",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH030060"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH030070",
+      "designation": "Intervention à lambeau et traitement d'une lésion osseuse par comblement et suture",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 150,
+      "honoraire": 450,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH030070"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH030080",
+      "designation": "Greffe gingivale libre, quel que soit le nombre de dents intéressées, avec prélèvement du greffon et suture",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 150,
+      "honoraire": 450,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.3",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH030080"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH030090",
+      "designation": "Hémi-section d'une molaire inférieure ou amputation radiculaire d'une molaire supérieure avec régularisation",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 35,
+      "honoraire": 105,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH030090"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH030100",
+      "designation": "Ligature métallique dans les parodontopathies",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 25,
+      "honoraire": 75,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH030100"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH030110",
+      "designation": "Attelle métallique dans les parodontopathies",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 40,
+      "honoraire": 120,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH030110"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH030120",
+      "designation": "Prothèse attelle de contention quel que soit le nombre de dents ou de crochets",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 70,
+      "honoraire": 210,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH030120"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH030130",
+      "designation": "Modification de l'articulé par meulage sélectif",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 75,
+      "honoraire": 225,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH030130"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH030140",
+      "designation": "Frénectomie (excision du frein labial)",
+      "section": "III",
+      "category": "Parodontologie",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH030140"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH040010",
+      "designation": "Couronne pédodontique préformée",
+      "section": "IV",
+      "category": "Pédodontie",
+      "lettreCle": "D",
+      "cotation": 30,
+      "honoraire": 90,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH040010"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH040020",
+      "designation": "Résine de scellement des puits et fissures (séalents)",
+      "section": "IV",
+      "category": "Pédodontie",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH040020"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH040030",
+      "designation": "Application topique de fluor par gouttière préfabriquée (5 séances maximum) par séance",
+      "section": "IV",
+      "category": "Pédodontie",
+      "lettreCle": "D",
+      "cotation": 10,
+      "honoraire": 30,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH040030"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH040040",
+      "designation": "Application topique de fluor par gouttière thermoformée",
+      "section": "IV",
+      "category": "Pédodontie",
+      "lettreCle": "D",
+      "cotation": 35,
+      "honoraire": 105,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH040040"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH040050",
+      "designation": "Mainteneur d'espace fixe",
+      "section": "IV",
+      "category": "Pédodontie",
+      "lettreCle": "D",
+      "cotation": 35,
+      "honoraire": 105,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH040050"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH040060",
+      "designation": "Appareillage fixe pour blocage d'éruption",
+      "section": "IV",
+      "category": "Pédodontie",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH040060"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH040070",
+      "designation": "Guide d'éruption",
+      "section": "IV",
+      "category": "Pédodontie",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH040070"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH040080",
+      "designation": "Appareil d'interception mobile (appareillage et suivi max 12 mois)",
+      "section": "IV",
+      "category": "Pédodontie",
+      "lettreCle": "D",
+      "cotation": 200,
+      "honoraire": 600,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH040080"
+      ],
+      "accordPrealableCnam": false,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH050010",
+      "designation": "Examen avec prise d'empreintes diagnostic et durée probable du traitement (radio et photos cotées en sus)",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050010"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH050020",
+      "designation": "Analyse céphalométrique (en supplément)",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050020"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH050030",
+      "designation": "Traitement précoce de dysmorphose squelettique (appareillage et suivi maximum 15 mois) (exemple : masque de délaire, monobloc, etc…)",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 250,
+      "honoraire": 750,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050030"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH050040",
+      "designation": "Rééducation du comportement musculaire neuro-musculaire et physiologique par série de 12 séances éventuellement renouvelables chaque séance",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 8,
+      "honoraire": 24,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050040"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH050050",
+      "designation": "Traitement orthodontique : Ne dépassant pas 6 mois",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 200,
+      "honoraire": 600,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050050"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH050060",
+      "designation": "Traitement orthodontique : Ne dépassant pas 12 mois",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 300,
+      "honoraire": 900,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050060"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH050070",
+      "designation": "Traitement des dysmorphoses importantes devant durer plusieurs années jusqu'à la période de contention (maximum 3 années) : Première année",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 350,
+      "honoraire": 1050,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050070"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH050080",
+      "designation": "Traitement des dysmorphoses importantes devant durer plusieurs années jusqu'à la période de contention (maximum 3 années) : Deuxième année",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 350,
+      "honoraire": 1050,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050080"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH050090",
+      "designation": "Traitement des dysmorphoses importantes devant durer plusieurs années jusqu'à la période de contention (maximum 3 années) : Troisième année",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 350,
+      "honoraire": 1050,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050090"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.35"
+    },
+    {
+      "code": "DCH050100",
+      "designation": "Contention après traitement orthodontique : La première année",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 100,
+      "honoraire": 300,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050100"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH050110",
+      "designation": "Contention après traitement orthodontique : La deuxième année",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050110"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH050120",
+      "designation": "Disjonction intermaxillaire rapide pour dysmorphose maxillaire en cas d'insuffisance respiratoire confirmée",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 180,
+      "honoraire": 540,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050120"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH050130",
+      "designation": "Mise en place sur l'arcade d'une dent permanente incluse : Une dent",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 150,
+      "honoraire": 450,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050130"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH050140",
+      "designation": "Mise en place sur l'arcade d'une dent permanente incluse : Deux dents",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 200,
+      "honoraire": 600,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050140"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH050150",
+      "designation": "Orthopédie des malformations consécutives à la fente labiopalatine ou à la division palatine : Forfait annuel par année",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 250,
+      "honoraire": 750,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.4",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050150"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH050160",
+      "designation": "Orthopédie des malformations consécutives à la fente labiopalatine ou à la division palatine : En période d'attente",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 60,
+      "honoraire": 180,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": true,
+      "cnamCodes": [
+        "DCH050160"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH050170",
+      "designation": "Préparation orthodontique à la chirurgie orthognatique au-delà du 17ème anniversaire par an ; maximum 02 ans",
+      "section": "V",
+      "category": "Orthopédie dento-faciale",
+      "lettreCle": "D",
+      "cotation": 350,
+      "honoraire": 1050,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": true,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH060010",
+      "designation": "Appareillage (appareil compris) : De 1 à 3 dents",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 60,
+      "honoraire": 180,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060010"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060020",
+      "designation": "Appareillage (appareil compris) : de 4 à 7 (par dent supplémentaire)",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 5,
+      "honoraire": 15,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060020"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060030",
+      "designation": "Appareillage (appareil compris) : De 8 dents",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 100,
+      "honoraire": 300,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH060040",
+      "designation": "Appareillage (appareil compris) : de 9 à 11 (par dent supplémentaire)",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 5,
+      "honoraire": 15,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060020"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060050",
+      "designation": "Appareillage (appareil compris) : De 12 à 14 dents",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 150,
+      "honoraire": 450,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH060060",
+      "designation": "Appareillage complet haut et bas",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 300,
+      "honoraire": 900,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060030"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060070",
+      "designation": "Dent prothétique contre-plaquée sur plaque base en matière plastique, supplément",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060040"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060080",
+      "designation": "Plaque base métallique coulée, supplément",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 100,
+      "honoraire": 300,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060050"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060090",
+      "designation": "Dent prothétique contreplaquée ou massive soudée sur plaque base métallique, supplément",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060060"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060100",
+      "designation": "Réparation de fracture sur la plaque base en matière plastique",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060070"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060110",
+      "designation": "Dents ou crôchets ajoutés ou remplacés sur appareil en matière plastique : Premier élément",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060080"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060120",
+      "designation": "Dents ou crôchets ajoutés ou remplacés sur appareil en matière plastique : Elément suivant sur l'appareil",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 5,
+      "honoraire": 15,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060090"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060130",
+      "designation": "Dents ou cochets soudés, ajoutés ou remplacés sur un appareil métallique, par élément",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060100"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060140",
+      "designation": "Réparation de fracture de la plaque base métallique, non compris, s'il y a lieu le remontage des dents sur matière plastique",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 20,
+      "honoraire": 60,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060110"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060150",
+      "designation": "Dents ou crochets remontés sur matière plastique, après réparation de la plaque base métallique par élément",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 5,
+      "honoraire": 15,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060120"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060160",
+      "designation": "Rebasage",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 25,
+      "honoraire": 75,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060130"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060170",
+      "designation": "Attachement pour prothèse ( par élément)",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 140,
+      "honoraire": 420,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060140"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060180",
+      "designation": "Remplacement de facette ou dent à tube",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [
+        "DCH060150"
+      ],
+      "accordPrealableCnam": true,
+      "sourceCnam": "RBactes p.36"
+    },
+    {
+      "code": "DCH060190",
+      "designation": "Préparation dentaire pro prothétique pour plaque métallique",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH060200",
+      "designation": "Couronne dentaire et élément de bridge",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 55,
+      "honoraire": 165,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH060210",
+      "designation": "Dent à tenon ne faisant pas intervenir une technique de coulée",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 40,
+      "honoraire": 120,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH060220",
+      "designation": "Dent à tenon radiculaire faisant intervenir une technique de coulée",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH060230",
+      "designation": "Reconstitution coulée de moignon",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH060240",
+      "designation": "Dépose et/ou repose d'une prothèse fixe : par élément pilier",
+      "section": "VI",
+      "category": "Prothèse",
+      "lettreCle": "D",
+      "cotation": 15,
+      "honoraire": 45,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH070010",
+      "designation": "Analyse occlusale",
+      "section": "VII",
+      "category": "Occlusodontie",
+      "lettreCle": "D",
+      "cotation": 120,
+      "honoraire": 360,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH070020",
+      "designation": "Equilibration occlusale : Par soustraction",
+      "section": "VII",
+      "category": "Occlusodontie",
+      "lettreCle": "D",
+      "cotation": 70,
+      "honoraire": 210,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH070030",
+      "designation": "Equilibration occlusale : Par addition (résine composite)",
+      "section": "VII",
+      "category": "Occlusodontie",
+      "lettreCle": "D",
+      "cotation": 100,
+      "honoraire": 300,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH070040",
+      "designation": "Gouttière occlusale (traitement, mise en place et suivi)",
+      "section": "VII",
+      "category": "Occlusodontie",
+      "lettreCle": "D",
+      "cotation": 200,
+      "honoraire": 600,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH070050",
+      "designation": "Réduction des subluxations et des luxations discales temporo-mandibulaires",
+      "section": "VII",
+      "category": "Occlusodontie",
+      "lettreCle": "D",
+      "cotation": 50,
+      "honoraire": 150,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.5",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH080010",
+      "designation": "Blanchiment par voie externe (max de 5 séances) par séance",
+      "section": "VIII",
+      "category": "Blanchiment",
+      "lettreCle": "D",
+      "cotation": 40,
+      "honoraire": 120,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.6",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH080020",
+      "designation": "Blanchiment par voie interne (max de 3 séances) par dent et par séance",
+      "section": "VIII",
+      "category": "Blanchiment",
+      "lettreCle": "D",
+      "cotation": 30,
+      "honoraire": 90,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.6",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH090010",
+      "designation": "Chirurgie de mise en place d'un implant (implant non compris)",
+      "section": "IX",
+      "category": "Implantologie",
+      "lettreCle": "D",
+      "cotation": 200,
+      "honoraire": 600,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.6",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH090020",
+      "designation": "Implantologie : Par implant supplémentaire",
+      "section": "IX",
+      "category": "Implantologie",
+      "lettreCle": "D",
+      "cotation": 70,
+      "honoraire": 210,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.6",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    },
+    {
+      "code": "DCH090030",
+      "designation": "Réalisation d'une prothèse implanto-portée (pièces prothétiques non comprises) par élément",
+      "section": "IX",
+      "category": "Implantologie",
+      "lettreCle": "D",
+      "cotation": 100,
+      "honoraire": 300,
+      "cotationStatus": "confirmee",
+      "source": "STMDLP 2018 p.6",
+      "accordPrealable": false,
+      "cnamCodes": [],
+      "accordPrealableCnam": null,
+      "sourceCnam": null
+    }
+  ]
+}

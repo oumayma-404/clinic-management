@@ -127,10 +127,12 @@ public class DentalActsController : ApiControllerBase
         [FromQuery] string lettreCle,
         [FromQuery] decimal coefficient,
         [FromQuery] DateTime? patientDateOfBirth = null,
-        [FromQuery] DateTime? careDate = null)
+        [FromQuery] DateTime? careDate = null,
+        [FromQuery] string? codeActe = null)
     {
         var result = await _mediator.Send(new GetReimbursementEstimateQuery
         {
+            CodeActe = codeActe,
             LettreCle = lettreCle,
             Coefficient = coefficient,
             PatientDateOfBirth = patientDateOfBirth,

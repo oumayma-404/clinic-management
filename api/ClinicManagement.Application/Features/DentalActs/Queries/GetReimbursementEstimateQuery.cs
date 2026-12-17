@@ -13,6 +13,8 @@ namespace ClinicManagement.Application.Features.DentalActs.Queries;
 // lettre clé with no VLC yields a null estimate (omitted "—"). Never persisted / never printed (R-9).
 public class GetReimbursementEstimateQuery : IRequest<Result<ReimbursementEstimateDto>>
 {
+    /// <summary>The act's DCH code, when it has one: an act off CNAM's list gets no estimate.</summary>
+    public string? CodeActe { get; set; }
     public string LettreCle { get; set; } = string.Empty;
     public decimal Coefficient { get; set; }
     public DateTime? PatientDateOfBirth { get; set; }
@@ -49,13 +51,13 @@ public class GetReimbursementEstimateQueryHandler
             decimal? vlc = vlcRow?.Value;
 
             var estimate = CnamReimbursementCalculator.Estimate(
-                request.Coefficient, vlc, request.PatientDateOfBirth, careDate);
+                request.CodeActe, request.Coefficient, vlc, request.PatientDateOfBirth, careDate);
 
             return Result<ReimbursementEstimateDto>.Success(new ReimbursementEstimateDto
             {
                 Estimate = estimate,
                 RateApplied = CnamReimbursementCalculator.RateForPatient(request.PatientDateOfBirth, careDate),
-                UnavailableReason = CnamReimbursementCalculator.UnavailableReason(request.Coefficient, vlc),
+                UnavailableReason = CnamReimbursementCalculator.UnavailableReason(request.CodeActe, request.Coefficient, vlc),
             });
         }
         catch (Exception ex) when (ex is not ConflictException)

@@ -20,8 +20,9 @@ public static class CnamCatalogSeed
     public static readonly DateTime SeededAtUtc = new(2026, 7, 21, 0, 0, 0, DateTimeKind.Utc);
 
     // The lettres clés a dental practice bills under, each defined by the NGAP arrêté du 1er juin 2006, art. 4.
-    // ⚠️ `VD` (« visite dentaire ») was here and is deleted: it appears in neither that article nor any CNAM
-    // tariff table, so it was a key nothing could ever value.
+    // ⚠️ `VD` (« visite dentaire ») was here and is deleted. It IS in that article (art. 4 lists CD, CDS, VD, D,
+    // RD), but neither the convention nor any CNAM tariff table gives it a value, so it was a key nothing could
+    // ever price.
     public const string CD = "CD";   // Consultation au cabinet du médecin dentiste
     public const string CDS = "CDS"; // Consultation au cabinet du médecin dentiste spécialiste
     public const string D = "D";     // Acte réalisé par un médecin dentiste

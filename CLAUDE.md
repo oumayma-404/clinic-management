@@ -2,8 +2,9 @@
 
 Full-stack **dental/medical clinic management** system (Tunisia-targeted: French UI labels, Tunisian
 governorates). Multi-tenant by clinic, with patient records, appointments + Google Calendar sync,
-medical/dental documents, file storage and billing. ⚠️ CNAM is built and served on the API and reachable
-from **no screen** — see [`features/cnam-ui-withdrawal/notes.md`](features/cnam-ui-withdrawal/notes.md).
+medical/dental documents, file storage, billing and CNAM. ⚠️ The CNAM codes serve the **documents only** (the
+bulletin de soins) and never the app's own act types, devis or notes d'honoraires — see
+[`features/cnam-official-nomenclature/notes.md`](features/cnam-official-nomenclature/notes.md).
 
 > **Read this first.** This file is the **map**: where things live, how to run it, and where the reasoning is
 > written down. Each major folder has its own `CLAUDE.md`; cross-cutting design lives in
@@ -246,10 +247,14 @@ how it was built, `notes.md` is what shipped.
   et pied de page en bandes à l'échelle réelle, sur chaque page de chaque document · sans papier importé, rien ne
   change · la date de naissance n'est plus sur aucun document
 - [`prescription-fiche-de-soins`](features/prescription-fiche-de-soins/notes.md) — La séance prescrit, et l'ordonnance est une vraie ordonnance · Un examen est une ordonnance DISTINCTE · On peut voir le document sur place · Elle n'efface jamais · Sexe et poids sont retirés
-- [`cnam-ui-withdrawal`](features/cnam-ui-withdrawal/notes.md) — La CNAM n'a plus d'interface, et tout le
-  serveur est intact · **six choses ont délibérément survécu** (les deux entrées `DOCUMENT_TEMPLATES`, la clé
-  realtime `DentalActs`, l'aller-retour `dentalActCodeId`, `cnamInfo` omis et non vidé, un contrat de test
-  skippé par attribut, un refus de route) · la conséquence qu'un `revert` ne défera pas
+- [`cnam-official-nomenclature`](features/cnam-official-nomenclature/notes.md) — Les codes CNAM sont ceux de la
+  nomenclature STMDLP (144 actes, cotations confirmées), recopiés mot pour mot et verrouillés par un test dans les
+  deux sens · ils numérotent autrement que la liste CNAM, qui ne fournit plus que l'accord préalable · un acte
+  absent de la liste CNAM n'a pas d'estimation (`CnamActList`) · la correction de démarrage compare chaque champ à
+  ce qui a été livré · les codes CNAM ne servent qu'aux documents · l'interface est rallumée, sans le plafond
+- [`cnam-ui-withdrawal`](features/cnam-ui-withdrawal/notes.md) — *(rallumé par `cnam-official-nomenclature`)* La
+  CNAM n'avait plus d'interface, et tout le serveur était intact · six choses avaient délibérément survécu · la
+  conséquence qu'un `revert` ne défera pas
 - [`patient-multiple-phone-numbers`](features/patient-multiple-phone-numbers/notes.md) — Un numéro
   enregistré rouvre sur le pays que son auteur a choisi (et la moitié coûteuse : le save ORDINAIRE suivant
   était refusé) · Un patient porte plusieurs numéros, le principal reste le principal

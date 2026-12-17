@@ -15,11 +15,11 @@ namespace ClinicManagement.Infrastructure.Services;
 //
 // Coordinates are PDF points in PdfSharp's top-left-origin space, calibrated to the bundled 2-page
 // A4-landscape BS1 (841.89 × 595.276). Only the dentist-relevant regions are filled; every other
-// section of the form is left blank (physical stamp/signature included). When acts exceed the six
-// rows of the dental table, extra copies of the identity+acts page are appended so nothing is dropped.
+// section of the form is left blank (physical stamp/signature included). A prothèse act (STMDLP section VI)
+// goes in the « Prothèses dentaires » table (5 rows), every other act in the soins table (6 rows); when either
+// is full, extra copies of the identity+acts page are appended so nothing is dropped.
 internal sealed class CnamBs1BulletinRenderer
 {
-    private const int ActsPerPage = 6;
     private const string AssetRelativePath = "Assets/BS1.pdf";
 
     // Optional: when supplied, malformed acts JSON (silently rendered as an act-less form) is surfaced
@@ -40,7 +40,6 @@ internal sealed class CnamBs1BulletinRenderer
     private static XFont FieldFont => new(FontFamily, 10, XFontStyleEx.Regular);
     private static XFont TableFont => new(FontFamily, 8, XFontStyleEx.Regular);
     private static XFont TickFont => new(FontFamily, 10, XFontStyleEx.Bold);
-    private static XFont TickFontLarge => new(FontFamily, 12, XFontStyleEx.Bold);
     private static XFont DigitFont => new(FontFamily, 11, XFontStyleEx.Regular);
 
     // ================= PAGE 0 (identity + assuré/malade + dental acts) =================
@@ -80,35 +79,28 @@ internal sealed class CnamBs1BulletinRenderer
     private const double MaladeTelX = 606;
     private const double MaladeTelBaselineY = 464;
 
-    // Dental acts table (Consultations et actes de soins dentaires) — 6 rows.
-    private const double ActsFirstRowTopY = 94.0;
-    private const double ActsRowHeight = 23.66;
+    // The two dental tables share their columns' order; only the rows and a few rules differ.
+    // Widths run to the next column minus a small gutter: a cell's text is shrunk to fit, so a multi-tooth
+    // "35, 38, 44" in the narrow DENT column never overflows into its neighbour.
+    private sealed record ActTable(
+        double FirstRowTopY, double RowHeight, int Rows,
+        double CodeActeX, double CodeActeWidth, double CotationWidth, double HonorairesWidth, double CodeProfWidth);
+
+    // « Consultations et actes de soins dentaires » — 6 rows.
+    private static readonly ActTable SoinsTable = new(94.0, 23.66, 6, 134, 82, 20, 44, 46);
+
+    // « Prothèses dentaires » — 5 rows, measured on the asset (rules at 434.3 … 552.5).
+    private static readonly ActTable ProthesesTable = new(434.3, 23.64, 5, 136, 80, 22, 42, 45);
+
     private const double ActRowBaselineOffsetY = 15; // text baseline offset within a table row.
     private const double ActColDateX = 62;
     private const double ActColDentX = 107;
-    private const double ActColCodeActeX = 134;
     private const double ActColCotationX = 219;
     private const double ActColHonorairesRightX = 286;
     private const double ActColCodeProfX = 291;
-
-    // Usable text width per column (to the next column, minus a small gutter). A cell's text is shrunk to
-    // fit its column so a wide value — e.g. a multi-tooth "35, 38, 44" in the narrow DENT column — never
-    // overflows into the neighbouring column.
     private const double ActColDateWidth = 42;
     private const double ActColDentWidth = 25;
-    private const double ActColCodeActeWidth = 82;
-    private const double ActColCotationWidth = 20;
-    private const double ActColHonorairesWidth = 44;
-    private const double ActColCodeProfWidth = 46;
     private const double TableFontMinSize = 5;
-
-    // ================= PAGE 1 (cadre de soins) =================
-    private static readonly XRect CareApci = new(105.5, 80.0, 17.8, 17.5);
-    private static readonly XRect CareMo = new(164.4, 80.0, 17.8, 17.5);
-    private static readonly XRect CareHospitalisation = new(263.9, 80.0, 18.5, 17.5);
-    private static readonly XRect CareSuiviGrossesse = new(365.0, 80.0, 16.2, 17.5);
-    private const double ApciCodeX = 110;
-    private const double ApciCodeBaselineY = 116;
 
     public byte[] Render(MedicalDocumentPdfData data)
     {
@@ -141,44 +133,65 @@ internal sealed class CnamBs1BulletinRenderer
                 "Bulletin CNAM : le contenu « acts » est mal formé et a été ignoré — le formulaire est rendu sans actes.");
         }
 
-        var actPages = ChunkActs(model.Acts);
+        var pages = Paginate(model.Acts);
 
         using var document = OpenTemplate(templateBytes);
 
         StampAssureAndMalade(document.Pages[0], model);
-        StampCadreDeSoins(document.Pages[1], model);
-        StampActs(document.Pages[0], actPages.Count > 0 ? actPages[0] : new List<Bs1Act>(), model.DoctorCodeProfessionnel);
+        // The cadre de soins (MO · hospitalisation · grossesse) is left blank: the dentist ticks it by hand.
+        StampPageActs(document.Pages[0], pages[0]);
 
         // AC-4: overflow acts get appended copies of the identity+acts page so no act is dropped.
         // The import source must be opened in Import mode (PdfSharp forbids importing a page from a
         // Modify-mode document); a single Import-mode document can serve every AddPage, so it is opened
         // once before the loop rather than re-parsed per extra page. AddPage returns the imported page
         // now owned by `document`, which is Modify-mode and can therefore be stamped in place.
-        if (actPages.Count > 1)
+        if (pages.Count > 1)
         {
             using var importSource = PdfReader.Open(new MemoryStream(templateBytes), PdfDocumentOpenMode.Import);
-            for (var page = 1; page < actPages.Count; page++)
+            for (var page = 1; page < pages.Count; page++)
             {
                 var appended = document.AddPage(importSource.Pages[0]);
                 StampAssureAndMalade(appended, model);
-                StampActs(appended, actPages[page], model.DoctorCodeProfessionnel);
+                StampPageActs(appended, pages[page]);
             }
         }
 
         using var output = new MemoryStream();
         document.Save(output);
         return output.ToArray();
+
+        void StampPageActs(PdfPage target, ActPage page)
+        {
+            StampActs(target, page.Soins, SoinsTable, model.DoctorCodeProfessionnel);
+            StampActs(target, page.Protheses, ProthesesTable, model.DoctorCodeProfessionnel);
+        }
+    }
+
+    private sealed record ActPage(IReadOnlyList<Bs1Act> Soins, IReadOnlyList<Bs1Act> Protheses);
+
+    // One sheet per 6 soins or 5 prothèses, whichever needs more; always at least the form itself.
+    private static List<ActPage> Paginate(IReadOnlyList<Bs1Act> acts)
+    {
+        var soins = Chunk(acts.Where(a => !a.Prothese).ToList(), SoinsTable.Rows);
+        var protheses = Chunk(acts.Where(a => a.Prothese).ToList(), ProthesesTable.Rows);
+        var count = Math.Max(1, Math.Max(soins.Count, protheses.Count));
+        return Enumerable.Range(0, count)
+            .Select(i => new ActPage(
+                i < soins.Count ? soins[i] : new List<Bs1Act>(),
+                i < protheses.Count ? protheses[i] : new List<Bs1Act>()))
+            .ToList();
     }
 
     private static PdfDocument OpenTemplate(byte[] templateBytes)
         => PdfReader.Open(new MemoryStream(templateBytes), PdfDocumentOpenMode.Modify);
 
-    private static List<List<Bs1Act>> ChunkActs(IReadOnlyList<Bs1Act> acts)
+    private static List<List<Bs1Act>> Chunk(IReadOnlyList<Bs1Act> acts, int rowsPerPage)
     {
         var pages = new List<List<Bs1Act>>();
-        for (var i = 0; i < acts.Count; i += ActsPerPage)
+        for (var i = 0; i < acts.Count; i += rowsPerPage)
         {
-            pages.Add(acts.Skip(i).Take(ActsPerPage).ToList());
+            pages.Add(acts.Skip(i).Take(rowsPerPage).ToList());
         }
 
         return pages;
@@ -199,18 +212,14 @@ internal sealed class CnamBs1BulletinRenderer
         // Identifiant Unique — one character per cell, left to right.
         var idu = model.IdentifiantUnique;
 
-        // The loop below stops at the last printed cell, so a longer number silently lost its tail: a CNAM
-        // identifier cut off mid-way, with nothing in the logs and no failure anywhere. The write path now
-        // refuses an over-length value (BulletinCnamValidation), which makes this unreachable for a bulletin
-        // saved through the editor — so it is reported rather than fixed here. If the form is ever revised to
-        // more than ten cells, or a legacy document carries a longer number, this line is what surfaces it
-        // instead of the paper quietly being wrong.
+        // A number longer than the cells is left blank for the patient to write by hand — a cut-off one is wrong.
         if (idu.Length > IduCellCentersX.Length)
         {
             _logger?.LogWarning(
                 "Bulletin CNAM : l'identifiant unique compte {DigitCount} chiffres pour {CellCount} cases sur le "
-                + "formulaire — seuls les {CellCount} premiers sont imprimés.",
-                idu.Length, IduCellCentersX.Length, IduCellCentersX.Length);
+                + "formulaire — laissé vide.",
+                idu.Length, IduCellCentersX.Length);
+            idu = string.Empty;
         }
 
         for (var i = 0; i < idu.Length && i < IduCellCentersX.Length; i++)
@@ -271,7 +280,7 @@ internal sealed class CnamBs1BulletinRenderer
         DrawLeft(gfx, model.MaladePhone, fieldFont, MaladeTelX, MaladeTelBaselineY);
     }
 
-    private static void StampActs(PdfPage page, IReadOnlyList<Bs1Act> acts, string doctorCodeProfessionnel)
+    private static void StampActs(PdfPage page, IReadOnlyList<Bs1Act> acts, ActTable table, string doctorCodeProfessionnel)
     {
         if (acts.Count == 0)
         {
@@ -301,41 +310,20 @@ internal sealed class CnamBs1BulletinRenderer
             return new XFont(FontFamily, size, XFontStyleEx.Regular);
         }
 
-        for (var row = 0; row < acts.Count && row < ActsPerPage; row++)
+        for (var row = 0; row < acts.Count && row < table.Rows; row++)
         {
             var act = acts[row];
-            var baselineY = ActsFirstRowTopY + row * ActsRowHeight + ActRowBaselineOffsetY;
+            var baselineY = table.FirstRowTopY + row * table.RowHeight + ActRowBaselineOffsetY;
 
             DrawLeft(gfx, act.Date, Fit(act.Date, ActColDateWidth), ActColDateX, baselineY);
             DrawLeft(gfx, act.Teeth, Fit(act.Teeth, ActColDentWidth), ActColDentX, baselineY);
-            DrawLeft(gfx, act.CodeActe, Fit(act.CodeActe, ActColCodeActeWidth), ActColCodeActeX, baselineY);
-            DrawLeft(gfx, act.Cotation, Fit(act.Cotation, ActColCotationWidth), ActColCotationX, baselineY);
-            DrawRight(gfx, act.Honoraires, Fit(act.Honoraires, ActColHonorairesWidth), ActColHonorairesRightX, baselineY);
-            DrawLeft(gfx, doctorCodeProfessionnel, Fit(doctorCodeProfessionnel, ActColCodeProfWidth), ActColCodeProfX, baselineY);
+            DrawLeft(gfx, act.CodeActe, Fit(act.CodeActe, table.CodeActeWidth), table.CodeActeX, baselineY);
+            DrawLeft(gfx, act.Cotation, Fit(act.Cotation, table.CotationWidth), ActColCotationX, baselineY);
+            DrawRight(gfx, act.Honoraires, Fit(act.Honoraires, table.HonorairesWidth), ActColHonorairesRightX, baselineY);
+            DrawLeft(gfx, doctorCodeProfessionnel, Fit(doctorCodeProfessionnel, table.CodeProfWidth), ActColCodeProfX, baselineY);
         }
     }
 
-    private static void StampCadreDeSoins(PdfPage page, Bs1Model model)
-    {
-        using var gfx = XGraphics.FromPdfPage(page, XGraphicsPdfPageOptions.Append);
-
-        switch (model.CareType)
-        {
-            case "APCI":
-                DrawCentered(gfx, "X", TickFontLarge, CareApci);
-                DrawLeft(gfx, model.ApciCode, FieldFont, ApciCodeX, ApciCodeBaselineY);
-                break;
-            case "MO":
-                DrawCentered(gfx, "X", TickFontLarge, CareMo);
-                break;
-            case "Hospitalisation":
-                DrawCentered(gfx, "X", TickFontLarge, CareHospitalisation);
-                break;
-            case "Suivi de grossesse":
-                DrawCentered(gfx, "X", TickFontLarge, CareSuiviGrossesse);
-                break;
-        }
-    }
 
     private static void DrawLeft(XGraphics gfx, string? text, XFont font, double x, double baselineY)
     {
@@ -383,8 +371,6 @@ internal sealed class CnamBs1BulletinRenderer
         public string MaladeLastName { get; private init; } = string.Empty;
         public string MaladeDateOfBirth { get; private init; } = string.Empty;
         public string MaladePhone { get; private init; } = string.Empty;
-        public string CareType { get; private init; } = string.Empty;
-        public string ApciCode { get; private init; } = string.Empty;
         public string DoctorCodeProfessionnel { get; private init; } = string.Empty;
         public IReadOnlyList<Bs1Act> Acts { get; private init; } = new List<Bs1Act>();
 
@@ -422,8 +408,6 @@ internal sealed class CnamBs1BulletinRenderer
                     ? dob
                     : data.PatientAge?.Trim() ?? string.Empty,
                 MaladePhone = Get("patientPhone"),
-                CareType = Get("careType"),
-                ApciCode = Get("apciCode"),
                 DoctorCodeProfessionnel = Get("doctorCodeProfessionnel"),
                 Acts = acts,
                 ActsMalformed = actsMalformed,
@@ -464,13 +448,11 @@ internal sealed class CnamBs1BulletinRenderer
                     return new List<Bs1Act>();
                 }
 
-                var acts = new List<Bs1Act>();
-                foreach (var element in parsed.RootElement.EnumerateArray())
-                {
-                    acts.Add(Bs1Act.From(element));
-                }
-
-                return acts;
+                // Oldest first on the paper whatever the saved order; an undated row goes last.
+                return parsed.RootElement.EnumerateArray()
+                    .Select(Bs1Act.From)
+                    .OrderBy(a => a.SortDate ?? DateTime.MaxValue)
+                    .ToList();
             }
             catch (JsonException)
             {
@@ -488,6 +470,10 @@ internal sealed class CnamBs1BulletinRenderer
         public string CodeActe { get; private init; } = string.Empty;
         public string Cotation { get; private init; } = string.Empty;
         public string Honoraires { get; private init; } = string.Empty;
+        public DateTime? SortDate { get; private init; }
+
+        // Saved by the editor from the act's STMDLP section, so a printed bulletin stays as it was saved.
+        public bool Prothese { get; private init; }
 
         public static Bs1Act From(JsonElement element)
         {
@@ -498,12 +484,20 @@ internal sealed class CnamBs1BulletinRenderer
             return new Bs1Act
             {
                 Date = FormatDate(Get("date")),
+                SortDate = ParseDate(Get("date")),
                 Teeth = Get("teeth").Trim(),
                 CodeActe = Get("codeActe").Trim(),
                 Cotation = Get("cotation").Trim(),
                 Honoraires = FormatHonoraires(Get("honoraires")),
+                Prothese = element.TryGetProperty("prothese", out var prothese)
+                    && (prothese.ValueKind == JsonValueKind.True
+                        || (prothese.ValueKind == JsonValueKind.String
+                            && string.Equals(prothese.GetString(), "true", StringComparison.OrdinalIgnoreCase))),
             };
         }
+
+        private static DateTime? ParseDate(string raw)
+            => DateTime.TryParse(raw.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
 
         // Acts come from the editor as ISO "yyyy-MM-dd"; the form shows French "dd/MM/yyyy".
         private static string FormatDate(string raw)

@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Save,
   Search,
+  Loader2,
   ArrowLeft,
   FileText,
   Download,
@@ -28,6 +29,8 @@ import { LoadFailureNotice } from "@/components/ui/load-failure"
 import { PatientAlertPanel } from "@/components/patient/patient-alert-panel"
 import { BillableActsDialog } from "@/components/documents/billable-acts-dialog"
 import { DocumentPreviewDialog } from "@/components/documents/document-preview-dialog"
+import { CnamActCombobox } from "@/components/documents/cnam-act-combobox"
+import { renderPdfShots, type PdfPageShot, type PdfRegion } from "@/lib/pdf-page-images"
 import { formatAmount, formatDT, formatDateFr, quoteFr, todayLocalIso } from "@/lib/format"
 import { ZONES, zoneChipClass } from "@/lib/zones"
 import {
@@ -53,15 +56,32 @@ import { useFetchUserStatus } from "@/lib/hooks/use-user-status"
 import { useClinicLetterhead } from "@/lib/letterhead/use-clinic-letterhead"
 import { wordLetterheadSection } from "@/lib/letterhead/word"
 import { cn } from "@/lib/utils"
-import type { BillableActLine } from "@/lib/api/dental-records"
+import { dentalRecordsApi, type BillableActLine } from "@/lib/api/dental-records"
+import { BulletinSeancesDialog } from "@/components/documents/bulletin-seances-dialog"
+import { DoctorCnamCodeField } from "@/components/documents/doctor-cnam-code-field"
+import {
+  type BulletinAct,
+  bulletinRowsFromRecords,
+  sortBulletinActsOldestFirst,
+  withPickedFee,
+  bulletinActsForSave,
+  printsInProtheses,
+  seanceOnBulletin,
+  withTypedCode,
+  cotationOf,
+} from "@/components/documents/bulletin-acts"
+import { dentalActsApi } from "@/lib/api/dental-acts"
 import { useMedications, useProcedureTypes } from "@/lib/hooks/use-catalogues"
-import type { PatientDto, MedicationDto } from "@/lib/api/types"
+import { isValidCnamIdentifiant } from "@/lib/cnam"
+import { bs1TableLabel, PROTHESE_SECTION } from "@/lib/cnam-sections"
+import type { PatientDto, DentalRecordDto, DentalActDto, MedicationDto } from "@/lib/api/types"
 import { ApiError } from "@/lib/api/client"
 import { getErrorMessage, showErrorToast } from "@/lib/errors"
 import { useDoctors } from "@/lib/hooks/use-doctors"
 import { PractitionerSelect, PRACTITIONER_CHOICE_REQUIRED, isGroupPractice } from "@/components/practitioner-select"
 import type { DoctorDto } from "@/lib/api/clinics"
 import { specialtyLabel } from "@/lib/specialties"
+import { ARRET_MAX_DAYS, TRAUMA_CAUSES, TRAUMA_CAUSE_LABELS_FR, type TraumaCause } from "@/lib/arret-travail"
 import { format, parseISO } from "date-fns"
 import { fr } from "date-fns/locale"
 import { toast } from "sonner"
@@ -140,6 +160,16 @@ function honorairesLineTotal(act: HonorairesActLine): number {
 function honorairesTotal(acts: HonorairesActLine[]): number {
   return honorairesNamedLines(acts).reduce((sum, act) => sum + honorairesLineTotal(act), 0)
 }
+
+/** The BS1's « soins dentaires » half of page 1, in points — both act tables (soins, prothèses) and nothing else. */
+const BS1_SOINS_DENTAIRES: PdfRegion = { x: 25, y: 35, width: 403, height: 550 }
+
+/** That half of page 1, then of each copy the renderer appends when a table is full (page 2 is the cadre de soins). */
+const bulletinPreviewShots = (pageCount: number): PdfPageShot[] =>
+  [0, ...Array.from({ length: Math.max(0, pageCount - 2) }, (_, i) => i + 2)].map((page) => ({
+    page,
+    region: BS1_SOINS_DENTAIRES,
+  }))
 
 /**
  * What a clinical picker shows when its catalogue **failed to load** — never the same thing as an empty one.
@@ -433,6 +463,27 @@ function doctorByPrintedName(roster: DoctorDto[], printed: string): DoctorDto | 
   return matches.length === 1 ? matches[0] : undefined
 }
 
+type ArretFields = {
+  days: string
+  fromDate: string
+  outingsFrom: string
+  outingsTo: string
+  traumaCause: string
+  hospitalised: string
+  motif: string
+}
+
+/** A blank arrêt — also what « Réinitialiser » puts back, so the last patient's motif never carries over. */
+const emptyArretFields = (): ArretFields => ({
+  days: "",
+  fromDate: todayLocalIso(),
+  outingsFrom: "",
+  outingsTo: "",
+  traumaCause: "",
+  hospitalised: "",
+  motif: "",
+})
+
 export function DocumentEditorContent() {
   const router = useRouter()
   const params = useParams()
@@ -519,16 +570,51 @@ export function DocumentEditorContent() {
     honorairesNote: "",
   })
 
+  // Bulletin de soins CNAM (BS1) — the acts table. The cadre de soins is ticked by hand on the printed form.
+  const [bulletinFields, setBulletinFields] = useState<{ acts: BulletinAct[] }>({ acts: [] })
+
+  /*
+   * Arrêt de travail — the fields of the CNAM **P 061** form's practitioner half (L11).
+   *
+   * Its own state object rather than more keys on `formFields`, for the same reason `bulletinFields` is separate:
+   * these are the fields of one specific official form, they are read by one branch, and folding them into the
+   * shared bag is how the certificat's `duration` and this one's `days` end up being the same key by accident.
+   *
+   * ⚠️ `traumaCause` and `hospitalised` hold **stored** values, not labels (`lib/arret-travail.ts`) — the server's
+   * renderer matches them to decide which box to tick, exactly like the bulletin's régime and lien.
+   */
+  const [arretFields, setArretFields] = useState<ArretFields>(emptyArretFields)
+
+  const [dentalRecords, setDentalRecords] = useState<DentalRecordDto[]>([])
+  const [dentalRecordsLoading, setDentalRecordsLoading] = useState(false)
+  /*
+   * K1 — the act picker reads the **DCH dental-act catalogue** (`DentalActCode`), the only act catalogue.
+   *
+   * The two catalogues are disjoint and this one was reading the wrong one: `CnamCatalogSeed` seeds 26 internal
+   * mnemonics as its `CodeActe` (`DETART`, `OBT-2F`, `EXT-SIMPLE`…), while the genuine Tunisian nomenclature — the
+   * real DCH codes (the STMDLP's 144 since 2026-12-09) — lives in `DentalActCode`. The picker wrote the mnemonic straight into
+   * the row the server stamps onto the BS1, so **every bulletin filled from this picker was rejected at the caisse
+   * on the code column**. `DentalActCode` is a strict superset (same ten fields plus `DefaultFee` and
+   * `RequiresAccordPrealable`), which is what made the swap a read-side change.
+   *
+   * ⚠️ The *stored* acts of an existing bulletin are deliberately untouched. A document already saved with a
+   * `DETART`-style code must still open and print: those rows are a snapshot, the renderer stamps whatever the row
+   * holds, and re-pointing the picker must not rewrite history.
+   */
+  const [dentalActCatalog, setDentalActCatalog] = useState<DentalActDto[]>([])
+
   /*
    * ── Why each catalogue read below carries a `…Failed` flag and a retry (defect #1) ────────────────────────
    *
    * They used to swallow their error into an empty array. On a clinical picker that is not a graceful
    * degradation, it is a **wrong answer**: an empty list asserts « ce catalogue est vide », the practitioner
-   * concludes it was never configured, and their next move is to type the médicament by hand — which silently
-   * discards the dosage defaults and the DCI snapshot the catalogue entry exists to supply. The document is
-   * then saved and printed with less data than the software had.
+   * concludes it was never configured, and their next move is to type the médicament or the code acte by hand —
+   * which silently discards the dosage defaults, the DCI snapshot and the cotation the catalogue entry exists to
+   * supply. The document is then saved and printed with less data than the software had.
    *
-   * Both are the tab's shared catalogues, read only for the document type that needs them.
+   * The médicaments and « Mes actes » are the tab's shared catalogues, read only for the document type that needs
+   * them. The bulletin's two reads (the patient's soins, the DCH catalogue) stay local effects with a reload
+   * counter: bumping a dependency reuses their `cancelled` guard for the retry instead of a second code path.
    */
   const {
     items: medicationCatalog,
@@ -536,11 +622,18 @@ export function DocumentEditorContent() {
     retry: retryMedicationCatalog,
   } = useMedications({ enabled: documentType === "prescription" })
   // The clinic's OWN acts, for the note d'honoraires' lines: what a fee note bills is the practice's own tarif.
+  // The DCH nomenclature is what a CNAM bulletin is coded in, and it carries no price.
   const {
     items: procedureCatalog,
     failed: procedureCatalogFailed,
     retry: retryProcedureCatalog,
   } = useProcedureTypes({ enabled: documentType === "honoraires" })
+  const [dentalRecordsFailed, setDentalRecordsFailed] = useState(false)
+  const [seancePickerOpen, setSeancePickerOpen] = useState(false)
+  const [dentalRecordsReload, setDentalRecordsReload] = useState(0)
+  const [dentalActCatalogFailed, setDentalActCatalogFailed] = useState(false)
+  const [dentalActCatalogLoading, setDentalActCatalogLoading] = useState(false)
+  const [dentalActCatalogReload, setDentalActCatalogReload] = useState(0)
   const [actPickerOpenIndex, setActPickerOpenIndex] = useState<number | null>(null)
   /** « Reprendre des actes réalisés » — the note d'honoraires' second act source. */
   const [billableActsOpen, setBillableActsOpen] = useState(false)
@@ -553,7 +646,7 @@ export function DocumentEditorContent() {
   // leaving a handle on it is an invitation to render this legal document a second way. See `handlePrint`.
 
   // Load clinic and doctor info
-  const { doctors, allDoctors, currentUserDoctor } = useDoctors()
+  const { doctors, allDoctors, currentUserDoctor, refresh: refreshDoctors } = useDoctors()
   
   // FR-4.1: the liaison recipient is a free-text external confrère (no longer selected from clinic doctors).
   // These derived names feed the recipient snapshot columns (RecipientDoctorName/Specialty) unchanged.
@@ -607,11 +700,13 @@ export function DocumentEditorContent() {
    * row) came from that guess, so a secretary filing a bulletin attributed the acts to the wrong practitioner, with
    * nothing on screen naming anyone. There was no `setSelectedDoctor` in this file at all.
    *
-   * The selection is now explicit state with a *defaulting* effect below. ⚠️ The two official CNAM forms went
-   * further — they had no fall-back at all, and nothing selected was a refusal at Save — but they are withdrawn
-   * (`features/cnam-ui-withdrawal/notes.md`), so what is left here is the defaulting effect alone.
+   * The selection is now explicit state with a *defaulting* effect below, and for a bulletin there is **no
+   * fall-back**: nothing selected is a refusal at Save (see `bulletinProblems`), which is the honest outcome —
+   * a bulletin nobody can be named on is one the caisse would reject anyway.
    */
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>("")
+  /** A CNAM code typed on this form for a practitioner with none on file — keyed by doctor, so a switch drops it. */
+  const [doctorCodeEntry, setDoctorCodeEntry] = useState<{ doctorId: string; code: string; saved: boolean } | null>(null)
   /** The named refusal under « Émis par » (cabinet de groupe A1) — never a silently disabled button. */
   const [doctorError, setDoctorError] = useState<string | null>(null)
   const doctorFieldRef = useRef<HTMLButtonElement>(null)
@@ -681,10 +776,30 @@ export function DocumentEditorContent() {
     return true
   }
 
+  /**
+   * True for the two documents that are **overlays onto an official CNAM form** — the BS1 bulletin and the P 061
+   * arrêt de travail (L11).
+   *
+   * <p>It exists because those two share every mechanism that the four free-form documents do not: the preview is
+   * the server-rendered PDF in an iframe (there is no `<Card>` to clone, so Print must go through the iframe), the
+   * practitioner is an explicit choice with **no `doctors[0]` fall-back**, mandatory fields are refused before
+   * Save, and a Word export is meaningless because the paper is a pre-printed form.</p>
+   *
+   * <p>⚠️ It is deliberately <b>not</b> « has a validation gate » or « has a PDF preview » — those would each be a
+   * different predicate that happens to select the same two types today. This one names the actual reason.</p>
+   */
+  const isOfficialForm = documentType === "bulletin-cnam" || documentType === "arret-travail"
+  /** A bulletin can be printed blank of identity: the patient fills those boxes in by hand. Saving still needs one. */
+  const patientOptional = documentType === "bulletin-cnam"
+
+  /** The frame's accessible name, so a screen reader names the form rather than announcing "iframe". */
+  const officialFormPreviewTitle =
+    documentType === "arret-travail" ? "Aperçu de l'arrêt de travail CNAM" : "Aperçu du bulletin de soins CNAM"
+
   /*
    * ⚠️ The `doctors[0]` fall-back is **gone**, for every document type — the narrow scoping K3 left in place no
    * longer holds. K3 kept it for the four free-form documents on the grounds that removing it would change what
-   * they print as a side effect of a fix to the official CNAM forms, whose wrong name only cost a rejected claim.
+   * they print as a side effect of a CNAM fix, and that the wrong name only costs a rejected claim on a bulletin.
    * Both premises depended on who could reach this editor: the caller was always a practitioner, so
    * `currentUserDoctor` answered first and the guess was nearly unreachable.
    *
@@ -702,6 +817,54 @@ export function DocumentEditorContent() {
    * document, and falling back here re-issued every reopened document in the reader's name.
    */
   const selectedDoctor = chosenDoctor
+
+  const storedDoctorCode = (selectedDoctor?.codeProfessionnelSante || "").trim()
+  const doctorCodeTyped = doctorCodeEntry && doctorCodeEntry.doctorId === selectedDoctor?.id ? doctorCodeEntry : null
+  // Typed here, it prints on this document even when saving it to the profile failed.
+  const doctorCnamCode = doctorCodeTyped?.code.trim() || storedDoctorCode
+  // Shown while nothing is on file, and kept after its own save so the confirmation stays readable.
+  const showDoctorCodeField = Boolean(selectedDoctor?.id) && (!storedDoctorCode || Boolean(doctorCodeTyped?.saved))
+  const doctorCodeField = (inputId: string) => {
+    const doctorId = selectedDoctor?.id
+    if (!doctorId || !showDoctorCodeField) return null
+    return (
+      <DoctorCnamCodeField
+        key={doctorId}
+        id={inputId}
+        doctorId={doctorId}
+        doctorName={selectedDoctor.name}
+        value={doctorCodeTyped?.code ?? ""}
+        onChange={(code) =>
+          setDoctorCodeEntry((prev) => ({ doctorId, code, saved: prev?.doctorId === doctorId && prev.saved }))
+        }
+        onSaved={(code) => {
+          setDoctorCodeEntry({ doctorId, code, saved: true })
+          refreshDoctors()
+        }}
+      />
+    )
+  }
+
+  /** « Praticien traitant » on the two CNAM forms — their only practitioner control; a retired issuer stays offered. */
+  const officialDoctorPicker = (id: string, detail: (d: DoctorDto) => string) => (
+    <PractitionerSelect
+      ref={doctorFieldRef}
+      id={id}
+      label="Praticien traitant"
+      value={selectedDoctorId}
+      onChange={(doctorId) => {
+        setSelectedDoctorId(doctorId)
+        setDoctorError(null)
+      }}
+      allDoctors={allDoctors}
+      keepId={selectedDoctorId || loadedIssuer?.issuingDoctorId}
+      placeholder={legacyIssuer ? legacyIssuer.doctorName : "Choisir le praticien…"}
+      error={doctorError}
+      optionDetail={detail}
+      labelClassName="text-sm font-semibold text-foreground"
+      triggerClassName="data-[size=default]:h-11"
+    />
+  )
 
   // FR-2.5: the issuer's CNOMDT ordre on the A4 preview's letterhead — never retyped, and the chosen dentist's,
   // since the server prints that one. A dentist with none leaves a legacy document's stored ordre in place.
@@ -908,6 +1071,32 @@ export function DocumentEditorContent() {
           // Nothing to expand any more: the certificat's repos fields and the liaison's free text are both
           // unfolded, and the liaison's guided sections have no controls to open.
 
+          // Arrêt de travail: restore the practitioner half. The identity half is re-derived from the patient's
+          // fiche on every render, deliberately — a stored address that has since changed on the fiche would
+          // otherwise reprint stale.
+          if (documentType === "arret-travail") {
+            setArretFields({
+              days: content.days || "",
+              // Stored as a French calendar day (that is what prints), so it is parsed back for the date input.
+              fromDate: frenchDayToIso(content.fromDate) || todayLocalIso(),
+              outingsFrom: content.outingsFrom || "",
+              outingsTo: content.outingsTo || "",
+              traumaCause: content.traumaCause || "",
+              hospitalised: content.hospitalised || "",
+              motif: content.motif || "",
+            })
+          }
+
+          // Bulletin CNAM: restore the acts (stored as a JSON string in ContentJson).
+          if (documentType === "bulletin-cnam") {
+            let parsedActs: BulletinAct[] = []
+            try {
+              parsedActs = typeof content.acts === "string" ? JSON.parse(content.acts) : (Array.isArray(content.acts) ? content.acts : [])
+            } catch {
+              parsedActs = []
+            }
+            setBulletinFields({ acts: Array.isArray(parsedActs) ? parsedActs : [] })
+          }
         } catch (error) {
           console.error("Failed to load document for editing:", error)
           setDocumentLoadFailed(true)
@@ -922,6 +1111,65 @@ export function DocumentEditorContent() {
       loadDocument()
     }
   }, [urlDocumentId, documentId, doctors, documentReload])
+
+  // Load the selected patient's dental records — the source for pre-filling the CNAM bulletin acts table.
+  // A failure is recorded, not swallowed: « Pré-remplir depuis les soins (0) » on a patient who has soins reads
+  // as « ce patient n'a aucun soin enregistré », and the bulletin then gets typed from memory.
+  useEffect(() => {
+    if (documentType !== "bulletin-cnam" || !selectedPatient) {
+      setDentalRecords([])
+      setDentalRecordsFailed(false)
+      setDentalRecordsLoading(false)
+      return
+    }
+    let cancelled = false
+    // The previous patient's séances go first, or « Pré-remplir » could put them on this patient's bulletin.
+    setDentalRecords([])
+    setDentalRecordsFailed(false)
+    setDentalRecordsLoading(true)
+    ;(async () => {
+      try {
+        const records = await dentalRecordsApi.list(selectedPatient)
+        if (!cancelled) {
+          setDentalRecords(records)
+          setDentalRecordsFailed(false)
+        }
+      } catch {
+        if (!cancelled) {
+          setDentalRecords([])
+          setDentalRecordsFailed(true)
+        }
+      } finally {
+        if (!cancelled) setDentalRecordsLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [documentType, selectedPatient, dentalRecordsReload])
+
+  // Load the DB-backed **DCH dental-act catalogue** once when editing a bulletin (searched client-side for the act
+  // picker) — the DCH catalogue is the only act catalogue.
+  useEffect(() => {
+    if (documentType !== "bulletin-cnam") return
+    let cancelled = false
+    setDentalActCatalogLoading(true)
+    ;(async () => {
+      try {
+        const acts = await dentalActsApi.list()
+        if (!cancelled) {
+          setDentalActCatalog(acts)
+          setDentalActCatalogFailed(false)
+        }
+      } catch {
+        if (!cancelled) {
+          setDentalActCatalog([])
+          setDentalActCatalogFailed(true)
+        }
+      } finally {
+        if (!cancelled) setDentalActCatalogLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [documentType, dentalActCatalogReload])
 
   const resetForm = () => {
     setSelectedPatient("")
@@ -952,6 +1200,8 @@ export function DocumentEditorContent() {
       honorairesActs: [],
       honorairesNote: "",
     })
+    setBulletinFields({ acts: [] })
+    setArretFields(emptyArretFields())
   }
 
   // Renouveler (P2-B): fork the loaded ordonnance into a new draft — same patient + same medications,
@@ -974,6 +1224,239 @@ export function DocumentEditorContent() {
       ...prev,
       medications: [...prev.medications, { name: "", dosage: "", timesPerDay: "", duration: "" }],
     }))
+
+  const addBulletinAct = () =>
+    setBulletinFields((p) => ({
+      ...p,
+      acts: [...p.acts, { date: "", teeth: "", codeActe: "", cotation: "", honoraires: "" }],
+    }))
+
+  // ---- CNAM bulletin helpers ----
+  // The séances picked in « Pré-remplir depuis les soins » are appended (one already on it is skipped), oldest first.
+  const addSeancesToBulletin = (records: DentalRecordDto[]) =>
+    setBulletinFields((prev) => {
+      const fresh = records.filter((record) => !seanceOnBulletin(record, prev.acts))
+      return { ...prev, acts: sortBulletinActsOldestFirst([...prev.acts, ...bulletinRowsFromRecords(fresh)]) }
+    })
+
+  const updateBulletinAct = (
+    index: number,
+    field: "date" | "teeth" | "codeActe" | "cotation" | "honoraires",
+    value: string,
+  ) => {
+    setBulletinFields((prev) => ({
+      ...prev,
+      acts: prev.acts.map((act, i) =>
+        i !== index ? act : field === "codeActe" ? withTypedCode(act, value, dentalActCatalog) : { ...act, [field]: value },
+      ),
+    }))
+  }
+
+  /**
+   * Pick a catalogue act: fills the real DCH Code acte + the Cotation (`"<lettreCle> <coefficient>"`), and the
+   * act's fee into « Honoraires » unless the dentist typed one (`withPickedFee`). All three stay editable.
+   *
+   * ⚠️ `DentalActCode.Coefficient` is nullable (a clinic's own act may carry none): the lettre clé is then written
+   * alone, never `"D 0"` or `"D null"`, which would print a cotation nobody gave.
+   */
+  const selectDentalAct = (index: number, entry: DentalActDto) => {
+    setBulletinFields((prev) => ({
+      ...prev,
+      acts: prev.acts.map((act, i) =>
+        i === index
+          ? withPickedFee(
+              {
+                ...act,
+                codeActe: entry.codeActe,
+                cotation: cotationOf(entry),
+                prothese: undefined,
+              },
+              entry.defaultFee,
+            )
+          : act,
+      ),
+    }))
+  }
+
+  /**
+   * The catalogue row behind an act's code, or `undefined` for a hand-typed code — and for every act of a bulletin
+   * saved before K1, whose stored mnemonic (`DETART`…) matches nothing in the DCH catalogue.
+   *
+   * Looked up at render time rather than copied onto the act row, for two reasons: `RequiresAccordPrealable` must
+   * **not** be persisted into `ContentJson` (nothing on the BS1 carries it, and the flag is per-clinic and
+   * correctable, so a snapshot would freeze a value the admin can fix), and a legacy row then degrades to « no
+   * badge » instead of asserting something about a code this catalogue has never heard of.
+   */
+  const dentalActFor = (codeActe: string): DentalActDto | undefined => {
+    const code = codeActe.trim().toUpperCase()
+    if (!code) return undefined
+    return dentalActCatalog.find((a) => a.codeActe.toUpperCase() === code)
+  }
+
+  // The patient's CNAM identity is filled by hand on the paper (owner, 2026-12-09) — only an empty bulletin is refused.
+  const bulletinProblems: Array<{ key: string; message: string }> = []
+  if (documentType === "bulletin-cnam" && bulletinFields.acts.length === 0) {
+    bulletinProblems.push({ key: "acts", message: "Le bulletin ne porte aucun acte." })
+  }
+
+  const bulletinBlocked = bulletinProblems.length > 0
+
+  /*
+   * The arrêt de travail's own gate (L11), mirroring `ArretTravailValidation` message for message — same reason as
+   * the bulletin's: the two are read minutes apart by the same person, and a client that paraphrases the server
+   * reads as a second, disagreeing opinion.
+   *
+   * ⚠️ **The motif is absent from this list on purpose.** P 061's practitioner half carries no diagnosis field —
+   * the form's own « partie confidentielle au verso » is where a medical reason goes, and the front is what the
+   * patient hands their employer. Requiring it would demand a value with nowhere to print.
+   */
+  const arretProblems: Array<{ key: string; message: string }> = []
+  if (documentType === "arret-travail" && selectedPatient) {
+    const days = arretFields.days.trim()
+    const parsedDays = Number.parseInt(days, 10)
+    if (!days) {
+      arretProblems.push({ key: "days", message: "La durée de l'arrêt (en jours) est absente." })
+    } else if (!Number.isFinite(parsedDays) || parsedDays <= 0) {
+      arretProblems.push({
+        key: "days",
+        message: `La durée ${quoteFr(days)} n'est pas un nombre de jours valide.`,
+      })
+    } else if (parsedDays > ARRET_MAX_DAYS) {
+      arretProblems.push({
+        key: "days",
+        message: `La durée de ${parsedDays} jours dépasse le maximum accepté (${ARRET_MAX_DAYS} jours).`,
+      })
+    }
+
+    if (!arretFields.fromDate) {
+      arretProblems.push({ key: "fromDate", message: "La date de début de l'arrêt est absente." })
+    }
+
+    if (!selectedDoctor) {
+      arretProblems.push({
+        key: "doctor",
+        message: "Aucun praticien traitant sélectionné — son nom et son code s'impriment sur le certificat.",
+      })
+    } else if (!doctorCnamCode && !(selectedDoctor.ordreNumberCnomdt || "").trim()) {
+      // One of the two, never both: a conventionné dentist has a code conventionnel, one who is not still has a
+      // CNOMDT ordre number, and requiring both would refuse a legitimate practitioner.
+      arretProblems.push({
+        key: "code",
+        message: `Ni code conventionnel ni n° au Conseil de l'Ordre sur le profil de ${selectedDoctor.name}.`,
+      })
+    }
+
+    // The box and its two hours are one statement; half of it is worse than none, because the caisse reads the
+    // empty hour slot beside a ticked box as the answer.
+    if (Boolean(arretFields.outingsFrom.trim()) !== Boolean(arretFields.outingsTo.trim())) {
+      arretProblems.push({
+        key: "outings",
+        message: "Les sorties autorisées demandent une heure de début et une heure de fin.",
+      })
+    }
+  }
+
+  const arretBlocked = arretProblems.length > 0
+
+  // The Save-time refusal reads both; the banner and the disabled Save are the arrêt's only (an empty bulletin is told on press).
+  const officialFormProblems = documentType === "arret-travail" ? arretProblems : bulletinProblems
+  const officialFormBlocked = bulletinBlocked || arretBlocked
+
+  /**
+   * The arrêt's `ContentJson` — and the PDF data, which is the same object. Keys come from `lib/arret-travail.ts`'s
+   * backend mirror rather than typed here: the editor writes them, the server's validation reads them and the
+   * renderer stamps from them, so a literal spelled differently in one of the three degrades **silently**.
+   *
+   * The patient identity half is prefilled from the fiche because the form's left panel asks the *patient* for
+   * exactly the values the product already holds — and an identifiant unique copied out by hand is where a digit
+   * gets lost.
+   */
+  /**
+   * `dd/MM/yyyy` → `yyyy-MM-dd`, for hydrating a `<input type="date">` from a stored value.
+   *
+   * <p>The arrêt persists its start date in the form it **prints** — a French calendar day — because that string is
+   * what the renderer stamps and re-deriving it at render time from an ISO value would be a second date authority.
+   * Reopening the document therefore has to parse it back, and it is done by splitting on `/` rather than by
+   * `new Date(...)`: the latter reads `04/08/2026` as 4 August in some locales and 8 April in others, which would
+   * silently move the start of somebody's arrêt on every reopen.</p>
+   */
+  const frenchDayToIso = (value: unknown): string => {
+    if (typeof value !== "string") return ""
+    const parts = value.trim().split("/")
+    if (parts.length !== 3) return ""
+    const [day, month, year] = parts
+    if (year.length !== 4) return ""
+    return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`
+  }
+
+  const buildArretContent = (patient: PatientDto): Record<string, string> => {
+    const address = patient.address
+      ? [patient.address.street, patient.address.city, patient.address.state]
+          .filter((part) => part && part.trim())
+          .join(", ")
+      : ""
+    return {
+      identifiantUnique: patient.cnamInfo?.identifiantUnique || "",
+      patientFirstName: patient.firstName || "",
+      patientLastName: patient.lastName || "",
+      patientDateOfBirth: patient.dateOfBirth ? formatDateFr(patient.dateOfBirth) : "",
+      patientAddress: address,
+      // The comb takes four digits; the value is stored free-text, so the server strips non-digits too.
+      postalCode: patient.address?.zipCode || "",
+      patientPhone: patient.phoneNumber || "",
+      doctorName: selectedDoctor?.name || "",
+      doctorQuality: specialtyLabel(selectedDoctor?.specialty) || "",
+      city: clinicInfo?.city || "",
+      doctorCodeConventionnel: doctorCnamCode,
+      doctorOrdreNumber: (selectedDoctor?.ordreNumberCnomdt || "").trim(),
+      days: arretFields.days.trim(),
+      // ⚠️ Printed as a French calendar day. `formatDateFr` and never `toISOString()`, which would shift an arrêt
+      // starting on the 1st into the previous month.
+      fromDate: arretFields.fromDate ? formatDateFr(arretFields.fromDate) : "",
+      outingsFrom: arretFields.outingsFrom.trim(),
+      outingsTo: arretFields.outingsTo.trim(),
+      traumaCause: arretFields.traumaCause,
+      hospitalised: arretFields.hospitalised,
+      // Kept, deliberately never printed — see arretProblems.
+      motif: arretFields.motif.trim(),
+      // The « ..........le,.......... » line above the practitioner's stamp.
+      signPlace: clinicInfo?.city || "",
+      signDate: formatDateFr(formFields.date),
+    }
+  }
+
+  // Shared bulletin ContentJson (also the PDF data). When the malade is the insured, the assuré identity
+  // defaults to the patient's own name (spec edge case — no double entry). No patient = the identity boxes stay
+  // blank, for the patient to fill in by hand.
+  const buildBulletinContent = (patient: PatientDto | null | undefined): Record<string, string> => {
+    const cnam = patient?.cnamInfo
+    const isSelf = (cnam?.maladeLien || "") === "Assuré lui-même"
+    return {
+      acts: JSON.stringify(
+        bulletinActsForSave(sortBulletinActsOldestFirst(bulletinFields.acts), (act) => printsInProtheses(act, dentalActFor(act.codeActe))),
+      ),
+      // A stored identifiant that does not fit the 10 cells is left blank, for the patient to write by hand.
+      identifiantUnique: isValidCnamIdentifiant(cnam?.identifiantUnique) ? (cnam?.identifiantUnique ?? "").trim() : "",
+      regime: cnam?.regime || "",
+      assureFirstName: (isSelf ? patient?.firstName : cnam?.assureFirstName) || "",
+      assureLastName: (isSelf ? patient?.lastName : cnam?.assureLastName) || "",
+      assureAddress: cnam?.assureAddress || "",
+      assurePostalCode: cnam?.assurePostalCode || "",
+      maladeLien: cnam?.maladeLien || "",
+      maladeLienRang: cnam?.maladeLienRang || "",
+      // The malade is the patient — the BS1 "Le malade" box uses the patient's own identity/contact,
+      // and the acts table stamps the treating doctor's CNAM provider code on every row.
+      maladeFirstName: patient?.firstName || "",
+      maladeLastName: patient?.lastName || "",
+      // Real date of birth (dd/MM/yyyy) for the BS1 "Le malade" box — persisted in the content so the
+      // saved/background-job PDF shows the DOB, not the patient's age.
+      patientDateOfBirth: patient?.dateOfBirth
+        ? new Date(patient.dateOfBirth).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" })
+        : "",
+      patientPhone: patient?.phoneNumber || "",
+      doctorCodeProfessionnel: doctorCnamCode,
+    }
+  }
 
   // Certificat médical (FR-2) — the single source of truth for the body text, shared by the read-only
   // preview and the Word export (the PDF is rendered server-side by CertificatTextBuilder with the same
@@ -1046,7 +1529,7 @@ export function DocumentEditorContent() {
 
   // Build structured document data for PDF generation
   const buildDocumentData = () => {
-    if (!patientData) {
+    if (!patientData && !patientOptional) {
       return null;
     }
 
@@ -1086,6 +1569,10 @@ export function DocumentEditorContent() {
       // raw and that was the whole of the « Ces champs ne sont pas valides » refusal — see below.
       content.acts = honorairesContentActs(formFields.honorairesActs);
       content.note = formFields.honorairesNote || "";
+    } else if (documentType === "bulletin-cnam") {
+      Object.assign(content, buildBulletinContent(patientData));
+    } else if (documentType === "arret-travail" && patientData) {
+      Object.assign(content, buildArretContent(patientData));
     }
 
     /*
@@ -1096,7 +1583,7 @@ export function DocumentEditorContent() {
      * out of the string. »
      *
      * It is enforced HERE, once, rather than trusted to each branch, because trusting the branches is exactly
-     * what failed: `prescription` stringified its medications and the bulletin's builder its acts, while
+     * what failed: `prescription` stringified its medications and `buildBulletinContent` its acts, while
      * `honoraires` sent a raw array — so `POST /medical-documents/generate-pdf-download` refused to bind the
      * body and answered « Ces champs ne sont pas valides ou n'ont pas été envoyés : documentData, acts ».
      * Both « Télécharger PDF » and « Imprimer » were dead on every note d'honoraires.
@@ -1122,7 +1609,7 @@ export function DocumentEditorContent() {
     return {
       documentType,
       documentDate: formFields.date,
-      patientName: getPatientName(patientData),
+      patientName: patientData ? getPatientName(patientData) : "",
       patientAge: patientDobFormatted, // Use date of birth instead of age
       clinicName: formData.clinicName,
       clinicAddress: formData.clinicAddress,
@@ -1158,15 +1645,12 @@ export function DocumentEditorContent() {
    * mistaken for something submittable. « Télécharger PDF » is the export for this document type.
    */
   /**
-   * Every remaining document type is free-form, so all of them support a Word export.
-   *
-   * ⚠️ It used to be `!isOfficialForm`: the two CNAM overlays had none, because the deliverable was a stamp onto
-   * a pre-printed form and a `.docx` could only be the letterhead with none of the form on it. The K-series
+   * Neither official form has a Word export, and that is not an omission: the deliverable is an overlay onto a
+   * pre-printed CNAM form, so a `.docx` could only ever be the letterhead with none of the form on it. The K-series
    * defect was exactly that — the branch chain had no `bulletin-cnam` case and no `else`, so pressing the button
-   * produced a letterhead-only file **and** a success toast. **Keep the constant**: it is the seam a new
-   * stamped-form type would reuse instead of repeating that.
+   * produced a letterhead-only file **and** a success toast.
    */
-  const wordExportSupported = true
+  const wordExportSupported = !isOfficialForm
 
   /**
    * ⚠️ **« Télécharger Word » is WITHDRAWN from the whole app, on purpose and for now.** The owner's call:
@@ -1417,7 +1901,7 @@ export function DocumentEditorContent() {
       return;
     }
 
-    if (!patientData) {
+    if (!patientData && !patientOptional) {
       toast.error("Patient requis", {
         description: "Sélectionnez un patient avant de générer le PDF.",
         duration: 3000,
@@ -1500,6 +1984,61 @@ export function DocumentEditorContent() {
     }
   };
 
+  /*
+   * K4 — printing a bulletin is a **different operation**, and conflating the two is what broke it.
+   *
+   * « Imprimer » always failed on a BS1: the print path read a ref attached to the `<Card>` in the *else* branch
+   * of the `bulletin-cnam ? … : (…)` preview ternary, so for a bulletin it was null and the guard refused with
+   * « Le contenu du document n'est pas disponible pour l'impression » — on the one document a conventionné
+   * dentist prints all day. The fix was to gate on the document type rather than move the ref.
+   *
+   * ⚠️ **That gate is now the only difference, and it is a small one**: `handlePrint` prints the server's PDF
+   * for every other type too, so neither branch clones any DOM. What still separates them is WHICH server
+   * rendering — a bulletin is an overlay on the pre-printed CNAM form, the PDF the preview is drawn from, and
+   * re-requesting it would print something other than what the caisse receives.
+   *
+   * ⚠️ It prints the preview's blob only while that blob was built from the form as it stands now; after an edit
+   * the preview has not caught up with, or a failed refresh, it renders the current form afresh.
+   */
+  const printBulletinPdf = async () => {
+    if (refuseWithoutIssuer()) {
+      return;
+    }
+    if (!bs1DataKey) {
+      toast.error("Impossible d'imprimer", {
+        description: "Complétez le formulaire, puis réessayez.",
+        duration: 4000,
+      });
+      return;
+    }
+
+    let blob = bs1BlobKeyRef.current === bs1DataKey ? bs1BlobRef.current : null;
+    if (!blob) {
+      const loadingToast = toast.loading("Préparation de l'impression…");
+      try {
+        blob = await medicalDocumentsApi.generatePdfForDownload(JSON.parse(bs1DataKey));
+      } catch (error) {
+        toast.error("Impossible d'imprimer", {
+          description: error instanceof ApiError ? error.message : "Une erreur est survenue",
+          duration: 4000,
+        });
+        return;
+      } finally {
+        toast.dismiss(loadingToast);
+      }
+    }
+
+    // `printPdfBlob` is the one print route (N58): the bytes on screen, from its own off-screen frame on a
+    // mouse, handed to the device's viewer on a finger — where an embedded `blob:` PDF has no print at all (AC-8).
+    const outcome = await printPdfBlob(blob, buildPdfFileName());
+    if (outcome === "delivered") {
+      toast.info("Document ouvert", {
+        description: "Utilisez l'impression de la visionneuse de votre appareil pour l'imprimer sur le formulaire pré-imprimé.",
+        duration: 5000,
+      });
+    }
+  };
+
   /**
    * Print the document — **the bytes the server renders, never a clone of the A4 block on screen**.
    *
@@ -1521,6 +2060,14 @@ export function DocumentEditorContent() {
   const handlePrint = async () => {
     if (saving) {
       return; // Prevent action while saving
+    }
+
+    // Both official forms preview as the SERVER-rendered PDF in an iframe, not as a `<Card>` — there is no HTML
+    // to clone, so Print sends that same PDF (K4). Reaching the DOM path here is the defect that made
+    // « Imprimer » fail silently on the one document a conventionné dentist prints all day.
+    if (isOfficialForm) {
+      void printBulletinPdf();
+      return;
     }
 
     if (!patientData) {
@@ -1624,7 +2171,9 @@ export function DocumentEditorContent() {
 
     if (!selectedPatient || !patientData) {
       toast.error("Patient requis", {
-        description: "Sélectionnez un patient avant d'enregistrer le document.",
+        description: patientOptional
+          ? "Choisissez un patient pour enregistrer le bulletin."
+          : "Sélectionnez un patient avant d'enregistrer le document.",
         duration: 3000,
       })
       return
@@ -1634,6 +2183,17 @@ export function DocumentEditorContent() {
 
     // No « destinataire requis » refusal any more: a lettre de liaison has no recipient field to fill, so the
     // only thing that guard could do is refuse every letter this editor can now write.
+
+    // K2 — the same refusal the disabled button already explains above the form. Kept as a guard rather than
+    // relying on `disabled` alone: this function is also reachable by keyboard submit, and the authoritative gate
+    // is the server's (`BulletinCnamValidation`) — this only spares the round trip and keeps the wording identical.
+    if (officialFormBlocked) {
+      toast.error(documentType === "arret-travail" ? "Arrêt de travail incomplet" : "Bulletin de soins incomplet", {
+        description: officialFormProblems.map((p) => p.message).join(" "),
+        duration: 6000,
+      })
+      return
+    }
 
     setSaving(true)
     try {
@@ -1678,6 +2238,10 @@ export function DocumentEditorContent() {
         // a figure on the paper cannot disagree with the rows above it.
         content.acts = honorairesContentActs(formFields.honorairesActs)
         content.note = formFields.honorairesNote
+      } else if (documentType === "bulletin-cnam") {
+        Object.assign(content, buildBulletinContent(patientData))
+      } else if (documentType === "arret-travail") {
+        Object.assign(content, buildArretContent(patientData))
       }
 
       const contentJson = JSON.stringify(content)
@@ -1777,6 +2341,10 @@ export function DocumentEditorContent() {
         return "Certificat médical"
       case "honoraires":
         return "Note d'honoraires"
+      case "bulletin-cnam":
+        return "Bulletin de soins CNAM"
+      case "arret-travail":
+        return "Arrêt de travail"
       default:
         return "Document"
     }
@@ -1784,6 +2352,80 @@ export function DocumentEditorContent() {
 
   const patientData = patientRecord?.id === selectedPatient ? patientRecord : undefined
   const patientAge = patientData ? calculateAge(patientData.dateOfBirth) : null
+
+  // ---- CNAM BS1 live preview (bulletin-cnam only) ----
+  // Embed the real generated BS1 PDF in the preview pane, regenerated ~800ms after editing pauses,
+  // via the same medicalDocumentsApi.generatePdfForDownload(buildDocumentData()) the Download button uses.
+  /** The preview as page images (object URLs), drawn from the PDF — never the browser's PDF viewer. */
+  const [bs1PreviewShots, setBs1PreviewShots] = useState<string[] | null>(null)
+  const [bs1PreviewLoading, setBs1PreviewLoading] = useState(false)
+  const [bs1PreviewError, setBs1PreviewError] = useState(false)
+  /** Bumped by « Réessayer » to re-run a failed render without a make-believe edit. */
+  const [bs1PreviewRetry, setBs1PreviewRetry] = useState(0)
+  const bs1ShotsRef = useRef<string[]>([])
+  // The blob behind that URL. Kept because where the frame cannot render it, the file itself is the answer
+  // (AC-8) and `downloadBlob` takes bytes, not a `blob:` URL — re-fetching one we already hold would be silly.
+  const bs1BlobRef = useRef<Blob | null>(null)
+  /** The form data that blob was built from — « Imprimer » reuses it only while the form still matches. */
+  const bs1BlobKeyRef = useRef<string | null>(null)
+
+  // Serialized snapshot of the inputs that feed the BS1 PDF; the effect re-runs only when it changes.
+  // null when no patient is selected (buildDocumentData() returns null) — short-circuits without an API call (AC-5).
+  const bs1DocumentData = isOfficialForm ? buildDocumentData() : null
+  const bs1DataKey = bs1DocumentData ? JSON.stringify(bs1DocumentData) : null
+
+  useEffect(() => {
+    if (!isOfficialForm) return
+    // No patient / missing required data → neutral state, no API call (AC-5).
+    if (!bs1DataKey) {
+      setBs1PreviewLoading(false)
+      setBs1PreviewError(false)
+      return
+    }
+    let cancelled = false
+    // Debounce: regenerate ~800ms after edits pause. Cleanup cancels a pending/in-flight render so a
+    // superseded response never overwrites a newer one (AC-3) and none runs after unmount/type change.
+    const timer = setTimeout(async () => {
+      setBs1PreviewLoading(true)
+      setBs1PreviewError(false)
+      try {
+        const blob = await medicalDocumentsApi.generatePdfForDownload(JSON.parse(bs1DataKey))
+        if (cancelled) return
+        bs1BlobRef.current = blob
+        bs1BlobKeyRef.current = bs1DataKey
+        const images = await renderPdfShots(blob, documentType === "bulletin-cnam" ? bulletinPreviewShots : () => [{ page: 0 }])
+        if (cancelled) return
+        const urls = images.map((image) => URL.createObjectURL(image))
+        // Revoke the previous images so blobs don't leak (AC-3).
+        bs1ShotsRef.current.forEach((u) => URL.revokeObjectURL(u))
+        bs1ShotsRef.current = urls
+        setBs1PreviewShots(urls)
+      } catch {
+        // Keep the last good preview; surface the error state (AC-4). Next successful edit recovers.
+        if (!cancelled) setBs1PreviewError(true)
+      } finally {
+        if (!cancelled) setBs1PreviewLoading(false)
+      }
+    }, 800)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [bs1DataKey, documentType, bs1PreviewRetry])
+
+  const retryBs1Preview = () => {
+    setBs1PreviewError(false)
+    setBs1PreviewLoading(true)
+    setBs1PreviewRetry((n) => n + 1)
+  }
+
+  // Revoke the last preview object URL on unmount to avoid leaking the blob.
+  useEffect(() => {
+    return () => {
+      bs1ShotsRef.current.forEach((u) => URL.revokeObjectURL(u))
+      bs1ShotsRef.current = []
+    }
+  }, [])
 
   return (
     // `flex-1 min-h-0`, not `h-screen`: this renders inside `AppShell`'s `<main>`, which is already a bounded
@@ -1841,7 +2483,7 @@ export function DocumentEditorContent() {
             {/* Patient Selection */}
             <div className="space-y-2">
               <Label htmlFor="document-patient" className="text-sm font-semibold text-foreground">
-                Patient *
+                {patientOptional ? "Patient" : "Patient *"}
               </Label>
               <PatientPicker
                 id="document-patient"
@@ -1864,8 +2506,8 @@ export function DocumentEditorContent() {
               )}
             </div>
 
-            {/* Cabinet de groupe A1 — who signs. Only at 2+ dentists: a one-dentist cabinet sees what it always saw. */}
-            {groupPractice && (
+            {/* Cabinet de groupe A1 — who signs, at 2+ dentists; the two CNAM forms ask it as « Praticien traitant ». */}
+            {groupPractice && !isOfficialForm && (
               <PractitionerSelect
                 ref={doctorFieldRef}
                 id="issuing-doctor"
@@ -2292,10 +2934,345 @@ export function DocumentEditorContent() {
             )}
 
 
+            {documentType === "arret-travail" && (
+              <div className="space-y-5">
+                {/*
+                  The treating practitioner FIRST, chosen — never `doctors[0]`. His name, his quality and his code
+                  are printed on the certificate and are what the caisse attributes the arret to, so the K3 lesson
+                  applies here from the start rather than after the first misattributed form.
+                */}
+                <div className="space-y-2">
+                  {officialDoctorPicker("arretDoctor", (d) =>
+                    d.codeProfessionnelSante
+                      ? d.codeProfessionnelSante
+                      : d.ordreNumberCnomdt
+                        ? `CNOMDT ${d.ordreNumberCnomdt}`
+                        : "sans code ni n° d'ordre",
+                  )}
+                  {doctorCodeField("arretDoctorCode")}
+                </div>
+
+                {/* The duration IS the document. `sm:grid-cols-2`, so one-up below — two number fields side by
+                    side at 320 px leaves neither readable. */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="arretDays" className="text-sm font-semibold text-foreground">
+                      Durée de l&apos;arrêt (en jours)
+                    </Label>
+                    <Input
+                      id="arretDays"
+                      type="number"
+                      min="1"
+                      max={ARRET_MAX_DAYS}
+                      placeholder="Ex : 5"
+                      value={arretFields.days}
+                      onChange={(e) => setArretFields({ ...arretFields, days: e.target.value })}
+                      className="h-11 md:text-sm"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="arretFrom" className="text-sm font-semibold text-foreground">
+                      À compter du
+                    </Label>
+                    <Input
+                      id="arretFrom"
+                      type="date"
+                      value={arretFields.fromDate}
+                      onChange={(e) => setArretFields({ ...arretFields, fromDate: e.target.value })}
+                      className="h-11 md:text-sm"
+                    />
+                  </div>
+                </div>
+
+                {/* « Sorties autorisées » — one statement made of a box and two hours, so both or neither. The
+                    server refuses half of it; this is the visual half of that rule. */}
+                <details className="rounded-lg border">
+                  <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold text-foreground">
+                    Sorties autorisées (facultatives)
+                  </summary>
+                  <div className="grid grid-cols-1 gap-4 px-4 pb-4 pt-1 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label htmlFor="arretOutFrom" className="text-sm font-semibold text-foreground">
+                        De (heure)
+                      </Label>
+                      <Input
+                        id="arretOutFrom"
+                        type="number"
+                        min="0"
+                        max="23"
+                        placeholder="Ex : 10"
+                        value={arretFields.outingsFrom}
+                        onChange={(e) => setArretFields({ ...arretFields, outingsFrom: e.target.value })}
+                        className="h-11 md:text-sm"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="arretOutTo" className="text-sm font-semibold text-foreground">
+                        À (heure)
+                      </Label>
+                      <Input
+                        id="arretOutTo"
+                        type="number"
+                        min="0"
+                        max="23"
+                        placeholder="Ex : 16"
+                        value={arretFields.outingsTo}
+                        onChange={(e) => setArretFields({ ...arretFields, outingsTo: e.target.value })}
+                        className="h-11 md:text-sm"
+                      />
+                    </div>
+                  </div>
+                </details>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="arretTrauma" className="text-sm font-semibold text-foreground">
+                      En cas de traumatisme
+                    </Label>
+                    {/* An empty-string value is not selectable in a Radix Select, so « aucun » is its own explicit
+                        option rather than a blank item — and it is the default, because most arrets are not
+                        traumatic and the form leaves all three boxes empty then. */}
+                    <Select
+                      value={arretFields.traumaCause || "none"}
+                      onValueChange={(v) => setArretFields({ ...arretFields, traumaCause: v === "none" ? "" : v })}
+                    >
+                      <SelectTrigger id="arretTrauma" className="h-11 w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Aucun / sans objet</SelectItem>
+                        {TRAUMA_CAUSES.map((cause) => (
+                          <SelectItem key={cause} value={cause}>
+                            {TRAUMA_CAUSE_LABELS_FR[cause as TraumaCause]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="arretHosp" className="text-sm font-semibold text-foreground">
+                      Hospitalisé pendant l&apos;arrêt&nbsp;?
+                    </Label>
+                    {/* Three states, and « Non renseigné » is the default: ticking « Non » by default would make
+                        the software assert a clinical fact nobody entered, on a form that decides an indemnity. */}
+                    <Select
+                      value={arretFields.hospitalised || "unknown"}
+                      onValueChange={(v) =>
+                        setArretFields({ ...arretFields, hospitalised: v === "unknown" ? "" : v })
+                      }
+                    >
+                      <SelectTrigger id="arretHosp" className="h-11 w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="unknown">Non renseigné</SelectItem>
+                        <SelectItem value="false">Non</SelectItem>
+                        <SelectItem value="true">Oui (joindre l&apos;attestation)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="arretMotif" className="text-sm font-semibold text-foreground">
+                    Motif (dossier interne — non imprimé)
+                  </Label>
+                  <Textarea
+                    id="arretMotif"
+                    rows={2}
+                    placeholder="Ex : avulsion de 38, œdème post-opératoire"
+                    value={arretFields.motif}
+                    onChange={(e) => setArretFields({ ...arretFields, motif: e.target.value })}
+                    className="md:text-sm"
+                  />
+                  {/* Stated, because a field that looks like every other field and behaves differently is a trap:
+                      the practitioner needs to know the employer will not read this. */}
+                  <p className="text-xs text-muted-foreground">
+                    Conservé dans le dossier du patient, <strong>jamais imprimé</strong> sur le certificat&nbsp;: le
+                    recto du formulaire P 061 est remis à l&apos;employeur et ne porte aucun diagnostic.
+                  </p>
+                </div>
+
+                <p className="rounded-md bg-muted/40 p-3 text-xs text-muted-foreground">
+                  L&apos;identité du patient (identifiant unique, nom, date de naissance, adresse, code postal,
+                  téléphone) est reprise automatiquement de sa fiche et pré-remplie sur la partie
+                  «&nbsp;assuré social&nbsp;» du formulaire. Les deux signatures et le cachet restent à apposer sur
+                  le papier.
+                </p>
+              </div>
+            )}
+
+            {documentType === "bulletin-cnam" && (
+              <div className="space-y-5">
+                {/*
+                  K3 — the treating practitioner, chosen. First field of the bulletin, because its code
+                  conventionnel is stamped on **every** act row of the printed form and it used to be
+                  `doctors[0]` with nothing on screen naming anyone.
+                  Kept visible even in a single-dentist cabinet (pre-filled, not hidden): what the form asserts
+                  about who performed the acts should be readable before it is printed, not inferred.
+                */}
+                <div className="space-y-2">
+                  {officialDoctorPicker("bulletinDoctor", (d) => d.codeProfessionnelSante || "sans code conventionnel")}
+                  {/* No code on file: typed here, it prints on every act row and is saved to his settings. */}
+                  {showDoctorCodeField ? (
+                    doctorCodeField("bulletinDoctorCode")
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Son code conventionnel est imprimé sur chaque ligne d&apos;acte du formulaire.
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-3">
+                  <Label className="text-sm font-semibold text-foreground">Actes (depuis les soins dentaires)</Label>
+                  {dentalRecordsFailed ? (
+                    <CatalogLoadFailed
+                      label="Les soins du patient"
+                      onRetry={() => setDentalRecordsReload((n) => n + 1)}
+                    />
+                  ) : (
+                    <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => setSeancePickerOpen(true)} disabled={!selectedPatient || dentalRecordsLoading || dentalRecords.length === 0}>
+                      {dentalRecordsLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Search className="w-4 h-4 mr-2" />}
+                      {dentalRecordsLoading ? "Chargement des soins…" : `Pré-remplir depuis les soins (${dentalRecords.length})`}
+                    </Button>
+                  )}
+                  <BulletinSeancesDialog
+                    open={seancePickerOpen}
+                    onOpenChange={setSeancePickerOpen}
+                    records={dentalRecords}
+                    existingActs={bulletinFields.acts}
+                    failed={dentalRecordsFailed}
+                    onRetry={() => setDentalRecordsReload((n) => n + 1)}
+                    onConfirm={addSeancesToBulletin}
+                  />
+
+                  {bulletinFields.acts.length === 0 ? (
+                    <EmptyState
+                      size="compact"
+                      icon={ClipboardList}
+                      chipClassName={zoneChipClass(ZONES.clinical)}
+                      title="Aucun acte sur ce bulletin"
+                      description="Pré-remplissez depuis les soins enregistrés du patient, ou ajoutez une ligne à la main."
+                      action={
+                        <Button type="button" variant="outline" size="sm" onClick={addBulletinAct}>
+                          <Plus className="w-4 h-4 mr-2" />
+                          Ajouter un acte
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      {bulletinFields.acts.map((act, index) => {
+                        // K1: the catalogue row behind this act's code, if the code is one of ours. `undefined`
+                        // for a hand-typed code and for every act of a pre-K1 bulletin (stored mnemonics).
+                        const catalogAct = dentalActFor(act.codeActe)
+                        const prothese = printsInProtheses(act, catalogAct)
+                        return (
+                        <div key={index} className="p-3 border rounded-lg space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-medium text-muted-foreground">
+                              Acte {index + 1}
+                              {prothese && <> · {bs1TableLabel(PROTHESE_SECTION)}</>}
+                            </span>
+                            <Button type="button" variant="ghost" size="sm" className="h-7 w-7 p-0" aria-label={`Retirer l'acte ${index + 1}`} onClick={() => setBulletinFields((p) => ({ ...p, acts: p.acts.filter((_, i) => i !== index) }))}>
+                              <X className="w-4 h-4" />
+                            </Button>
+                          </div>
+                          {/*
+                            Same collapse as the other four grids (defect #3), plus the `md:text-sm` prefix on
+                            every field (defect #4): `ui/input.tsx` ships `text-base md:text-sm` precisely so
+                            iOS Safari does not zoom a focused field — and it never zooms back out. An
+                            UNPREFIXED `text-sm` from a call site is in the same tailwind-merge group, so it
+                            *removes* the primitive's `text-base` and the field is 14px at every width.
+
+                            ⚠️ The child below needs `col-span-1 sm:col-span-2`: a `span 2` item in a
+                            one-column grid creates an implicit second column, which would break the row rather
+                            than let it stack.
+                          */}
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">
+                              <span>Date</span>
+                              <Input type="date" value={act.date} onChange={(e) => updateBulletinAct(index, "date", e.target.value)} className="h-9 md:text-sm" />
+                            </label>
+                            <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">
+                              <span>Dent(s)</span>
+                              <Input placeholder="ex. 36" value={act.teeth} onChange={(e) => updateBulletinAct(index, "teeth", e.target.value)} className="h-9 md:text-sm" />
+                            </label>
+                            <div className="col-span-1 grid min-w-0 gap-1 sm:col-span-2">
+                              <span aria-hidden className="text-xs text-muted-foreground">Code de l&apos;acte</span>
+                              <div className="flex gap-2">
+                                <CnamActCombobox
+                                  ariaLabel={`Code de l'acte ${index + 1}`}
+                                  value={act.codeActe}
+                                  onChange={(text) => updateBulletinAct(index, "codeActe", text)}
+                                  onPick={(entry) => selectDentalAct(index, entry)}
+                                  catalog={dentalActCatalog}
+                                  loading={dentalActCatalogLoading}
+                                  failedNotice={
+                                    dentalActCatalogFailed ? (
+                                      <CatalogLoadFailed
+                                        label="Le catalogue des actes dentaires"
+                                        onRetry={() => setDentalActCatalogReload((n) => n + 1)}
+                                      />
+                                    ) : undefined
+                                  }
+                                />
+                              </div>
+                            </div>
+                            <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">
+                              <span>Cotation</span>
+                              <Input placeholder="ex. D 23" value={act.cotation} onChange={(e) => updateBulletinAct(index, "cotation", e.target.value)} className="h-9 md:text-sm" />
+                            </label>
+                            <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">
+                              <span>Honoraires (DT)</span>
+                              <Input inputMode="decimal" placeholder="ex. 69" value={act.honoraires} onChange={(e) => updateBulletinAct(index, "honoraires", e.target.value)} className="h-9 md:text-sm" />
+                            </label>
+                          </div>
+                          {catalogAct && <p className="text-xs text-muted-foreground">{catalogAct.designationFr}</p>}
+                          {/* K1's free win, on the row this time: `RequiresAccordPrealable` is correctly seeded
+                              and was consumed by nothing outside its own admin table. Now that the bulletin reads
+                              this catalogue it costs nothing to say so — and an act sent without the accord is a
+                              claim the caisse refuses. Derived from the code at render time, never persisted:
+                              nothing on the BS1 carries the flag, and it is per-clinic and correctable. */}
+                          {catalogAct?.requiresAccordPrealable && (
+                            <p className="text-xs text-warning-ink">
+                              Accord préalable requis&nbsp;— joignez la demande avant d&apos;envoyer ce bulletin.
+                            </p>
+                          )}
+                        </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  <Button type="button" variant="outline" size="sm" className="w-full" onClick={addBulletinAct}>
+                    <Plus className="w-4 h-4 mr-2" />
+                    Ajouter un acte
+                  </Button>
+                </div>
+              </div>
+            )}
+
             <Separator />
 
             {/* Actions */}
             <div className="space-y-3 pt-2">
+              {/* K2 — why Save is unavailable, as visible text above the button (arrêt only; the bulletin has no banner). */}
+              {arretBlocked && (
+                <div
+                  role="status"
+                  className="space-y-2 rounded-lg border border-warning/40 bg-warning-wash p-3"
+                >
+                  <p className="text-xs font-medium text-warning-ink">
+                    Arrêt de travail incomplet — la caisse le refuserait :
+                  </p>
+                  <ul className="list-disc space-y-1 ps-4 text-xs text-warning-ink">
+                    {arretProblems.map((problem) => (
+                      <li key={problem.key}>{problem.message}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {documentLoadFailed && (
                 <LoadFailureNotice
                   message="Le document enregistré n'a pas pu être chargé."
@@ -2306,7 +3283,7 @@ export function DocumentEditorContent() {
               <Button
                 className="w-full h-11 bg-primary hover:bg-primary/90 text-base font-medium"
                 onClick={() => handleSave()}
-                disabled={saving || loadingDocument || documentLoadFailed || !selectedPatient}
+                disabled={saving || loadingDocument || documentLoadFailed || (!selectedPatient && !patientOptional) || arretBlocked}
               >
                 <Save className="w-4 h-4 mr-2" />
                 {loadingDocument
@@ -2330,9 +3307,9 @@ export function DocumentEditorContent() {
                 controls below this. Two doors instead, both stated.
 
                 ⚠️ « Voir le document » frames the **server-rendered PDF** (`DocumentPreviewDialog`), never a
-                second HTML rendering of a legal document — see that component. It used to be withheld for the
-                two official CNAM forms, whose paper was a pre-printed overlay `GET /medical-documents/{id}/pdf`
-                cannot render; with those withdrawn, every remaining type renders through it.
+                second HTML rendering of a legal document — see that component. It is withheld for the two
+                official CNAM forms, whose paper is the pre-printed overlay their own « Imprimer » produces
+                and which `GET /medical-documents/{id}/pdf` cannot render.
               */}
               {documentId && selectedPatient && (
                 <div className="space-y-2 rounded-lg border bg-muted/40 p-3" role="status">
@@ -2343,16 +3320,18 @@ export function DocumentEditorContent() {
                   {/* `flex-wrap` + a real basis on each: two French labels that can neither shrink nor wrap
                       measure past this panel at 320 px — the `RecordSection` trap, one surface over. */}
                   <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="min-w-0 shrink grow basis-40 coarse:h-11"
-                      onClick={() => setSavedPreviewOpen(true)}
-                    >
-                      <FileText className="mr-2 h-4 w-4 shrink-0" />
-                      Voir le document
-                    </Button>
+                    {!isOfficialForm && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-w-0 shrink grow basis-40 coarse:h-11"
+                        onClick={() => setSavedPreviewOpen(true)}
+                      >
+                        <FileText className="mr-2 h-4 w-4 shrink-0" />
+                        Voir le document
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="outline"
@@ -2400,7 +3379,7 @@ export function DocumentEditorContent() {
                   variant="outline"
                   className="h-11 bg-transparent"
                   onClick={() => handlePrint()}
-                  disabled={!patientData || saving}
+                  disabled={(!patientData && !patientOptional) || saving}
                 >
                   <Printer className="w-4 h-4 mr-2" />
                   Imprimer
@@ -2418,7 +3397,7 @@ export function DocumentEditorContent() {
                      Same colour in both themes, and it follows the palette when the palette moves. */
                   className="h-11 border-success bg-transparent text-success hover:bg-success-wash"
                   onClick={() => handleDownloadPdf()}
-                  disabled={!patientData || saving}
+                  disabled={(!patientData && !patientOptional) || saving}
                 >
                   <Download className="w-4 h-4 mr-2" />
                   Télécharger PDF
@@ -2435,6 +3414,18 @@ export function DocumentEditorContent() {
                   </Button>
                 )}
               </div>
+              {/* Says why rather than just omitting the control: a button that was there yesterday and is gone
+                  today reads as a bug. See `wordExportSupported`. ⚠️ Gated on the withdrawal too: with Word
+                  offered nowhere, singling out the two CNAM forms for lacking it explains a contrast the
+                  reader can no longer see. */}
+              {WORD_EXPORT_OFFERED && !wordExportSupported && (
+                <p className="text-xs text-muted-foreground">
+                  {documentType === "arret-travail"
+                    ? "L'arrêt de travail n'a pas d'export Word : c'est une impression sur le formulaire officiel CNAM P 061."
+                    : "Le bulletin de soins n'a pas d'export Word : c'est une impression sur le formulaire officiel BS1."}{" "}
+                  Utilisez «&nbsp;Télécharger PDF&nbsp;» ou «&nbsp;Imprimer&nbsp;».
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -2445,6 +3436,93 @@ export function DocumentEditorContent() {
             a hand-written dark twin. */}
         <div className="min-w-0 flex-1 bg-gradient-to-br from-muted to-accent/60 p-4 xl:overflow-y-auto xl:p-12">
           <div className="max-w-4xl mx-auto">
+            {isOfficialForm ? (
+              <>
+                <div className="mb-6 flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">Aperçu du document</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {documentType === "arret-travail"
+                        ? "Aperçu en direct du formulaire CNAM P 061 généré"
+                        : "Partie soins dentaires — l'impression comprend tout le bulletin"}
+                    </p>
+                  </div>
+                  <div className="text-sm text-muted-foreground">Format A4</div>
+                </div>
+
+                {/*
+                  `.light` — a document surface, not app chrome (AC-39, see the `@custom-variant dark` comment
+                  at the top of globals.css). The variant is `&:is(.dark *):not(:is(.light, .light *))`, so this
+                  subtree keeps the light palette *and* stops every `dark:` utility inside it. That is the point:
+                  the BS1 the patient files at the CNAM is black on white, and a preview that renders it on slate
+                  in dark mode is showing the dentist something other than what will be printed. It is also why
+                  the `dark:bg-slate-900` this element used to carry is gone rather than merely overridden — the
+                  variant makes it inert, and a class that cannot fire is a class that misleads the next reader.
+                */}
+                <div className="light relative flex min-h-96 flex-col overflow-hidden rounded-lg bg-white shadow-2xl">
+                  {!patientData && !patientOptional ? (
+                    <div className="flex-1 flex flex-col items-center justify-center gap-3 p-12 text-center">
+                      <FileText className="w-12 h-12 text-muted-foreground/40" />
+                      <p className="text-sm text-muted-foreground">
+                        Sélectionnez un patient pour afficher l&apos;aperçu de l&apos;arrêt de travail.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      {bs1PreviewShots ? (
+                        <div className="flex flex-col divide-y">
+                          {bs1PreviewShots.map((url, i) => (
+                            // eslint-disable-next-line @next/next/no-img-element -- a local object URL, nothing to optimise
+                            <img
+                              key={url}
+                              src={url}
+                              alt={i === 0 ? officialFormPreviewTitle : `${officialFormPreviewTitle} — suite ${i}`}
+                              className="block h-auto w-full"
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="flex-1 flex flex-col items-center justify-center gap-3 p-12 text-center">
+                          {bs1PreviewError && !bs1PreviewLoading ? (
+                            <>
+                              <FileText className="w-12 h-12 text-destructive" />
+                              <p className="text-sm font-medium text-foreground">Impossible de générer l&apos;aperçu du PDF</p>
+                              <Button type="button" variant="outline" size="sm" onClick={retryBs1Preview}>
+                                Réessayer
+                              </Button>
+                            </>
+                          ) : (
+                            !bs1PreviewLoading && (
+                              <p className="text-sm text-muted-foreground">Préparation de l&apos;aperçu…</p>
+                            )
+                          )}
+                        </div>
+                      )}
+
+                      {bs1PreviewLoading && (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-card/70 backdrop-blur-sm">
+                          <Loader2 className="w-8 h-8 animate-spin text-primary" />
+                          <p className="text-sm text-muted-foreground">Génération de l&apos;aperçu…</p>
+                        </div>
+                      )}
+
+                      {/* The theme's destructive family; inside the `.light` island these resolve to the light palette. */}
+                      {bs1PreviewError && !bs1PreviewLoading && bs1PreviewShots && (
+                        <div className="absolute inset-x-0 top-0 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-destructive/25 bg-destructive-wash px-4 py-2">
+                          <p className="text-xs text-destructive text-center">
+                            Impossible de mettre à jour l&apos;aperçu — dernière version affichée.
+                          </p>
+                          <Button type="button" variant="outline" size="sm" onClick={retryBs1Preview}>
+                            Réessayer
+                          </Button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
             <div className="mb-6 flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-muted-foreground">Aperçu du document</p>
@@ -2464,9 +3542,8 @@ export function DocumentEditorContent() {
               on which `p-16` would again leave only ~276px of content. 40px is ~7.5 % of 532px — about what a
               real A4's 2cm margin is — where 24px would read as no margin at all.
 
-              `.light` — the document surface (AC-39; see the `@custom-variant dark` comment in globals.css,
-              which still names the CNAM overlay this file no longer renders). `bg-white` stays and the
-              `dark:bg-slate-900` twin goes: a certificat
+              `.light` — the second document surface (AC-39; see the BS1 wrapper above and the `@custom-variant
+              dark` comment in globals.css). `bg-white` stays and the `dark:bg-slate-900` twin goes: a certificat
               médical that is white-on-black on screen and black-on-white on paper is not a preview of anything.
             */}
             <Card
@@ -2715,6 +3792,8 @@ export function DocumentEditorContent() {
               </div>
               {letterheadPaper.footer && <img src={letterheadPaper.footer.url} alt="" className="block w-full" />}
             </Card>
+              </>
+            )}
           </div>
         </div>
         </div>
