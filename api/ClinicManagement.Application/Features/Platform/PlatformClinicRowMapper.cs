@@ -32,6 +32,16 @@ public static class PlatformClinicRowMapper
     /// </summary>
     public const string NoEntitlementLabel = "Aucun abonnement";
 
+    /// <summary>A cabinet's subscription state, or null with no entitlement — there is no date or flag to read (FR-13).</summary>
+    public static SubscriptionStatus? StatusOf(PlatformClinicRow row, DateTime clinicToday) =>
+        row.HasEntitlement
+            ? SubscriptionStateReader.Read(
+                row.SubscriptionEndsOn,
+                row.SubscriptionIsSuspended,
+                clinicToday,
+                row.LatestCoverKind == SubscriptionPeriodKind.Trial)
+            : null;
+
     /// <param name="adminEmail">
     /// The cabinet's administrator, resolved by its caller — batched over the page in the list, singly in the fiche.
     /// It is a parameter rather than a member of <see cref="PlatformClinicRow"/> because that record is the one
@@ -52,15 +62,7 @@ public static class PlatformClinicRowMapper
         ArgumentNullException.ThrowIfNull(row);
         var relayReading = ClinicRelayHealth.Read(relay, nowUtc);
 
-        // A cabinet with no entitlement has no state to derive: the reader answers about a date and a suspension
-        // flag, and there are neither. Saying so is the whole point (FR-13).
-        var status = row.HasEntitlement
-            ? SubscriptionStateReader.Read(
-                row.SubscriptionEndsOn,
-                row.SubscriptionIsSuspended,
-                clinicToday,
-                row.LatestCoverKind == SubscriptionPeriodKind.Trial)
-            : null;
+        var status = StatusOf(row, clinicToday);
 
         return new PlatformClinicRowDto(
             ClinicId: row.ClinicId,

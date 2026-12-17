@@ -95,4 +95,27 @@ public class ClinicClockTests
         Assert.Equal(new DateTime(2026, 7, 15, 8, 30, 0, DateTimeKind.Utc), asUtc);
         Assert.Equal(wallClock, ClinicClock.ToClinicLocal(asUtc));
     }
+
+    [Theory]
+    [InlineData(2026, 12, 14, 2026, 12, 14)]
+    [InlineData(2026, 12, 17, 2026, 12, 14)]
+    [InlineData(2026, 12, 20, 2026, 12, 14)]
+    [InlineData(2027, 1, 1, 2026, 12, 28)]
+    public void A_Week_Starts_On_Monday_Even_From_A_Sunday(int y, int m, int d, int ey, int em, int ed)
+    {
+        Assert.Equal(new DateTime(ey, em, ed), ClinicClock.WeekStart(new DateTime(y, m, d)));
+    }
+
+    [Theory]
+    [InlineData("2026-12-17", true)]
+    [InlineData(" 2026-12-17 ", true)]
+    [InlineData("17/12/2026", false)]
+    [InlineData("2026-13-01", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void A_Day_Key_Parses_Only_As_Aaaa_Mm_Jj(string? key, bool valid)
+    {
+        Assert.Equal(valid, ClinicClock.TryParseDayKey(key, out var day));
+        Assert.Equal(valid ? new DateTime(2026, 12, 17) : default, day);
+    }
 }

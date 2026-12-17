@@ -66,10 +66,12 @@ public static class PlatformCounterPass
         // morning — poisoning `sort=activity` and the « dormant » filter on exactly the cabinet the filter had
         // just surfaced, which is the « responding to the signal destroys the signal » failure the console
         // exclusion was written to prevent, at far greater magnitude.
-        return !userId.StartsWith(AuditActor.ProcessPrefix, StringComparison.Ordinal)
-               && !userId.StartsWith(AuditActor.ConsolePrefix, StringComparison.Ordinal)
-               && !userId.StartsWith(AuditActor.RestorePrefix, StringComparison.Ordinal);
+        return !NonCabinetActorPrefixes.Any(prefix => userId.StartsWith(prefix, StringComparison.Ordinal));
     }
+
+    /// <summary>The actor prefixes that are not a person at the cabinet: a job, the console, a restore.</summary>
+    public static readonly IReadOnlyList<string> NonCabinetActorPrefixes =
+        [AuditActor.ProcessPrefix, AuditActor.ConsolePrefix, AuditActor.RestorePrefix];
 
     /// <summary>
     /// Counts one cabinet's activity over an inclusive UTC window.

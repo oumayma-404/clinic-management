@@ -91,6 +91,19 @@ public static class ClinicClock
     public static (DateTime From, DateTime ToInclusive) LocalDayRangeUtc(DateTime clinicLocalDate) =>
         (StartOfLocalDayUtc(clinicLocalDate), LastTickOfLocalDayUtc(clinicLocalDate));
 
+    /// <summary>An `AAAA-MM-JJ` key back to its clinic-local day, or false.</summary>
+    public static bool TryParseDayKey(string? dayKey, out DateTime clinicLocalDate)
+    {
+        var parsed = DateTime.TryParseExact(
+            dayKey?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day);
+        clinicLocalDate = parsed ? day.Date : default;
+        return parsed;
+    }
+
+    /// <summary>Monday of the clinic-local week holding <paramref name="clinicLocalDate"/>.</summary>
+    public static DateTime WeekStart(DateTime clinicLocalDate) =>
+        clinicLocalDate.Date.AddDays(-(((int)clinicLocalDate.DayOfWeek + 6) % 7));
+
     /// <summary>
     /// « Aujourd'hui » as an inclusive UTC range — the <b>single authority</b> for what a query means by today
     /// (AC-P6.2). Every read that used to default to <c>DateTime.UtcNow.Date</c> ran the clinic's day from 01:00

@@ -967,3 +967,128 @@ export async function fetchNewsAudience(token: string): Promise<PlatformNewsAudi
 export async function fetchNewsHistory(token: string): Promise<PlatformNewsBroadcast[]> {
   return consoleFetch<PlatformNewsBroadcast[]>("/platform/news", { token });
 }
+
+// ── « Utilisation » (console-usage-live) ───────────────────────────────────────────────────────────────────────
+
+/** One Tunisian day of every cabinet's use, computed by the server when the page asks. No patient, no amount. */
+export interface PlatformUsage {
+  /** `AAAA-MM-JJ`. */
+  usageDay: string;
+  dayLabel: string;
+  previousUsageDay: string;
+  /** Null when `usageDay` is today. */
+  nextUsageDay: string | null;
+  computedAt: string;
+  usageFigures: PlatformUsageFigures;
+  /** Cabinets that recorded something or opened the app that day, busiest first. */
+  usageCabinets: PlatformUsageCabinet[];
+  idleCabinets: { clinicId: string; name: string }[];
+  /** The 8 days ending on `usageDay`, all cabinets. */
+  lastDayCounts: { usageDay: string; dayLabel: string; actionCount: number }[];
+  /** Monday → `usageDay`; each week row's `dayActionCounts` lines up with it. */
+  weekDayLabels: string[];
+  usageWeekRows: PlatformUsageWeekRow[];
+  /** Since the salle d'attente's first use, per cabinet. */
+  waitingRoomRows: PlatformUsageWaitingRoomRow[];
+  totalsRows: PlatformUsageTotalsRow[];
+}
+
+export interface PlatformUsageFigures {
+  workedClinicCount: number;
+  clinicCount: number;
+  actionCount: number;
+  arrivedCount: number;
+  calledInCount: number;
+  averageWaitMinutes: number | null;
+  weekToDateCount: number;
+  sameDaysLastWeekCount: number;
+}
+
+export interface PlatformUsageCabinet {
+  clinicId: string;
+  name: string;
+  city: string | null;
+  /** « Payé jusqu'au 02/01/2028 », « Essai jusqu'au 19/12/2026 »… built server-side. */
+  coverLabel: string;
+  actionCount: number;
+  firstActionAt: string | null;
+  lastActionAt: string | null;
+  actionHours: { actionHour: number; actionCount: number }[];
+  /** Who acted (busiest first), then who only opened the app (`actionCount` 0). */
+  staffAccounts: PlatformUsageStaff[];
+  actionKinds: { label: string; actionCount: number }[];
+  dayAppointments: PlatformUsageAppointments;
+  dayWaitingRoom: PlatformUsageWait;
+}
+
+export interface PlatformUsageStaff {
+  staffName: string;
+  staffRole: string;
+  actionCount: number;
+  firstActionAt: string | null;
+  lastActionAt: string | null;
+  deviceLabel: string | null;
+  /** The session's last sign of life that day. */
+  lastSeenAt: string | null;
+}
+
+export interface PlatformUsageAppointments {
+  bookedCount: number;
+  doneCount: number;
+  withFicheCount: number;
+  noShowCount: number;
+  awaitingClosureCount: number;
+  upcomingCount: number;
+  cancelledCount: number;
+  setAsideCount: number;
+}
+
+export interface PlatformUsageWait {
+  arrivedCount: number;
+  calledInCount: number;
+  finishedCount: number;
+  walkInCount: number;
+  averageWaitMinutes: number | null;
+  longestWaitMinutes: number | null;
+}
+
+export interface PlatformUsageWeekRow {
+  clinicId: string;
+  name: string;
+  dayActionCounts: number[];
+  weekToDateCount: number;
+  lastWeekCount: number;
+}
+
+export interface PlatformUsageWaitingRoomRow extends PlatformUsageWait {
+  clinicId: string;
+  name: string;
+}
+
+export interface PlatformUsageTotalsRow {
+  clinicId: string;
+  name: string;
+  patients: number;
+  appointments: number;
+  upcomingAppointmentCount: number;
+  ficheCount: number;
+  devisCount: number;
+  noteCount: number;
+  documentCount: number;
+  fileCount: number;
+}
+
+/** A day that is not `AAAA-MM-JJ`, or before 2020. */
+export const USAGE_DAY_INVALID_CODE = "usage_day_invalid";
+
+/** A day after today. */
+export const USAGE_DAY_IN_FUTURE_CODE = "usage_day_in_future";
+
+/** `fresh` recomputes; otherwise the server may hand back the same day computed under 30 s ago. */
+export async function fetchUsage(token: string, day?: string, fresh = false): Promise<PlatformUsage> {
+  const query = new URLSearchParams();
+  if (day) query.set("day", day);
+  if (fresh) query.set("fresh", "true");
+  const qs = query.toString();
+  return consoleFetch<PlatformUsage>(`/platform/usage${qs ? `?${qs}` : ""}`, { token });
+}

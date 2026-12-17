@@ -41,6 +41,46 @@ export function formatDateTime(value: string | null | undefined): string {
   return date ? DATE_TIME.format(date) : EM_DASH;
 }
 
+const TIME = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: CLINIC_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const CLOCK = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: CLINIC_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+const DAY_PARTS = new Intl.DateTimeFormat("en-US", {
+  timeZone: CLINIC_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** « 09:08 », Tunis time. */
+export function formatTime(value: string | null | undefined): string {
+  const date = parse(value);
+  return date ? TIME.format(date) : EM_DASH;
+}
+
+/** « 09:08:41 », Tunis time — for a moment a reader compares with the one before it. */
+export function formatClock(value: string | null | undefined): string {
+  const date = parse(value);
+  return date ? CLOCK.format(date) : EM_DASH;
+}
+
+/** The Tunisian day of an instant as `AAAA-MM-JJ` — what a date field takes. */
+export function tunisDayKey(value: string | null | undefined): string | undefined {
+  const date = parse(value);
+  if (!date) return undefined;
+  const part = (type: Intl.DateTimeFormatPartTypes) => DAY_PARTS.formatToParts(date).find((p) => p.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
 /** Millimes, always three decimals — the product's money convention everywhere else. */
 export function formatMoney(value: number | null | undefined): string {
   return value === null || value === undefined ? EM_DASH : `${MONEY.format(value)} DT`;

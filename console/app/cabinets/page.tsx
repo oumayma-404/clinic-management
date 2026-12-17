@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { ConsoleNav } from "@/components/console-nav";
 import { ClinicPortfolio } from "@/components/clinic-portfolio";
 import { PortfolioFilters } from "@/components/portfolio-filters";
 import { PortfolioPager } from "@/components/portfolio-pager";
@@ -14,7 +14,7 @@ import {
 } from "@/lib/api/platform";
 import { formatDateTime, formatFreshness } from "@/lib/format";
 import { readSessionToken } from "@/lib/session";
-import { SignOutButton } from "./sign-out-button";
+import { single } from "@/lib/search-params";
 
 /**
  * The portfolio (`platform-console` US-2).
@@ -75,29 +75,7 @@ export default async function CabinetsPage({ searchParams }: PageProps) {
             Activité réelle de chaque cabinet. Aucun dossier patient n&apos;est accessible depuis cette console.
           </p>
         </div>
-        {/* The console's whole navigation, deliberately a few links rather than a rail (FR-7: no clinic chrome). It
-            wraps rather than collapsing behind a hamburger, because these few items fit at 320 px on two lines. */}
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/journal"
-            className="inline-flex min-h-11 items-center rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/50"
-          >
-            Journal des accès
-          </Link>
-          <Link
-            href="/retours"
-            className="inline-flex min-h-11 items-center rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/50"
-          >
-            Retours
-          </Link>
-          <Link
-            href="/nouveautes"
-            className="inline-flex min-h-11 items-center rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/50"
-          >
-            Nouveautés
-          </Link>
-          <SignOutButton />
-        </div>
+        <ConsoleNav current="cabinets" />
       </header>
 
       <div className="mt-6 space-y-6">
@@ -153,9 +131,6 @@ function ReadFailure({ error }: { error: unknown }) {
   );
 }
 
-function single(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
 
 /** A bad or absent page number is page 1, never a French error — the same tolerance `PageRequest` applies. */
 function toPage(value: string | undefined): number | undefined {
