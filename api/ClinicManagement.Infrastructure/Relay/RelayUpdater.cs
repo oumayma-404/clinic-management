@@ -213,12 +213,14 @@ public sealed class RelayUpdater
         await AbandonDownloadAsync();
         _launcher.Forget();
         ClearFolder();
-        if (state.UpdateLaunchedAtUtc is not null)
+        if (state.UpdateLaunchedAtUtc is null)
         {
-            _logger.LogInformation("PC de secours: updated to build {Build}; the copy resumes.", state.UpdateBuild);
+            return WithoutSeries(state);
         }
 
-        return WithoutSeries(state);
+        // A new build may have rewritten rows with SQL the change log never saw (a migration's backfill): check now.
+        _logger.LogInformation("PC de secours: updated to build {Build}; the copy resumes.", state.UpdateBuild);
+        return WithoutSeries(state) with { LastDigestAtUtc = null };
     }
 
     private RelayFollowerState Received(RelayFollowerState state, RelayInstallerFetch fetch, DateTime now)

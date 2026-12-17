@@ -63,6 +63,7 @@ public class AppointmentPartialUpdateTests
         new Mock<IAppointmentGoogleSyncDispatcher>().Object,
         new Mock<INotificationGenerator>().Object,
         new Mock<IReminderScheduler>().Object,
+        NoLabOrders.Repository(),
         NullLogger<UpdateAppointmentCommandHandler>.Instance);
 
     /// <summary>An appointment that HAS a booked act — the fixture the old tests were missing.</summary>

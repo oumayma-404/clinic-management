@@ -57,10 +57,6 @@ public static class WaitingRoomRefusals
     public const string MovedSinceCode = "waiting-room-moved-since";
     public static string MovedSince(string name) => $"{name} a déjà été déplacé·e depuis : l'action n'a pas été annulée.";
 
-    /// <summary>Round 2, Q3: « 2 fauteuils », and both are taken.</summary>
-    public const string ChairsFullCode = "waiting-room-chairs-full";
-    public const string ChairsFull = "Les deux fauteuils sont occupés : terminez une séance d'abord.";
-
     /// <summary>Round 2, E1: « Pas là » on a patient who is no longer in the chair.</summary>
     public const string NotInChairCode = "waiting-room-not-in-chair";
     public const string NotInChair = "Ce patient n'est plus au fauteuil : la liste a été mise à jour.";
@@ -73,13 +69,13 @@ public static class WaitingRoomRefusals
     public const string NotOtherDayCode = "waiting-room-not-other-day";
     public const string NotOtherDay = "Ce rendez-vous n'est plus à venir un autre jour : la liste a été mise à jour.";
 
-    /// <summary>Round 2, Q3: « 2 fauteuils » set by somebody who is neither that dentist nor an administrator.</summary>
+    /// <summary>Round 2, Q3: « Plusieurs fauteuils » set by somebody who is neither that dentist nor an administrator.</summary>
     public const string NotYourChairsCode = "waiting-room-not-your-chairs";
     public const string NotYourChairs = "Seuls ce praticien et un administrateur choisissent ses fauteuils.";
 
     /// <summary>The codes a screen should treat as « somebody else moved first » — answered 409.</summary>
     public static bool IsConflict(string? code) =>
-        code is AlreadyCalledCode or AlreadyHereCode or MovedSinceCode or ChairsFullCode or NotInChairCode
+        code is AlreadyCalledCode or AlreadyHereCode or MovedSinceCode or NotInChairCode
             or NotWaitingCode or NotOtherDayCode;
 }
 
@@ -182,7 +178,7 @@ public sealed class WaitingRoomDay
         && a.PatientId == appointment.PatientId
         && a.WaitingRoomLane is WaitingRoomLane.Waiting or WaitingRoomLane.InChair);
 
-    /// <summary>Does this chair belong to a dentist working « 2 fauteuils »?</summary>
+    /// <summary>Does this chair belong to a dentist working « Plusieurs fauteuils »?</summary>
     public bool HasTwoChairs(Guid? chair) => chair is { } id && Dentists.Any(d => d.Id == id && d.WorksTwoChairs);
 
     public Appointment? Find(Guid appointmentId) => Visits.FirstOrDefault(a => a.Id == appointmentId);

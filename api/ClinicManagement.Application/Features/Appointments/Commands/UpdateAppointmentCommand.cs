@@ -175,6 +175,7 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
     private readonly IAppointmentGoogleSyncDispatcher _googleSyncDispatcher;
     private readonly INotificationGenerator _notificationGenerator;
     private readonly IReminderScheduler _reminderScheduler;
+    private readonly ILabWorkOrderRepository _labWorkOrderRepository;
     private readonly ILogger<UpdateAppointmentCommandHandler> _logger;
 
     public UpdateAppointmentCommandHandler(
@@ -190,6 +191,7 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
         IAppointmentGoogleSyncDispatcher googleSyncDispatcher,
         INotificationGenerator notificationGenerator,
         IReminderScheduler reminderScheduler,
+        ILabWorkOrderRepository labWorkOrderRepository,
         ILogger<UpdateAppointmentCommandHandler> logger)
     {
         _appointmentRepository = appointmentRepository;
@@ -204,6 +206,7 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
         _googleSyncDispatcher = googleSyncDispatcher;
         _notificationGenerator = notificationGenerator;
         _reminderScheduler = reminderScheduler;
+        _labWorkOrderRepository = labWorkOrderRepository;
         _logger = logger;
     }
 
@@ -727,6 +730,9 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                 }
             }
 
+            var labOrders = await AppointmentLabOrderLinks.ResolveAsync(
+                _labWorkOrderRepository, appointment.ClinicId, new[] { appointment.Id }, cancellationToken);
+
             var dto = new AppointmentDto
             {
                 Id = appointment.Id,
@@ -754,6 +760,7 @@ public class UpdateAppointmentCommandHandler : IRequestHandler<UpdateAppointment
                 TreatmentPlanItemId = appointment.TreatmentPlanItemId,
                 LateArrivalMinutes = appointment.LateArrivalMinutes,
                 WaitingRoom = appointment.ToWaitingRoomDto(),
+                LabOrders = labOrders.For(appointment.Id),
                 // Reflects committed state; the async Google sync below may set the id afterwards, and
                 // the frontend refetches (bumps refreshKey) to clear the "non synchronisé" badge.
                 IsSyncedToGoogle = appointment.GoogleCalendarEventId != null

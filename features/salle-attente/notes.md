@@ -25,9 +25,15 @@ Branch `feature/salle-attente`. Plan: [`plan.md`](plan.md) · blueprint: [`bluep
   go back to « À venir » (`waiting-room-walk-in-has-no-slot`): it never had a slot.
 - **« Sans RDV » for a patient who HAS an RDV today marks that RDV arrived instead** (`UsedTodaysAppointment`). Two
   visits for one person in one day is the defect this avoids.
-- **The progress job leaves an arrived patient alone.** Its « En cours » pass skips `ArrivedAtUtc != null`, and its
-  « Séance passée » pass skips a visit still waiting or in the chair today. Without that, the job wrote « En cours »
-  on someone sitting in the waiting room.
+- **The progress job never STARTS an arrived patient, and never closes one in the chair.** Its « En cours » pass skips
+  `ArrivedAtUtc != null` (it wrote « En cours » on someone sitting in the waiting room), and its « Séance passée »
+  pass skips a visit in the chair today (it would mark him « Terminé » mid-séance).
+  ⚠️ **A patient merely waiting is « Séance passée » once his slot ends** (owner, 2026-12-07) — he came, the
+  secretary just had no time to press « Terminer ». He used to stay « Prévu » until midnight, and an « Arrivé »
+  pressed after the slot moved a « Séance passée » back to « Prévu » (Rawand, 05/12, 08:30 and 09:30 marked arrived
+  at 11:28). `Appointment.WaitingStatus` is the board's half (« Arrivé », back from the chair, « Pas là », the undo),
+  judged on the **booked** slot; `AppointmentRepository.ElapsedCandidateQuery` is the job's. He stays in « En salle
+  d'attente » on the board, whose lanes are read from the times, never from the status.
 - **Three things end the chair, and the payment is an interceptor.** « Terminer » / the next « Patient suivant » ·
   a fiche saved with « Terminer la séance » (`FicheVisitCompletion`) · **any** payment on the visit's note or devis
   (`WaitingRoomPaymentInterceptor`). An interceptor, not a call in each payment command, because there are many
@@ -65,6 +71,10 @@ columns + `Doctors.WorksTwoChairs`, no default — same reason as `IsWalkIn`).
   re-opens the visit puts it back. `Appointment.SettleChairTime` is the one owner, called by every status write.
   ⚠️ The real interval is `BookedWithOverlap`: a late séance overlaps the next booked RDV and the exclusion
   constraint would otherwise 409 « Patient suivant ». A user's agenda move or resize makes the new time the plan.
+  ⚠️ **Only from five minutes in the chair** (`Appointment.ShortestRealChairTime`, owner 2026-12-07). Shorter is a
+  card pushed through « Au fauteuil » to « Terminé » after the fact, and its « real time » is two clicks: measured on
+  prod, 7 s cut a 09:00–10:00 RDV to 09:43–09:44 and 3 s cut Dr Saad's 10:00–11:00 to 10:44–10:45. Such a visit keeps
+  its booking; the call and departure times are still recorded.
 - **A move never invents a time** (C8): « Faire entrer » from « À venir » records no arrival, a drag to « Terminé »
   from outside the chair records no call and no departure. Such visits stay out of the average and keep their booking.
 - **« Parti sans être vu » is `LeftUnseenAtUtc`, not a cancellation** (C3): an agenda cancel leaves the board;
@@ -76,8 +86,11 @@ columns + `Doctors.WorksTwoChairs`, no default — same reason as `IsWalkIn`).
 - **« Annuler » compares before it restores** (C9): every change carries `After`; a card that moved since refuses
   with `waiting-room-moved-since` (409). `WaitingRoomState.SameAs` compares to the millisecond and on the LANE, not
   the status — PostgreSQL keeps microseconds and the job may write « En cours » on a card nobody moved.
-- **« 2 fauteuils »** (owner, Q3) on `Doctor`: « Patient suivant » ends nobody, a third patient is refused
-  (`waiting-room-chairs-full`); set by the dentist on his panel (an admin may set anyone's).
+- **« Plusieurs fauteuils »** (owner, Q3) on `Doctor`: « Patient suivant » ends nobody and seating ends nobody;
+  set by the dentist on his panel (an admin may set anyone's). ⚠️ **No limit since 2026-12-14** (owner's call: some
+  cabinets seat up to 4 patients for one dentist) — the « third patient refused » rule (`waiting-room-chairs-full`)
+  and « Les deux fauteuils sont occupés » are gone. Switch off, the one-chair rule is unchanged. The column and
+  the wire keep their old names (`WorksTwoChairs`, `twoChairs`) — no migration.
 - **« Attente moyenne »** (owner, Q2) is the server's `AverageWaitMinutes`: arrival → called in, today's called-in.
 - **Extras** (owner: all): « Pas là » (E1 — the banner, the card menu, the dentist's chair, AND the staff-chat
   call-in notice, which is where the desk answers and which sits on top of the banner), « Passer en premier » (E2,

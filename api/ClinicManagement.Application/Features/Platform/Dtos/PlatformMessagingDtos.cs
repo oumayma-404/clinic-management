@@ -51,7 +51,8 @@ public record PlatformMessagingDto(
     int? CarriedIn = null,
     bool RemindersIncluded = false,
     bool WhatsAppOffered = false,
-    PlatformRemindersAnnouncementDto? Announcement = null);
+    PlatformRemindersAnnouncementDto? Announcement = null,
+    DateTime? RemindersStartOn = null);
 
 /// <summary>A cabinet's « rappels activés » announcement and how its e-mails went (0 addresses: shown in the app only).</summary>
 /// <param name="InProgress">Some e-mails are still to leave.</param>

@@ -53,6 +53,7 @@ public class UpdateAppointmentLateArrivalTests
         new Mock<IAppointmentGoogleSyncDispatcher>().Object,
         _notifications.Object,
         new Mock<IReminderScheduler>().Object,
+        NoLabOrders.Repository(),
         NullLogger<UpdateAppointmentCommandHandler>.Instance);
 
     private Appointment Visit(AppointmentStatus status, int? lateArrival = null)

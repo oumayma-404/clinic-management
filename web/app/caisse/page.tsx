@@ -59,6 +59,7 @@ import { ApiError } from "@/lib/api/client"
 import { formatDT, quoteFr, toLocalIso, todayLocalIso } from "@/lib/format"
 import type { CaisseLedgerDto, CaisseSummaryDto, ExpenseDto, RecurringExpenseDto } from "@/lib/api/types"
 import { showErrorToast } from "@/lib/errors"
+import { listSearchPlaceholder } from "@/lib/patient-search"
 
 // --- Helpers --------------------------------------------------------------------------------------
 
@@ -592,7 +593,7 @@ function CaisseContent() {
                   id="caisse-search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Rechercher un mouvement ou une dépense (libellé, patient, référence)…"
+                  placeholder={listSearchPlaceholder("Libellé", "référence")}
                   className="pl-9"
                 />
               </div>

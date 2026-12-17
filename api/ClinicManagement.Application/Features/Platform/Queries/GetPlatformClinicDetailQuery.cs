@@ -278,7 +278,10 @@ public class GetPlatformClinicDetailQueryHandler
                     CancelReason: e.CancelReason,
                     IfCancelled: e.IsCancelled
                         ? null
-                        : PreviewCancellation(ledger, e.Id, row, clinicToday));
+                        : PreviewCancellation(ledger, e.Id, row, clinicToday),
+                    IncludesReminders: e.IncludesReminders,
+                    RemindersStartOn: e.IncludesReminders && !e.IsCancelled ? span?.FromDay : null,
+                    RemindersStartedAt: e.RemindersStartedAtUtc);
             })
             .ToList();
     }
@@ -402,7 +405,13 @@ public class GetPlatformClinicDetailQueryHandler
             RemindersIncluded: row.RemindersIncluded,
             Announcement: row.RemindersIncluded
                 ? await ReadRemindersAnnouncementAsync(row.ClinicId, cancellationToken)
-                : null);
+                : null,
+            // A paid period sold « avec rappels SMS » that has not begun yet: the day they switch on.
+            RemindersStartOn: row.RemindersIncluded
+                ? null
+                : IncludedReminders.StartsOn(
+                    await _subscriptions.GetEntriesAsync(row.ClinicId, cancellationToken),
+                    ClinicClock.ClinicToday()));
     }
 
     /// <summary>

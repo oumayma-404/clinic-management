@@ -107,7 +107,10 @@ public record PlatformSubscriptionEntryDto(
     DateTime? CancelledAt,
     string? CancelledBy,
     string? CancelReason,
-    PlatformCancellationPreviewDto? IfCancelled);
+    PlatformCancellationPreviewDto? IfCancelled,
+    bool IncludesReminders = false,
+    DateTime? RemindersStartOn = null,
+    DateTime? RemindersStartedAt = null);
 
 /// <summary>
 /// Where the cabinet would stand if <i>this</i> entry were cancelled (<c>platform-console</c> AC-5.3, EC-7) — the
@@ -164,6 +167,10 @@ public record PlatformSubscriptionCancelledDto(
 /// <para>⚠️ <see cref="AlreadyRecorded"/> is a <b>success</b>, not a refusal (AC-4.6): the second tap of a
 /// double-click found the money already taken, which is the outcome the vendor wanted. The screen says so instead
 /// of claiming to have taken it twice.</para>
+///
+/// <para><see cref="RemindersStartOn"/>: the day the SMS reminders this period includes begin (null when it includes
+/// none); <see cref="RemindersStartedAt"/> is set once they have. <see cref="AnnouncementId"/> is the « rappels
+/// activés » announcement a period starting today staged, for the controller to send.</para>
 /// </summary>
 public record PlatformSubscriptionRecordedDto(
     Guid ClinicId,
@@ -173,7 +180,11 @@ public record PlatformSubscriptionRecordedDto(
     string State,
     string StateLabel,
     int? DaysRemaining,
-    bool AlreadyRecorded);
+    bool AlreadyRecorded,
+    bool IncludesReminders = false,
+    DateTime? RemindersStartOn = null,
+    DateTime? RemindersStartedAt = null,
+    Guid? AnnouncementId = null);
 
 /// <summary>
 /// One month of a cabinet's activity, summed from its <c>ClinicActivityDay</c> rows.

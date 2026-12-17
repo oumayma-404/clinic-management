@@ -21,6 +21,7 @@ import { useSession } from "@/lib/auth/session"
 import { isClinicMember } from "@/lib/auth/can"
 import { formatCalendarDay, formatDateFr } from "@/lib/format"
 import { replaceUrl } from "@/lib/history"
+import { PATIENT_SEARCH_PLACEHOLDER } from "@/lib/patient-search"
 import { ExampleFicheHost } from "@/components/guide/example-fiche-host"
 
 /** A date field's value: `yyyy-MM-dd`. A malformed URL value is ignored, so a stale link opens the full list. */
@@ -216,7 +217,7 @@ export default function PatientsPage() {
           search={{
             value: searchQuery,
             onChange: setSearchQuery,
-            placeholder: "Nom ou téléphone…",
+            placeholder: PATIENT_SEARCH_PLACEHOLDER,
             label: "Rechercher un patient",
           }}
         >

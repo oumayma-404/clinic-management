@@ -1,0 +1,34 @@
+{
+  "T": "2026-12-07T09:26:00.000Z",
+  "RUN": "G757",
+  "results": [
+    {
+      "id": "D3",
+      "r": "pass",
+      "m": "« À clôturer » lists the waiting patient whose slot ended (A2)"
+    },
+    {
+      "id": "D2",
+      "r": "pass",
+      "m": "agenda: A3 block 65px for an hour of 65px — the 60-min booking, not cut"
+    },
+    {
+      "id": "D2b",
+      "r": "pass",
+      "m": "agenda: A4 drawn at its real time (18px)"
+    }
+  ],
+  "findings": [],
+  "ids": {
+    "A1": "af53690f-4a87-4041-84c1-2223d876693e",
+    "A2": "803ae423-ea5c-48eb-a26a-054eb20a90bc",
+    "A3": "074c2b22-f2f3-448d-a126-631980c422b6",
+    "A4": "5bd06a33-f3af-4424-a67d-84a60c0e024f",
+    "B1": "0c264ccc-e345-4768-a8a6-7ae42bdfa9fd",
+    "B2": "eed0b76b-2d24-43b5-862b-74fd496ad356",
+    "B3": "2a96b07e-3a1f-4ca5-bf30-bfb7ec90e132",
+    "B3b": "c6cb17af-9096-4dec-9b6f-345b05aac4d0",
+    "B4": "dfef307b-f3fd-40ac-9ff7-fdd8310bbe53",
+    "B4b": "d49eb137-7d91-4675-aa41-dafdc23da69f"
+  }
+}

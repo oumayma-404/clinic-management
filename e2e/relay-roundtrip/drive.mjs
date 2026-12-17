@@ -5,6 +5,7 @@
  *   node drive.mjs code <file>                 a pairing code, through the sign-in door (password + code)
  *   node drive.mjs login <cloud|pc>            a session, kept in state.json
  *   node drive.mjs work <cloud|pc> <tag>       a patient, a fiche, a numbered note with a payment
+ *   node drive.mjs patient <side> <tag> [gone] a bare patient; « gone » deletes it at once (its N° must never come back)
  *   node drive.mjs probe <seconds> <out.json>  one expense on EACH side every 2 s; prints what each answered
  *   node drive.mjs offered <seconds>           waits until the PC offers « Travailler sur le PC de secours »
  *   node drive.mjs take-over                   presses it (POST /relay/local/take-over) and asserts the PC holds
@@ -73,9 +74,18 @@ if (cmd === "code") {
   }))
   const note = must("note", await call(side, "POST", `/invoices/from-dental-record/${fiche.id}`,
     { amount: 50, method: "Cash" }))
-  state.notes = [...(state.notes ?? []), { side, tag, id: note.id, number: note.number, patientId: patient.id }]
+  state.notes = [...(state.notes ?? []), { side, tag, id: note.id, number: note.number, patientId: patient.id,
+    patientNumber: patient.number }]
   save()
-  console.log(`${side}: patient, fiche and note ${note.number} with 50 DT paid`)
+  console.log(`${side}: patient N° ${patient.number}, fiche and note ${note.number} with 50 DT paid`)
+} else if (cmd === "patient") {
+  const [side, tag, gone] = args
+  const patient = must("patient", await call(side, "POST", "/patients",
+    { firstName: "Roundtrip", lastName: `${tag}-${Date.now()}`, phone: null }))
+  if (gone === "gone") must("delete patient", await call(side, "DELETE", `/patients/${patient.id}`), [204])
+  state.patients = [...(state.patients ?? []), { side, tag, id: patient.id, number: patient.number, gone: gone === "gone" }]
+  save()
+  console.log(`${side}: bare patient N° ${patient.number}${gone === "gone" ? ", deleted" : ""}`)
 } else if (cmd === "probe") {
   // « Never both writable » (FR-1): every 2 s, one save on each side, timed. The run's verdict is in run.sh.
   const until = Date.now() + Number(args[0]) * 1000

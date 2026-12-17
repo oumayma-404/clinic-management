@@ -161,11 +161,16 @@ public class GetChequesDueQueryHandler : IRequestHandler<GetChequesDueQuery, Res
             // client that omits the parameter gets the to-do list rather than everything.
             var side = request.Banked ?? false;
 
+            // The patient half is the patients page's own rule (name either order, any phone, N°).
+            var searchedPatients = string.IsNullOrWhiteSpace(request.SearchTerm)
+                ? null
+                : await _patientRepository.GetIdsMatchingSearchAsync(clinicId, request.SearchTerm, cancellationToken);
             var visible = ordered
                 .Where(c => c.Banked == side)
-                .Where(c => string.IsNullOrWhiteSpace(request.SearchTerm)
+                .Where(c => searchedPatients is null
                             || SearchTerm.Matches(
-                                request.SearchTerm, c.ChequeNumber, c.BankName, c.PatientName, c.Reference))
+                                request.SearchTerm, c.ChequeNumber, c.BankName, c.PatientName, c.Reference)
+                            || (c.PatientId is { } patientId && searchedPatients.Contains(patientId)))
                 .ToList();
 
             var page = PagedResult<ChequeDto>.FromSource(visible, PageRequest.From(request.Page, request.PageSize));

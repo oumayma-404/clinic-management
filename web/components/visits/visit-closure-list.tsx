@@ -3,7 +3,7 @@
 import { Fragment, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { CalendarClock, Check, ClipboardCheck, EyeOff, FileText, MoreHorizontal, Receipt, Undo2, UserCheck, UserX } from "lucide-react"
+import { CalendarClock, Check, ClipboardCheck, EyeOff, FileText, MoreHorizontal, NotebookPen, Receipt, Undo2, UserCheck, UserX } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -31,6 +31,7 @@ import { visitClosureDayGroups, type VisitClosureDayGroup } from "./visit-closur
 import { PatientNameLink } from "@/components/patient-name-link"
 import { visitActsLine } from "@/components/appointment-labels"
 import { ficheHref } from "@/lib/visits/fiche-door"
+import { SaisieLibreForVisit } from "@/components/record/saisie-libre-for-visit"
 
 /**
  * « À clôturer » — the séances still owing a presence, a fiche or a money document.
@@ -161,6 +162,13 @@ export function VisitClosureList({
   const openFiche = (visit: VisitToCloseDto) => {
     if (!visit.patientId) return
     router.push(ficheHref(visit.patientId, visit.appointmentId))
+  }
+
+  /** « Saisie libre » — opened here, on the list: the row leaves on save and the place in the list is kept. */
+  const [libreVisit, setLibreVisit] = useState<VisitToCloseDto | null>(null)
+  const openLibre = (visit: VisitToCloseDto) => {
+    if (!visit.patientId) return
+    setLibreVisit(visit)
   }
 
   /**
@@ -329,6 +337,7 @@ export function VisitClosureList({
                               onLate={answerLate}
                               onPostpone={setPostponing}
                               onFiche={openFiche}
+                              onLibre={openLibre}
                               onBilling={openBilling}
                               onBillDraft={billDraft}
                               onNothingToBill={setNothingToBillFor}
@@ -385,6 +394,7 @@ export function VisitClosureList({
                           onLate={answerLate}
                           onPostpone={setPostponing}
                           onFiche={openFiche}
+                          onLibre={openLibre}
                           onBilling={openBilling}
                           onBillDraft={billDraft}
                           onNothingToBill={setNothingToBillFor}
@@ -430,6 +440,14 @@ export function VisitClosureList({
         {footer}
       </div>
 
+      <SaisieLibreForVisit
+        visit={libreVisit}
+        onClose={() => setLibreVisit(null)}
+        onSaved={() => {
+          setLibreVisit(null)
+          onChanged()
+        }}
+      />
       <DisregardVisitsDialog
         visits={disregarding}
         onOpenChange={(open) => !open && setDisregarding(null)}
@@ -666,6 +684,7 @@ function RowActions({
   onLate,
   onPostpone,
   onFiche,
+  onLibre,
   onBilling,
   onBillDraft,
   onNothingToBill,
@@ -679,6 +698,7 @@ function RowActions({
   onLate: (visit: VisitToCloseDto, minutes: number) => void | Promise<void>
   onPostpone: (visit: VisitToCloseDto) => void
   onFiche: (visit: VisitToCloseDto) => void
+  onLibre: (visit: VisitToCloseDto) => void
   onBilling: (visit: VisitToCloseDto) => void | Promise<void>
   onBillDraft: (visit: VisitToCloseDto) => void | Promise<void>
   onNothingToBill: (visit: VisitToCloseDto) => void
@@ -781,6 +801,20 @@ function RowActions({
           <FileText aria-hidden="true" className="me-1.5 size-4" />
           Remplir la fiche de soins
         </Button>
+        {visit.patientId && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => onLibre(visit)}
+            aria-label={`Saisie libre pour la séance de ${visit.patientName}`}
+            // Teal pastel: saisie libre's colour in Historique and its sheet, so the second way is noticed.
+            className="border-teal-600/30 bg-teal-50 font-semibold text-teal-800 hover:bg-teal-100 hover:text-teal-900 dark:border-teal-400/30 dark:bg-teal-400/10 dark:text-teal-200 dark:hover:bg-teal-400/20"
+          >
+            <NotebookPen aria-hidden="true" className="me-1.5 size-4" />
+            Saisie libre
+          </Button>
+        )}
         {setAside}
       </>
     )

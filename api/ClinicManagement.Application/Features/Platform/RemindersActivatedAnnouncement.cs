@@ -53,6 +53,18 @@ public interface IRemindersAnnouncer
     /// </summary>
     Task<PlatformNewsBroadcast> StageAsync(
         Guid clinicId, int monthlyMessages, Guid requestId, DateTime nowUtc, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The same, signed by <paramref name="accountId"/> rather than the session's account — for the job that starts
+    /// the reminders a paid period includes, on the day it begins, with no console session behind it.
+    /// </summary>
+    Task<PlatformNewsBroadcast> StageForAccountAsync(
+        Guid clinicId,
+        int monthlyMessages,
+        Guid requestId,
+        Guid accountId,
+        DateTime nowUtc,
+        CancellationToken cancellationToken);
 }
 
 public class RemindersAnnouncer : IRemindersAnnouncer
@@ -77,15 +89,25 @@ public class RemindersAnnouncer : IRemindersAnnouncer
         _email = email;
     }
 
-    public async Task<PlatformNewsBroadcast> StageAsync(
-        Guid clinicId, int monthlyMessages, Guid requestId, DateTime nowUtc, CancellationToken cancellationToken)
+    public Task<PlatformNewsBroadcast> StageAsync(
+        Guid clinicId, int monthlyMessages, Guid requestId, DateTime nowUtc, CancellationToken cancellationToken) =>
+        StageForAccountAsync(
+            clinicId, monthlyMessages, requestId, PlatformAccessLedger.RequireAccountId(_session), nowUtc,
+            cancellationToken);
+
+    public async Task<PlatformNewsBroadcast> StageForAccountAsync(
+        Guid clinicId,
+        int monthlyMessages,
+        Guid requestId,
+        Guid accountId,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
     {
         var audience = await _activity.GetNewsAudienceForClinicAsync(clinicId, cancellationToken);
         IReadOnlyList<PlatformNewsRecipientInput> recipients = audience is null || !_email.IsConfigured
             ? []
             : PlatformNewsAudiencePlan.From([audience]).Recipients;
 
-        var accountId = PlatformAccessLedger.RequireAccountId(_session);
         var sentBy = await PlatformNewsSender.NameAsync(_accounts, _session, accountId, cancellationToken);
 
         var broadcast = PlatformNewsBroadcast.CreateForClinic(

@@ -19,6 +19,7 @@ import JoinUnavailable from "@/components/join-unavailable"
 import { usePasswordMinLength } from "@/lib/hooks/use-password-policy"
 
 import { DOCTOR_SPECIALTIES, specialtyLabel } from "@/lib/specialties"
+import { USER_ROLE_LABELS_FR } from "@/lib/api/users"
 
 interface JoinWizardProps {
   clinicCode: string
@@ -325,8 +326,8 @@ export default function JoinWizard({ clinicCode, onComplete }: JoinWizardProps) 
                         <SelectValue placeholder="Sélectionnez votre rôle" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="doctor">Médecin</SelectItem>
-                        <SelectItem value="secretary">Secrétaire / Assistant(e)</SelectItem>
+                        <SelectItem value="doctor">{USER_ROLE_LABELS_FR.doctor}</SelectItem>
+                        <SelectItem value="secretary">{USER_ROLE_LABELS_FR.secretary}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
